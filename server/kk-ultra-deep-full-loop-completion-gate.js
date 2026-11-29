@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION='KK_ULTRA_DEEP_FULL_LOOP_COMPLETION_GATE_V2';
+const VERSION='KK_ULTRA_DEEP_FULL_LOOP_COMPLETION_GATE_V3';
 const REQUIRED_STAGES=Object.freeze([
   'discovery','verification_dedup','commercial_pricing','poster',
   'storefront_comparison','governed_publish','production_readback','final_report'
@@ -36,9 +36,57 @@ function evaluateCandidate(candidate={},index=0){
   return {candidate_id:id,complete:blockers.length===0,blockers};
 }
 
+
+/* A verified dated identity must be accounted for before any full-loop write.
+ * This is an offline input contract; caller must obtain authoritative readback. */
+function auditIdentity(row){
+  if(!row||typeof row!=='object'||Array.isArray(row)) return {id:'',date:'',title:''};
+  const id=text(row.event_id||row.event_key||row.candidate_id).toLowerCase();
+  const date=text(row.event_date||row.date);
+  const title=text(row.title||row.event_name||row.name).toLowerCase().replace(/\s+/g,' ');
+  const validDate=/^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date;
+  return {id,date:validDate?date:'',title};
+}
+function auditQueueReconciliation(input={}){
+  const supplied=input.audit_discovery_leads;
+  const leads=Array.isArray(supplied)?supplied:[];
+  const required=input.discovery?.audit_required===true||leads.length>0||(supplied!=null&&!Array.isArray(supplied));
+  const readback=input.candidate_queue_readback_verified===true;
+  const terminalVerified=input.terminal_dispositions_verified===true;
+  const queue=Array.isArray(input.candidate_queue_readback)?input.candidate_queue_readback:[];
+  const terminals=Array.isArray(input.terminal_dispositions)?input.terminal_dispositions:[];
+  const unresolved=[],accounted=[];
+  const match=(row,key)=>{
+    const actual=auditIdentity(row);
+    return actual.date===key.date&&(key.id?actual.id===key.id:!!key.title&&actual.title===key.title);
+  };
+  if(required&&!leads.length) unresolved.push({reason:'AUDIT_LEADS_MISSING_OR_MALFORMED'});
+  for(const lead of leads){
+    const key=auditIdentity(lead);
+    const fail=(reason,extra={})=>unresolved.push({event_id:key.id,event_date:key.date,reason,...extra});
+    if(!key.date||(!key.id&&!key.title)){fail('AUDIT_LEAD_IDENTITY_INSUFFICIENT');continue;}
+    const variants=lead.required_access_variants;
+    if(variants!=null&&(!Array.isArray(variants)||variants.some(v=>typeof v!=='string'||!v.trim()))){fail('ACCESS_VARIANT_REQUIREMENTS_INVALID');continue;}
+    const matched=readback?queue.filter(row=>match(row,key)):[];
+    const closed=terminalVerified?terminals.filter(row=>match(row,key)):[];
+    if(matched.length>1||closed.length>1||(matched.length&&closed.length)){fail('AUDIT_IDENTITY_AMBIGUOUS');continue;}
+    if(closed.length===1&&SAFE_TERMINAL_DISPOSITIONS.has(text(closed[0].status).toUpperCase())){
+      accounted.push({event_id:key.id,event_date:key.date,disposition:'VERIFIED_SAFE_TERMINAL_DISPOSITION'});continue;
+    }
+    if(matched.length!==1){fail(readback?'AUDIT_LEAD_NOT_IN_CANDIDATE_QUEUE':'CANDIDATE_QUEUE_READBACK_NOT_VERIFIED');continue;}
+    const actual=Array.isArray(matched[0].access_variants)?matched[0].access_variants:[];
+    const missing=(variants||[]).filter(v=>!actual.includes(v));
+    if(missing.length){fail('ACCESS_VARIANT_COVERAGE_INCOMPLETE',{missing_access_variants:missing});continue;}
+    accounted.push({event_id:key.id,event_date:key.date,disposition:'CANDIDATE_QUEUE_READBACK'});
+  }
+  return {required,complete:!required||unresolved.length===0,lead_count:leads.length,readback_verified:readback,terminal_verified:terminalVerified,accounted_count:accounted.length,missing_count:unresolved.length,unresolved,accounted};
+}
+
 function evaluate(input={}){
   const blockers=[];
   const discovery=input.discovery||{};
+  const audit_reconciliation=auditQueueReconciliation(input);
+  if(!audit_reconciliation.complete) blockers.push('AUDIT_LEAD_TO_CANDIDATE_RECONCILIATION_INCOMPLETE');
   if(!ok(discovery.full)||text(discovery.status).toUpperCase()!=='READY_FOR_VERIFIER') blockers.push('DISCOVERY_COVERAGE_NOT_FULL');
 
   const candidates=Array.isArray(input.candidates)?input.candidates:[];
@@ -71,6 +119,7 @@ function evaluate(input={}){
     completion_mode:completionMode,
     blockers:[...new Set(blockers)],
     required_stages:[...REQUIRED_STAGES],
+    audit_reconciliation,
     verified_candidate_count:verifiedCandidateCount,
     terminal_disposition_count:terminal.length,
     terminal_dispositions:terminal.map(row=>({event_key:text(row&&row.event_key),status:text(row&&row.status).toUpperCase()})),
@@ -79,4 +128,4 @@ function evaluate(input={}){
   };
 }
 
-module.exports={VERSION,REQUIRED_STAGES,SAFE_TERMINAL_DISPOSITIONS,evaluateCandidate,evaluate};
+module.exports={VERSION,REQUIRED_STAGES,SAFE_TERMINAL_DISPOSITIONS,auditIdentity,auditQueueReconciliation,evaluateCandidate,evaluate};

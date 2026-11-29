@@ -89,3 +89,26 @@ test('zero candidates with no verified-input accounting remains blocked',()=>{
  assert.ok(r.blockers.includes('NO_VERIFIED_CANDIDATES'));
 });
 
+
+const lead={event_id:'EVT-A',event_date:'2026-11-05',title:'Audit event',required_access_variants:['FAN_ZONE','GREEN_CARPET']};
+const readback={...lead,access_variants:['FAN_ZONE','GREEN_CARPET']};
+const audited={discovery:{...discovery,audit_required:true},candidates:[completeCandidate],final_report_ready:true,audit_discovery_leads:[lead],candidate_queue_readback_verified:true};
+test('audited full loop needs exact dated identity, verified queue and every access variant',()=>{
+ for(const q of [[],[{...readback,event_id:'EVT-B'}],[{...readback,event_id:''}],[{...readback,event_date:'2026-11-06'}],[{...readback,access_variants:['FAN_ZONE']}],[readback,readback]]) {
+  const out=Gate.evaluate({...audited,candidate_queue_readback:q});
+  assert.equal(out.complete,false);assert.equal(out.production_completion_claim_allowed,false);
+ }
+ assert.equal(Gate.evaluate({...audited,candidate_queue_readback:[readback],candidate_queue_readback_verified:false}).complete,false);
+ assert.equal(Gate.evaluate({...audited,candidate_queue_readback:[readback]}).complete,true);
+});
+test('required or malformed audit leads cannot silently become unaudited completion',()=>{
+ for(const leads of [undefined,[],{},[null],[{...lead,event_date:'2026-02-30'}],[{...lead,required_access_variants:'FAN_ZONE'}]]) assert.equal(Gate.evaluate({...audited,audit_discovery_leads:leads,candidate_queue_readback:[readback]}).complete,false);
+});
+test('terminal audit disposition requires explicit verification and unambiguous exact identity',()=>{
+ const closed={...lead,status:'SKIPPED_FULL_BOOKING_DATE'};
+ const base={...audited,candidate_queue_readback:[],terminal_dispositions:[closed]};
+ assert.equal(Gate.evaluate(base).complete,false);
+ assert.equal(Gate.evaluate({...base,terminal_dispositions_verified:true}).complete,true);
+ assert.equal(Gate.evaluate({...base,terminal_dispositions_verified:true,terminal_dispositions:[{...closed,status:'HOLD_AMBIGUOUS_EXISTING'}]}).complete,false);
+ assert.equal(Gate.evaluate({...base,terminal_dispositions_verified:true,candidate_queue_readback:[readback]}).complete,false);
+});
