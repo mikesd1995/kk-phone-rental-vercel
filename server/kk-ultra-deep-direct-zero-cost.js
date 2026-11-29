@@ -93,6 +93,11 @@ async function run(input={},options={}){
     return {version:VERSION,status:'BLOCKED_NO_VERIFIED_CANDIDATES',month,preflight,discovery,verifier,production_writes:0};
   }
 
+  const coverage=verifier.verification_coverage;
+  if(options.executeWrites===true&&(!coverage||coverage.complete!==true||coverage.accounted_count!==eligibleCandidates.length))return {version:VERSION,status:'BLOCKED_VERIFIER_COVERAGE',month,preflight,verifier,blockers:['VERIFIER_SOURCE_DISPOSITIONS_UNRESOLVED'],production_writes:0};
+  // No native queue reader exists on this path. The operational flag must not
+  // become an exemption from the separate full-loop audit receipt requirement.
+  if(options.executeWrites===true&&discovery.audit_required===true)return {version:VERSION,status:'BLOCKED_NATIVE_AUDIT_QUEUE_RECEIPT',month,preflight,verifier,blockers:['NATIVE_AUDIT_QUEUE_RECEIPT_REQUIRED'],production_writes:0};
   const priceScan=await Pricing.scanBatch(
     verifier.verified_candidates,
     {concurrency:3,max_results:20,fetchImpl}
@@ -130,9 +135,9 @@ async function run(input={},options={}){
   const v2_read_only=V2Adapter.buildReadOnlyPlan({month,candidates:verifier.verified_candidates,snapshot:planningSnapshot,commercial});
   if(options.executeWrites!==true){
     return {
-      version:VERSION,status:v2_read_only.status==='READY'?'V2_READ_ONLY_READY':'V2_READ_ONLY_HOLD',month,mode:operational?'SMART_OPERATIONAL_READ_ONLY':'READ_ONLY_ACCEPTANCE',
+      version:VERSION,status:v2_read_only.status==='READY'&&coverage&&coverage.complete===true?'V2_READ_ONLY_READY':'V2_READ_ONLY_HOLD',month,mode:operational?'SMART_OPERATIONAL_READ_ONLY':'READ_ONLY_ACCEPTANCE',
       preflight,discovery:{status:discovery.status,candidate_count:discovery.candidate_count,eligible_candidate_count:eligibleCandidates.length,full:discovery.full===true,operational_ready:discovery.operational_ready===true,audit_required:discovery.audit_required===true,audit_blocking:discovery.audit_blocking===true},
-      verifier:{verified_count:verifier.verified_count,hold_count:verifier.hold_count},
+      verifier:{verified_count:verifier.verified_count,hold_count:verifier.hold_count,verification_coverage:coverage},
       competitor_price_scan:{evidence_count:priceScan.evidence_count,competitor_universe_count:priceScan.competitor_universe_count},
       commercial:{ready_count:commercial.ready_count,hold_count:commercial.hold_count},v2_read_only,production_writes:0
     };

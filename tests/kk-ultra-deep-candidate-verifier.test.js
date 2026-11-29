@@ -93,7 +93,7 @@ test('social page with event words venue and poster cannot authorize auto publis
   assert.ok(out.blockers.includes('AUTHORITATIVE_EVENT_SOURCE_REQUIRED'));
 });
 
-test('structured exact event on non-social official page can authorize publish',()=>{
+test('structured exact event on registered official page can authorize verification; arbitrary JSON-LD cannot',()=>{
   const body=`<html><head>
   <script type="application/ld+json">
   {"@type":"MusicEvent","name":"Artist Bangkok Concert","startDate":"2026-10-20","location":{"@type":"Place","name":"Union Hall"},"image":"https://official.example/poster.jpg"}
@@ -101,10 +101,14 @@ test('structured exact event on non-social official page can authorize publish',
   const out=V.verifyHtmlCandidate({
     title:'Artist Bangkok Concert',
     event_date:'2026-10-20',
-    source_url:'https://artist-official.example/events/bangkok-concert'
+    source_url:'https://www.gmmtv.com/events/bangkok-concert'
   },body,{month:'2026-10'});
   assert.equal(out.verified,true);
   assert.equal(out.evidence.authoritative_event_source,true);
+  for(const source_url of ['https://artist-official.example/events/bangkok-concert','https://www.songkick.com/concerts/123','https://gmmtv.com.attacker.example/events/bangkok-concert']){
+   const rejected=V.verifyHtmlCandidate({title:'Artist Bangkok Concert',event_date:'2026-10-20',source_url},body,{month:'2026-10'});
+   assert.equal(rejected.verified,false);assert.ok(rejected.blockers.includes('AUTHORITATIVE_EVENT_SOURCE_REQUIRED'));
+  }
 });
 
 
@@ -145,4 +149,25 @@ test('verifier honors injected fetchImpl and rejects redirects to different path
   return {ok:true,status:302,headers:{get:k=>k==='location'?'https://example.invalid/other':null}};
  }});
  assert.equal(count,1);assert.equal(out.verified,false);assert.ok(out.blockers.includes('SOURCE_FETCH_FAILED'));
+});
+
+test('batch accounts for every input including duplicates, malformed rows and unresolved sources',async()=>{
+ const inputs=[sameDay,{...sameDay},null,{...sameDay,source_url:'https://www.eventpop.me/e/unavailable'}];
+ const out=await V.verifyBatch(inputs,{month:'2026-12'},{fetchImpl:async(url)=>{if(url.includes('unavailable'))throw new Error('offline');return {ok:true,status:200,headers:{get:()=> 'text/html'},text:async()=>page(details)};}});
+ assert.equal(out.input_count,4);assert.equal(out.verified_count,1);assert.equal(out.hold_count,2);
+ assert.equal(out.verification_coverage.accounted_count,4);assert.equal(out.verification_coverage.complete,false);
+ assert.equal(out.verification_coverage.unresolved_count,1);
+ assert.deepEqual(out.dispositions.map(x=>x.disposition),['VERIFIED_SOURCE','DUPLICATE_SOURCE','PREFILTER_HOLD','SOURCE_HOLD']);
+});
+test('multiple authoritative sources coalesce only when venue and artwork agree',async()=>{
+ const other={...sameDay,source_url:'https://www.thaiticketmajor.com/concert/artist.html'};
+ const run=conflict=>V.verifyBatch([sameDay,other],{month:'2026-12'},{fetchImpl:async(url)=>({ok:true,status:200,headers:{get:()=> 'text/html'},text:async()=>page({...details,location:{name:conflict&&url.includes('thaiticketmajor')?'BITEC':'Union Hall'}})})});
+ const good=await run(false);assert.equal(good.verified_count,1);assert.equal(good.verification_coverage.complete,true);assert.equal(good.verified_candidates[0].verified_source_urls.length,2);
+ const bad=await run(true);assert.equal(bad.verified_count,0);assert.equal(bad.verification_coverage.unresolved_count,2);assert.ok(bad.dispositions.every(x=>x.blockers.includes('VERIFIED_SOURCE_METADATA_CONFLICT')));
+});
+test('full hold histogram is not truncated with the diagnostic sample',async()=>{
+ const rows=Array.from({length:205},(_,i)=>({title:'Google '+i,event_date:'2026-12-07',source_url:'https://google.com/'}));
+ const out=await V.verifyBatch(rows,{month:'2026-12'});
+ assert.equal(out.hold_count,205);assert.equal(out.holds.length,200);assert.equal(out.hold_sample_truncated,true);
+ assert.equal(out.verification_coverage.blocker_histogram.GENERIC_OR_MISSING_TITLE,205);assert.equal(out.dispositions.length,205);
 });

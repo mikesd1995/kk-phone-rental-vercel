@@ -722,7 +722,7 @@ module.exports=async function handler(req,res){
         direct_runtime:UltraDeepDirect.VERSION,
         mode:commit?'SMART_OPERATIONAL_COMMIT':'SMART_OPERATIONAL_READ_ONLY',
         audit_required:true,
-        audit_blocking:false,
+        audit_blocking:commit,
         result
       });
     }catch(err){

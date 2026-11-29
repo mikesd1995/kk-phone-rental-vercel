@@ -38,7 +38,10 @@ function isolate(t){
 // V2 plan construction, writer, executor and acceptance all execute real code.
 function scenario(t,options={}){
  isolate(t);
- const saved={snapshot:Snapshot.buildSnapshot,page:PublicWeb.fetchPage,search:PublicWeb.runDdgsSearch,plan:Adapter.buildReadOnlyPlan};
+ const saved={snapshot:Snapshot.buildSnapshot,page:PublicWeb.fetchPage,search:PublicWeb.runDdgsSearch,plan:Adapter.buildReadOnlyPlan,discovery:Runtime.runOperationalDiscovery};
+ // Writer transport fixtures deliberately isolate the native audit boundary;
+ // a separate test below runs the real audit-required discovery without override.
+ if(options.auditRequired!==true)Runtime.runOperationalDiscovery=async(...args)=>({...await saved.discovery(...args),audit_required:false});
  const updates=options.updates===undefined?1:options.updates,creates=options.creates===undefined?2:options.creates;
  const candidates=[];
  const rows=[];
@@ -74,7 +77,7 @@ function scenario(t,options={}){
   if(options.malformedAdminReceiptAt===calls.length)return {ok:true,status:200,json:async()=>({})};
   return {ok:true,status:200,json:async()=>({ok:true,result:{event_id:rows.at(-1).event_id}})};
  };
- t.after(()=>{Snapshot.buildSnapshot=saved.snapshot;PublicWeb.fetchPage=saved.page;PublicWeb.runDdgsSearch=saved.search;Adapter.buildReadOnlyPlan=saved.plan;});
+ t.after(()=>{Snapshot.buildSnapshot=saved.snapshot;PublicWeb.fetchPage=saved.page;PublicWeb.runDdgsSearch=saved.search;Adapter.buildReadOnlyPlan=saved.plan;Runtime.runOperationalDiscovery=saved.discovery;});
  return {calls,plan,planningSnapshots,fetchImpl,run:()=>Direct.run({month:'2026-11'},{operational:true,executeWrites:true,env,fetchImpl,providers})};
 }
 
@@ -440,4 +443,10 @@ test('create blocked before dispatch preserves already accepted metadata and doe
  const s=scenario(t,{updates:1,creates:2,preDispatchRejectAt:2});
  const result=await s.run();assert.equal(result.status,'V2_COMMIT_INCOMPLETE');assert.deepEqual(s.calls.map(x=>x.action),['updateEvent','createEvent']);
  assert.equal(result.v2_write.attempted_writes,1);assert.equal(result.v2_write.unknown_write_outcomes,0);assert.equal(result.production_writes,1);
+});
+
+test('real operational discovery requires native audit queue proof before any writer dispatch',async t=>{
+ const s=scenario(t,{auditRequired:true,updates:1,creates:1});
+ const result=await s.run();
+ assert.equal(result.status,'BLOCKED_NATIVE_AUDIT_QUEUE_RECEIPT');assert.equal(result.production_writes,0);assert.deepEqual(s.calls,[]);assert.equal(s.planningSnapshots.length,0);
 });

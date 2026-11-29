@@ -58,6 +58,6 @@ async function main(){
   commercial_hold:commercial.hold_count,
   production_writes:0
  }));
- if(commercial.ready_count===0)process.exitCode=2;
+ if(commercial.ready_count===0||!verifier.verification_coverage||verifier.verification_coverage.complete!==true)process.exitCode=2;
 }
 main().catch(err=>{console.error(JSON.stringify({error:String(err&&err.message||err),code:String(err&&err.code||'ERROR')}));process.exit(1);});
