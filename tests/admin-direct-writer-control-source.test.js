@@ -122,3 +122,15 @@ test('OIDC write control rejects HTTP error bodies claiming success and reserved
  }});
  assert.equal(result.ok,true);assert.equal(result.authenticated,true);
 });
+
+test('live reconciled shard actions preserve production OIDC and read-only boundaries',()=>{
+ const src=fs.readFileSync(path.join(__dirname,'..','supabase','functions','kk-admin-write-control','index.ts'),'utf8');
+ const auth=src.indexOf('await verifyVercelIdentity(token)');
+ const inspect=src.indexOf('if (action === "shardCommandInspect")'),store=src.indexOf('if (action === "shardReceiptStore")'),list=src.indexOf('if (action === "shardReceiptList")'),end=src.indexOf('if (action === "commandComplete")');
+ assert.ok(auth>0&&auth<inspect&&inspect<store&&store<list&&list<end);
+ const a=src.slice(inspect,store),b=src.slice(store,list),c=src.slice(list,end);
+ assert.match(a,/command\.commit!==false/);assert.match(a,/command\.command_kind!=="SHARDED_READ_ONLY"/);assert.match(a,/command\.production_writes!==0/);
+ assert.match(b,/envelope\.authoritative !== false/);assert.match(b,/envelope\.production_writes !== 0/);assert.match(b,/actualHash !== suppliedHash/);assert.match(b,/kk_ultra_deep_scan_shard_insert/);
+ assert.match(c,/kk_ultra_deep_scan_shards/);assert.match(c,/method:"GET"/);assert.match(c,/read_only:true/);
+ for(const block of [a,b,c])assert.doesNotMatch(block,/createBooking|updateEvent|googleapis\.com/);
+});
