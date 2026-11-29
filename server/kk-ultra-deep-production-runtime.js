@@ -2,6 +2,7 @@
 
 const AdminSheetFallback=require('./admin-sheet-fallback.js');
 const Orchestrator=require('./kk-ultra-deep-full-loop-orchestrator.js');
+const Completion=require('./kk-ultra-deep-full-loop-completion-gate.js');
 const KnownMiss=require('./kk-ultra-deep-known-miss-regression.js');
 const VisibilityGuard=require('./event-visibility-owner-guard.js');
 const CandidateVerifier=require('./kk-ultra-deep-candidate-verifier.js');
@@ -306,7 +307,24 @@ async function existingEventWriter({existing,plan},{env=process.env,fetchImpl=gl
  }
  return {status:blockers.length?'UPDATE_READBACK_FAILED':'UPDATED_VERIFIED',results,readback:rb,blockers,readback_verified:blockers.length===0};
 }
+function handoffPreflight(handoff={},options={}){
+ const discovery=handoff.discovery||{};
+ const blockers=[];
+ if(discovery.full!==true||discovery.status!=='READY_FOR_VERIFIER'||(discovery.blockers!=null&&(!Array.isArray(discovery.blockers)||discovery.blockers.length)))blockers.push('DISCOVERY_HANDOFF_NOT_FULL');
+ const verified=handoff.verifier&&handoff.verifier.verified_candidates;
+ if(!Array.isArray(verified)||!verified.length||verified.some(c=>!c||typeof c!=='object'||Array.isArray(c)||!text(c.event_key||c.candidate_id)||!text(c.title)||!date(c.event_date)))blockers.push('VERIFIED_HANDOFF_CANDIDATES_REQUIRED');
+ else if(new Set(verified.map(c=>text(c.event_key||c.candidate_id).toLowerCase())).size!==verified.length)blockers.push('VERIFIED_HANDOFF_IDENTITY_DUPLICATE');
+ const auditRequired=discovery.audit_required===true||handoff.audit_discovery_leads!=null;
+ const auditInput={discovery,audit_discovery_leads:handoff.audit_discovery_leads,candidate_queue_readback:handoff.candidate_queue_readback,candidate_queue_readback_verified:options.executeWrites!==true&&handoff.candidate_queue_readback_verified===true};
+ const audit=Completion.auditQueueReconciliation(auditInput);
+ if(!audit.complete)blockers.push('AUDIT_LEAD_TO_CANDIDATE_RECONCILIATION_INCOMPLETE');
+ // The legacy handoff has no authenticated queue reader. A caller-supplied boolean is not native readback evidence.
+ if(auditRequired&&options.executeWrites===true)blockers.push('NATIVE_AUDIT_QUEUE_RECEIPT_REQUIRED');
+ return {blockers,auditInput,audit};
+}
 async function execute(handoff={},options={}){
+ const preflight=handoffPreflight(handoff,options);
+ if(preflight.blockers.length)return {version:VERSION,status:'BLOCKED_HANDOFF_PREFLIGHT',production_writes:0,blockers:preflight.blockers,audit_reconciliation:preflight.audit};
  const env=options.env||process.env,fetchImpl=options.fetchImpl||global.fetch;
  let snapshot=options.snapshot||await freshSnapshot(env,fetchImpl);
  const quarantine=options.executeWrites===true
@@ -317,7 +335,10 @@ async function execute(handoff={},options={}){
  const reconciled=reconcileCandidates(verified,snapshot);
  const input={
   month:text(handoff.month),
-  discovery:{full:true,status:'READY_FOR_VERIFIER',month:text(handoff.month)},
+  discovery:{...handoff.discovery,month:text(handoff.month)},
+   audit_discovery_leads:preflight.auditInput.audit_discovery_leads,
+   candidate_queue_readback:preflight.auditInput.candidate_queue_readback,
+   candidate_queue_readback_verified:preflight.auditInput.candidate_queue_readback_verified,
   candidates:reconciled.safe_candidates,
   terminal_dispositions:reconciled.dispositions,
   verified_candidate_count:verified.length,
@@ -357,5 +378,5 @@ module.exports={
  VERSION,DEFAULT_SITE,DEFAULT_SHEET_ID,AUTO_PROMOTION_MARKER,text,norm,date,tokens,titleOverlap,venueCompatible,sameKnownMiss,packageTemplateId,
  snapshotEvents,matchExisting,candidateCanonicalId,historyByCanonicalId,historicalConflict,candidatePoster,suppressedHistoryUpdate,phoneInventoryCapacity,bookingCountByDate,fullBookingDateSet,activeBookingDateSet,reconcileCandidates,storeBaselines,readbackForEvent,
  malformedAutoPromotionRows,quarantineMalformedAutoPromotions,
- postAdmin,freshSnapshot,storefrontReadback,existingEventWriter,execute
+ postAdmin,freshSnapshot,storefrontReadback,existingEventWriter,handoffPreflight,execute
 };

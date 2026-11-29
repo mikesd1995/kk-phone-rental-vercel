@@ -100,6 +100,7 @@ test('production runtime completes zero-write when every verified candidate is s
  });
  const handoff={
    month:'2026-10',
+   discovery:{full:true,status:'READY_FOR_VERIFIER'},
    verifier:{
      verified_candidates:[
        {event_key:'BOOKED',title:'New Fixture Showcase',event_date:'2026-10-23',venue:'IMPACT Arena'},
@@ -129,6 +130,7 @@ test('production runtime still fails closed when reconciliation has an ambiguous
  s.web_ready=[];s.web_packages=[];s.visibility_locks=[];s.bookings=[];
  const handoff={
    month:'2026-10',
+   discovery:{full:true,status:'READY_FOR_VERIFIER'},
    verifier:{verified_candidates:[{event_key:'X',title:'Artist Live Bangkok Show',event_date:'2026-10-20',venue:'BITEC'}]},
    competitor_prices:[],
    posters:[]
@@ -236,7 +238,7 @@ test('explicit readback ID never falls back to same-name row or accepts duplicat
 });
 test('runtime dry run existing event metadata change makes zero network calls',async()=>{
  let calls=0;
- const handoff={month:'2026-10',verifier:{verified_candidates:[{event_key:'A',canonical_event_id:'EVT-EX',title:'LYKN REFLEXION CONCERT',event_date:'2026-10-23',venue:'New Venue'}]},competitor_prices:[],posters:[]};
+ const handoff={month:'2026-10',discovery:{full:true,status:'READY_FOR_VERIFIER'},verifier:{verified_candidates:[{event_key:'A',canonical_event_id:'EVT-EX',title:'LYKN REFLEXION CONCERT',event_date:'2026-10-23',venue:'New Venue'}]},competitor_prices:[],posters:[]};
  const out=await R.execute(handoff,{snapshot:snapshot(),executeWrites:false,fetchImpl:async()=>{calls++;throw Error('unexpected network call');}});
  assert.equal(calls,0);assert.equal(out.production_writes,0);assert.equal(out.orchestrator.rows[0].status,'UPDATE_READY');assert.equal(out.orchestrator.acceptance.complete,false);
 });
@@ -247,4 +249,30 @@ test('existing writer rejects mismatched or invalid plan before network access',
   assert.equal(out.readback_verified,false);assert.equal(out.status,'UPDATE_PREFLIGHT_BLOCKED');
  }
  assert.equal(calls,0);
+});
+
+test('legacy handoff cannot manufacture FULL or dispatch quarantine before discovery admission',async()=>{
+ const base={month:'2026-10',verifier:{verified_candidates:[{event_key:'A',title:'Fixture',event_date:'2026-10-23'}]}};
+ let calls=0;
+ for(const discovery of [undefined,{full:false,status:'READY_FOR_VERIFIER'},{full:true,status:'PARTIAL'},{full:'true',status:'READY_FOR_VERIFIER'},{full:true,status:'READY_FOR_VERIFIER',blockers:['SOURCE_MISSING']}]){
+  const out=await R.execute({...base,discovery},{executeWrites:true,fetchImpl:async()=>{calls++;throw Error('unexpected');}});
+  assert.equal(out.status,'BLOCKED_HANDOFF_PREFLIGHT');assert.ok(out.blockers.includes('DISCOVERY_HANDOFF_NOT_FULL'));assert.equal(out.production_writes,0);
+ }
+ assert.equal(calls,0);
+});
+test('legacy audited handoff cannot elevate a caller-supplied queue readback boolean into native write authority',async()=>{
+ const lead={event_key:'A',title:'Fixture',event_date:'2026-10-23'};
+ const base={month:'2026-10',discovery:{full:true,status:'READY_FOR_VERIFIER',audit_required:true},verifier:{verified_candidates:[lead]},audit_discovery_leads:[lead],candidate_queue_readback:[lead],candidate_queue_readback_verified:true};
+ let calls=0;
+ assert.equal(R.handoffPreflight(base,{executeWrites:false}).blockers.length,0);
+ const out=await R.execute(base,{executeWrites:true,fetchImpl:async()=>{calls++;throw Error('unexpected');}});
+ assert.ok(out.blockers.includes('NATIVE_AUDIT_QUEUE_RECEIPT_REQUIRED'));assert.equal(out.production_writes,0);assert.equal(calls,0);
+ assert.ok(R.handoffPreflight({...base,audit_discovery_leads:[]},{executeWrites:false}).blockers.includes('AUDIT_LEAD_TO_CANDIDATE_RECONCILIATION_INCOMPLETE'));
+});
+test('legacy handoff rejects missing and duplicate verified identities before transport',async()=>{
+ const lead={event_key:'A',title:'Fixture',event_date:'2026-10-23'};
+ for(const candidates of [[],[null],[lead,{...lead,event_key:'a'}]]){
+  let calls=0;const out=await R.execute({discovery:{full:true,status:'READY_FOR_VERIFIER'},verifier:{verified_candidates:candidates}},{executeWrites:true,fetchImpl:async()=>{calls++;throw Error('unexpected');}});
+  assert.equal(out.status,'BLOCKED_HANDOFF_PREFLIGHT');assert.equal(calls,0);
+ }
 });
