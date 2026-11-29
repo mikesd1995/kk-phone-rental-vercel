@@ -254,11 +254,10 @@ async function freshSnapshot(env=process.env,fetchImpl=global.fetch){
 }
 function readbackForEvent(snapshot,eventId,expectedName='',expectedDate=''){
  const id=text(eventId);
- let event=(snapshot.web_ready||[]).find(x=>text(x.event_id)===id);
- if(!event&&expectedName){
-  event=(snapshot.web_ready||[]).find(x=>norm(x.event_name)===norm(expectedName)&&date(x.event_date)===date(expectedDate));
- }
- if(!event)return {event:{},packages:[]};
+ const rows=snapshot.web_ready||[];
+ const matches=id?rows.filter(x=>text(x.event_id)===id):(expectedName&&date(expectedDate)?rows.filter(x=>norm(x.event_name)===norm(expectedName)&&date(x.event_date)===date(expectedDate)):[]);
+ if(matches.length!==1||!text(matches[0].event_id))return {event:{},packages:[]};
+ const event=matches[0];
  return {
   event:{
    ...event,
@@ -280,8 +279,12 @@ async function storefrontReadback({plan,created,env=process.env,fetchImpl=global
  return last;
 }
 async function existingEventWriter({existing,plan},{env=process.env,fetchImpl=global.fetch}={}){
+ const actions=plan&&Array.isArray(plan.actions)?plan.actions:[];
+ const id=text(existing&&existing.event_id);
+ const invalid=!id||!actions.length||actions.some(a=>!a||text(a.event_id)!==id||!['upsertEventOverride','updateEvent'].includes(a.action)||(a.action==='upsertEventOverride'&&(!text(a.template_id)||!['number','string'].includes(typeof a.override_price)||!Number.isFinite(Number(a.override_price))||Number(a.override_price)<=0)));
+ if(invalid)return {status:'UPDATE_PREFLIGHT_BLOCKED',results:[],readback:{event:{},packages:[]},blockers:['INVALID_OR_MISMATCHED_UPDATE_PLAN'],readback_verified:false};
  const results=[];
- for(const action of plan.actions||[])results.push(await postAdmin(action,{env,fetchImpl}));
+ for(const action of actions)results.push(await postAdmin(action,{env,fetchImpl}));
  let snap;let rb={event:{},packages:[]};
  for(let i=0;i<5;i++){
   snap=await freshSnapshot(env,fetchImpl);
@@ -290,10 +293,11 @@ async function existingEventWriter({existing,plan},{env=process.env,fetchImpl=gl
   if(i<4)await new Promise(r=>setTimeout(r,650));
  }
  const blockers=[];
- for(const action of plan.actions||[]){
+ if(text(rb.event.event_id)!==id)blockers.push('EVENT_ID_READBACK_MISMATCH');
+ for(const action of actions){
   if(action.action==='upsertEventOverride'){
-   const row=rb.packages.find(p=>packageTemplateId(p.package_id)===text(action.template_id));
-   if(!row||Number(row.price)!==Number(action.override_price))blockers.push('PRICE_READBACK_MISMATCH:'+text(action.template_id));
+   const rows=rb.packages.filter(p=>packageTemplateId(p.package_id)===text(action.template_id));
+   if(rows.length!==1||Number(rows[0].price)!==Number(action.override_price))blockers.push('PRICE_READBACK_MISMATCH:'+text(action.template_id));
   }else if(action.action==='updateEvent'){
    if(text(action.poster_url)&&text(rb.event.poster_image_url||rb.event.poster_url)!==text(action.poster_url))blockers.push('POSTER_READBACK_MISMATCH');
    if(text(action.event_date)&&date(rb.event.event_date)!==date(action.event_date))blockers.push('DATE_READBACK_MISMATCH');

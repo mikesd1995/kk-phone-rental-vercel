@@ -9,7 +9,7 @@ const Completion=require('./kk-ultra-deep-full-loop-completion-gate.js');
 
 const VERSION='KK_ULTRA_DEEP_FULL_LOOP_ORCHESTRATOR_V1';
 function text(v){return String(v==null?'':v).trim();}
-function num(v){const n=Number(v);return Number.isFinite(n)?n:null;}
+function num(v){if(typeof v!=='number'&&!(typeof v==='string'&&v.trim()))return null;const n=Number(v);return Number.isFinite(n)?n:null;}
 function eventKey(v={}){return text(v.event_key||v.candidate_id||v.event_id||v.title);}
 function sameEvent(a={},b={}){
  const ad=text(a.event_date),bd=text(b.event_date);
@@ -107,7 +107,7 @@ async function run(input={},options={}){
   if(text(ctx.existing.event_id)){
    const plan=updatePlan(candidate,input,ctx,policy);
    let receipt=null;
-   if(plan.actions.length&&typeof options.existingEventWriterFn==='function'){
+   if(plan.actions.length&&options.executeWrites===true&&typeof options.existingEventWriterFn==='function'){
     receipt=await options.existingEventWriterFn({candidate,existing:ctx.existing,plan,policy});
     if(receipt&&receipt.readback_verified===true) writes+=plan.actions.length;
    }

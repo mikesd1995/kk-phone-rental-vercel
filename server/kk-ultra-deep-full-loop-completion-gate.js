@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION='KK_ULTRA_DEEP_FULL_LOOP_COMPLETION_GATE_V3';
+const VERSION='KK_ULTRA_DEEP_FULL_LOOP_COMPLETION_GATE_V4';
 const REQUIRED_STAGES=Object.freeze([
   'discovery','verification_dedup','commercial_pricing','poster',
   'storefront_comparison','governed_publish','production_readback','final_report'
@@ -9,9 +9,11 @@ const SAFE_TERMINAL_DISPOSITIONS=Object.freeze(new Set(['SKIPPED_BOOKING_DATE','
 
 function text(v){return String(v==null?'':v).trim();}
 function ok(v){return v===true || ['PASS','PASSED','COMPLETE','COMPLETED','VERIFIED','PUBLISHED','READY'].includes(text(v).toUpperCase());}
+function positivePrice(v){return (typeof v==='number'||(typeof v==='string'&&v.trim()!==''))&&Number.isFinite(Number(v))&&Number(v)>0;}
 function candidateId(c,i){return text(c.candidate_id||c.event_key||c.event_id||c.title)||('candidate_'+i);}
 
 function evaluateCandidate(candidate={},index=0){
+  if(!candidate||typeof candidate!=='object'||Array.isArray(candidate)) return {candidate_id:'candidate_'+index,complete:false,blockers:['CANDIDATE_MALFORMED']};
   const blockers=[];
   const id=candidateId(candidate,index);
   if(!ok(candidate.verified) && !ok(candidate.verification_status)) blockers.push('EVENT_NOT_VERIFIED');
@@ -19,9 +21,9 @@ function evaluateCandidate(candidate={},index=0){
 
   const pricing=candidate.pricing||{};
   const hasCompetitor=Array.isArray(pricing.competitor_evidence)&&pricing.competitor_evidence.length>0;
-  const hasFallback=ok(pricing.fallback_applied)||text(pricing.proposal_source).includes('FALLBACK')||text(pricing.proposal_source).includes('COMPARABLE')||Number.isFinite(Number(pricing.final_price));
+  const hasFallback=ok(pricing.fallback_applied)||text(pricing.proposal_source).includes('FALLBACK')||text(pricing.proposal_source).includes('COMPARABLE');
   if(!hasCompetitor&&!hasFallback) blockers.push('PRICING_EVIDENCE_OR_FALLBACK_MISSING');
-  if(!Number.isFinite(Number(pricing.final_price))) blockers.push('FINAL_KK_PRICE_MISSING');
+  if(!positivePrice(pricing.final_price)) blockers.push('FINAL_KK_PRICE_MISSING');
 
   const poster=candidate.poster||{};
   if(!ok(poster.verified)||!/^https:\/\//i.test(text(poster.image_url))) blockers.push('VERIFIED_POSTER_MISSING');
@@ -97,8 +99,10 @@ function evaluate(input={}){
   if(!candidates.length){
     if(verifiedCandidateCount>0 && terminal.length===verifiedCandidateCount){
       const unsafe=terminal.filter(row=>!SAFE_TERMINAL_DISPOSITIONS.has(text(row&&row.status).toUpperCase()));
+      const identities=terminal.map(row=>text(row&&(row.event_key||row.event_id||row.candidate_id)).toLowerCase());
       if(unsafe.length) blockers.push('UNSAFE_TERMINAL_DISPOSITION');
-      else completionMode='SAFE_NOOP_TERMINAL_DISPOSITIONS';
+      if(identities.some(id=>!id)||new Set(identities).size!==identities.length) blockers.push('TERMINAL_IDENTITY_MISSING_OR_DUPLICATE');
+      if(!unsafe.length&&identities.every(Boolean)&&new Set(identities).size===identities.length) completionMode='SAFE_NOOP_TERMINAL_DISPOSITIONS';
     }else if(verifiedCandidateCount>0 && terminal.length!==verifiedCandidateCount){
       blockers.push('TERMINAL_DISPOSITION_COVERAGE_MISMATCH');
     }else{

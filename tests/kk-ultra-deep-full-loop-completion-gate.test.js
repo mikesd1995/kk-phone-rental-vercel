@@ -112,3 +112,22 @@ test('terminal audit disposition requires explicit verification and unambiguous 
  assert.equal(Gate.evaluate({...base,terminal_dispositions_verified:true,terminal_dispositions:[{...closed,status:'HOLD_AMBIGUOUS_EXISTING'}]}).complete,false);
  assert.equal(Gate.evaluate({...base,terminal_dispositions_verified:true,candidate_queue_readback:[readback]}).complete,false);
 });
+
+test('price completion requires positive finite scalar and independent pricing evidence',()=>{
+ for(const price of [null,undefined,'',' ',false,true,[],[690],{},0,-1,Infinity,NaN]){
+  const out=Gate.evaluateCandidate({...completeCandidate,pricing:{fallback_applied:true,final_price:price}});
+  assert.equal(out.complete,false);assert.ok(out.blockers.includes('FINAL_KK_PRICE_MISSING'));
+ }
+ const missing=Gate.evaluateCandidate({...completeCandidate,pricing:{final_price:690}});
+ assert.ok(missing.blockers.includes('PRICING_EVIDENCE_OR_FALLBACK_MISSING'));
+ assert.equal(Gate.evaluateCandidate({...completeCandidate,pricing:{fallback_applied:true,final_price:'690'}}).complete,true);
+});
+test('duplicate or blank safe terminal identities cannot satisfy no-op accounting',()=>{
+ for(const ids of [['A','a'],['A','']]){
+  const out=Gate.evaluate({discovery,candidates:[],verified_candidate_count:2,terminal_dispositions:ids.map(event_key=>({event_key,status:'SKIPPED_BOOKING_DATE'})),final_report_ready:true});
+  assert.equal(out.complete,false);assert.ok(out.blockers.includes('TERMINAL_IDENTITY_MISSING_OR_DUPLICATE'));
+ }
+});
+test('malformed candidate rows block completion rather than throwing',()=>{
+ for(const c of [null,[],false,'candidate'])assert.equal(Gate.evaluate({discovery,candidates:[c],final_report_ready:true}).complete,false);
+});

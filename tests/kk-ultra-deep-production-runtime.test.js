@@ -225,3 +225,26 @@ test('full booking takes precedence over ambiguous fuzzy event candidates',()=>{
  assert.equal(direct.dispositions[0].status,'SAFE_EXISTING');
  assert.equal(direct.safe_candidates[0].existing_event_id,'1');
 });
+
+test('explicit readback ID never falls back to same-name row or accepts duplicates',()=>{
+ const s=snapshot();
+ assert.deepEqual(R.readbackForEvent(s,'WRONG','LYKN REFLEXION CONCERT','2026-10-23'),{event:{},packages:[]});
+ assert.equal(R.readbackForEvent(s,'','LYKN REFLEXION CONCERT','2026-10-23').event.event_id,'EVT-EX');
+ s.web_ready.push({...s.web_ready[0]});
+ assert.deepEqual(R.readbackForEvent(s,'EVT-EX'),{event:{},packages:[]});
+ assert.deepEqual(R.readbackForEvent(s,'','LYKN REFLEXION CONCERT','2026-10-23'),{event:{},packages:[]});
+});
+test('runtime dry run existing event metadata change makes zero network calls',async()=>{
+ let calls=0;
+ const handoff={month:'2026-10',verifier:{verified_candidates:[{event_key:'A',canonical_event_id:'EVT-EX',title:'LYKN REFLEXION CONCERT',event_date:'2026-10-23',venue:'New Venue'}]},competitor_prices:[],posters:[]};
+ const out=await R.execute(handoff,{snapshot:snapshot(),executeWrites:false,fetchImpl:async()=>{calls++;throw Error('unexpected network call');}});
+ assert.equal(calls,0);assert.equal(out.production_writes,0);assert.equal(out.orchestrator.rows[0].status,'UPDATE_READY');assert.equal(out.orchestrator.acceptance.complete,false);
+});
+test('existing writer rejects mismatched or invalid plan before network access',async()=>{
+ let calls=0;
+ for(const actions of [[],[{action:'updateEvent',event_id:'WRONG'}],[{action:'deleteEvent',event_id:'EVT-EX'}],[{action:'upsertEventOverride',event_id:'EVT-EX',template_id:'P',override_price:null}]]){
+  const out=await R.existingEventWriter({existing:{event_id:'EVT-EX'},plan:{actions}},{fetchImpl:async()=>{calls++;throw Error('unexpected');}});
+  assert.equal(out.readback_verified,false);assert.equal(out.status,'UPDATE_PREFLIGHT_BLOCKED');
+ }
+ assert.equal(calls,0);
+});
