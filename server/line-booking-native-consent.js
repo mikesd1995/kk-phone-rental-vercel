@@ -23,6 +23,13 @@ function dispatchKey(env={}){
       .some(x=>secret===str(x)))return '';
   return secret;
 }
+// Native private booking cards must only reach the enrolled owner, never a
+// different user/group/room, even when a syntactically valid target is set.
+function privateOwnerReady(env={}){
+  const owner=str(env.KK_OWNER_LINE_USER_ID);
+  const target=str(env.KK_OWNER_LINE_TARGET_ID)||owner;
+  return LineIdentity.isUserId(owner)&&target===owner;
+}
 function ready(env={}){
   return enabled(env) &&
     str(env.KK_LINE_BOOKING_AUTOMATION_ENABLED)==='true' &&
@@ -33,7 +40,7 @@ function ready(env={}){
     Boolean(dispatchKey(env)) &&
     Boolean(str(env.LINE_CHANNEL_SECRET)) &&
     Boolean(str(env.KK_ADMIN_SCRIPT_URL)) &&
-    Boolean(str(env.KK_OWNER_LINE_USER_ID));
+    privateOwnerReady(env);
 }
 function validBooking(bookingId,requestId,userId){
   return /^[A-Za-z0-9_-]{1,90}$/.test(str(bookingId)) &&
@@ -131,4 +138,4 @@ async function processPostback(event,env=process.env,fetchImpl=fetch,
   return {handled:true,status:proof.idempotent_replay?'ALREADY_ACCEPTED':'ACCEPTED',
     booking_id:accepted.booking_id};
 }
-module.exports={PREFIX,CONSENT_ACTION,enabled,dispatchKey,ready,issue,parse,preflightGas,consentFooter,processPostback};
+module.exports={privateOwnerReady,PREFIX,CONSENT_ACTION,enabled,dispatchKey,ready,issue,parse,preflightGas,consentFooter,processPostback};
