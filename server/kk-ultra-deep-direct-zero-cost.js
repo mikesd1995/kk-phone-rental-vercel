@@ -128,12 +128,22 @@ async function run(input={},options={}){
   if(v2_read_only.status!=='READY'){
     return {version:VERSION,status:'BLOCKED_V2_PLAN_HOLD',month,mode:operational?'SMART_OPERATIONAL_COMMIT':'COMMIT',preflight,v2_read_only,blockers:['V2_PLAN_NOT_READY'],production_writes:0};
   }
+  const byKey=new Map((v2_read_only.plan.decisions||[]).map(x=>[text(x.event_key),x]));
+  const creates=(v2_read_only.plan.mutations||[]).filter(x=>x.type==='CREATE_EVENT');
+  try{
+    for(const mutation of creates){
+      const decision=byKey.get(text(mutation.event_key));
+      if(!decision)throw new Error('missing create decision');
+      V2Writer.createPlan(decision,mutation,preflightSnapshot.packages||[]);
+    }
+  }catch(_){
+    return {version:VERSION,status:'BLOCKED_V2_CREATE_PREFLIGHT',month,preflight,v2_read_only,blockers:['V2_CREATE_PACKAGE_PREFLIGHT_FAILED'],production_writes:0};
+  }
   const updatePlan={...v2_read_only.plan,mutations:(v2_read_only.plan.mutations||[]).filter(m=>m.type!=='CREATE_EVENT')};
   let v2_write;
   try{v2_write=await V2Writer.execute(updatePlan,{executeWrites:true,env,fetchImpl});}
   catch(err){v2_write={status:'INCOMPLETE',...writeFootprint(err&&err.write_footprint,1),receipts:[],blockers:['V2_UPDATE_EXECUTION_FAILED']};}
   const totals=writeFootprint(v2_write,updatePlan.mutations.length?1:0);
-  const byKey=new Map((v2_read_only.plan.decisions||[]).map(x=>[text(x.event_key),x]));
   const updateReceipts=v2_write&&Array.isArray(v2_write.receipts)?v2_write.receipts:[];
   let exact=!!v2_write&&v2_write.status==='COMPLETE'&&validFootprint(v2_write)&&
     totals.production_writes===updatePlan.mutations.length&&totals.verified_writes===updatePlan.mutations.length&&
@@ -145,7 +155,6 @@ async function run(input={},options={}){
         V2Writer.exactMatch({mutation,admin:V2Writer.mapMutation(mutation,byKey.get(text(mutation.event_key)))},receipt.readback);
     });
   const createReceipts=[];
-  const creates=(v2_read_only.plan.mutations||[]).filter(x=>x.type==='CREATE_EVENT');
   for(const m of exact?creates:[]){
     const decision=byKey.get(text(m.event_key));
     let receipt;
