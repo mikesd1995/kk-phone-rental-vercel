@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ops-r15-regression:
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/ops-dashboard-v4-') || github.head_ref == 'fix/line-card-provider-bounds-20261124'
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/ops-dashboard-v4-') || github.head_ref == 'fix/line-card-provider-bounds-20261124' || github.head_ref == 'integration/kk-release-20261129'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -45,7 +45,7 @@ jobs:
       - name: Full regression
         run: npm test
   ops-r15-visual-evidence:
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/ops-dashboard-v4-') || github.head_ref == 'fix/line-card-provider-bounds-20261124'
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/ops-dashboard-v4-') || github.head_ref == 'fix/line-card-provider-bounds-20261124' || github.head_ref == 'integration/kk-release-20261129'
     # Playwright 1.55 Chromium browser install is supported on this pinned runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 8

@@ -3,7 +3,7 @@
 const crypto=require('node:crypto');
 const PublicWeb=require('./kk-ultra-deep-public-web-adapters.js');
 
-const VERSION='KK_ULTRA_DEEP_CANDIDATE_VERIFIER_V3';
+const VERSION='KK_ULTRA_DEEP_CANDIDATE_VERIFIER_V4';
 const DEFAULT_CONCURRENCY=4;
 const MAX_CONCURRENCY=6;
 
@@ -39,12 +39,16 @@ const KNOWN_VENUES=[
 ];
 
 function text(v){return String(v==null?'':v).trim();}
-function https(v){try{const u=new URL(text(v));return u.protocol==='https:'?u.toString():'';}catch(_){return '';}}
+function https(v){try{const u=new URL(text(v));return u.protocol==='https:'&&!u.username&&!u.password&&!u.port?u.toString():'';}catch(_){return '';}}
 function isoDate(v){
  const raw=text(v);if(!raw)return '';
- const m=raw.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+'-'+m[2]+'-'+m[3];
+ const m=raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T|\s)/);
+ if(m){const value=m[1]+'-'+m[2]+'-'+m[3];const d=new Date(value+'T00:00:00Z');return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===value?value:'';}
+ // Reject malformed ISO-like values instead of letting Date roll them over.
+ if(/^\d{4}-/.test(raw))return '';
  const d=new Date(raw);return Number.isNaN(d.getTime())?'':d.toISOString().slice(0,10);
 }
+function identityTitle(v){return text(v).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').replace(/\s+/g,' ').trim();}
 function eventKey(row={}){
  const base=[text(row.title||row.event_name).toLowerCase().replace(/[^a-z0-9฀-๿]+/g,' ').replace(/\s+/g,' ').trim(),isoDate(row.event_date)].join('|');
  return 'UD-'+crypto.createHash('sha1').update(base).digest('hex').slice(0,16);
@@ -156,18 +160,26 @@ function sourceTier(url){
  return 'PUBLIC_WEB';
 }
 function chooseJsonLdEvent(events=[],candidate={},month=''){
- const wanted=isoDate(candidate.event_date);
- const scored=(events||[]).map(e=>{
-  const d=isoDate(e.startDate||e.start_date);
-  let score=0;
-  if(wanted&&d===wanted)score+=5;
-  else if(month&&d.startsWith(month+'-'))score+=2;
-  if(locationName(e.location))score+=2;
-  if(imageUrl(e.image))score+=1;
-  if(text(e.name))score+=1;
-  return {e,d,score};
- }).filter(x=>x.d&&(!month||x.d.startsWith(month+'-'))).sort((a,b)=>b.score-a.score);
- return scored[0]||null;
+ const wanted=isoDate(candidate.event_date),name=identityTitle(candidate.title);
+ if(!wanted||!name||month&&!wanted.startsWith(month+'-'))return null;
+ const matches=(events||[]).filter(e=>e&&isoDate(e.startDate||e.start_date)===wanted&&identityTitle(e.name)===name);
+ const byIdentity=new Map();
+ for(const e of matches){
+  const key=JSON.stringify([text(e.startDate||e.start_date),text(e.endDate||e.end_date),locationName(e.location),imageUrl(e.image),text(e.eventStatus)]);
+  byIdentity.set(key,e);
+ }
+ return byIdentity.size===1?{e:[...byIdentity.values()][0],d:wanted,score:10}:null;
+}
+function exactUnstructuredIdentity(body,candidate={}){
+ const title=identityTitle(candidate.title),day=isoDate(candidate.event_date);
+ const sourceTitle=identityTitle(metaValue(body,'og:title')||PublicWeb.cleanHtml((String(body).match(/<title[^>]*>([\s\S]*?)<\/title>/i)||[])[1]||''));
+ const sourceDates=PublicWeb.inferSearchEventDates(PublicWeb.cleanHtml(String(body).slice(0,800000)));
+ return !!title&&sourceTitle===title&&sourceDates.length===1&&sourceDates[0]===day;
+}
+function sourceReadGuard(expected){
+ const original=https(expected);if(!original)return ()=>false;
+ const u=new URL(original),key=x=>x.pathname.replace(/\/$/,'')||'/';
+ return value=>{const safe=https(value);if(!safe)return false;const v=new URL(safe);return v.origin===u.origin&&key(v)===key(u)&&v.search===u.search;};
 }
 function verifyHtmlCandidate(candidate={},body='',context={}){
  const month=text(context.month);
@@ -175,12 +187,15 @@ function verifyHtmlCandidate(candidate={},body='',context={}){
  if(!pre.eligible)return {status:'HOLD_VERIFIER',verified:false,blockers:pre.reasons,candidate};
  const events=parseJsonLd(body);
  const picked=chooseJsonLdEvent(events,candidate,month);
+ const identityVerified=events.length>0?!!picked:exactUnstructuredIdentity(body,candidate);
  const title=text(picked&&picked.e&&picked.e.name)||text(candidate.title)||metaValue(body,'og:title');
  const date=isoDate(picked&&picked.d)||pre.event_date;
  const venue=locationName(picked&&picked.e&&picked.e.location)||findKnownVenue(body,title);
  const poster=imageUrl(picked&&picked.e&&picked.e.image)||https(metaValue(body,'og:image'));
  const url=https(candidate.source_url);
  const blockers=[];
+ if(!identityVerified)blockers.push(events.length?'VERIFIED_STRUCTURED_IDENTITY_MISMATCH':'VERIFIED_PAGE_IDENTITY_REQUIRED');
+ if(picked&&/(?:cancelled|canceled|postponed|rescheduled)$/i.test(text(picked.e.eventStatus)))blockers.push('EVENT_STATUS_REQUIRES_REVIEW');
  const quality=titleQuality(title);blockers.push(...quality.reasons);
  if(!date||!monthMatches(date,month))blockers.push('VERIFIED_TARGET_MONTH_DATE_REQUIRED');
  if(!venue)blockers.push('VERIFIED_VENUE_REQUIRED');
@@ -212,7 +227,7 @@ async function verifyCandidate(candidate={},context={},options={}){
  const pre=prefilter(candidate,context.month);
  if(!pre.eligible)return {status:'HOLD_VERIFIER',verified:false,blockers:pre.reasons,candidate};
  try{
-  const body=await PublicWeb.fetchPage(candidate.source_url,{fetchFn:options.fetchFn,timeout_ms:Number(options.timeout_ms||10000)});
+  const body=await PublicWeb.fetchPage(candidate.source_url,{fetchFn:options.fetchFn||options.fetchImpl,timeout_ms:Number(options.timeout_ms||10000),require_status:200,require_html:true,redirect_guard:sourceReadGuard(candidate.source_url),max_redirects:2});
   return verifyHtmlCandidate(candidate,body,context);
  }catch(err){
   return {status:'HOLD_VERIFIER',verified:false,blockers:['SOURCE_FETCH_FAILED'],candidate,error_class:text(err&&(err.code||err.name))||'ERROR'};
@@ -257,5 +272,5 @@ async function verifyBatch(candidates=[],context={},options={}){
 module.exports={
  VERSION,TRUSTED_EVENT_HOSTS,KNOWN_VENUES,EVENT_SIGNAL,HIGH_FIT_SIGNAL,CONCERT_SIGNAL,MID_FIT_SIGNAL,LOW_FIT_SIGNAL,AGGREGATED_RESULT_SIGNAL,SOCIAL_OR_SEARCH_HOST,MAX_VERIFIED_TITLE_LENGTH,
  text,https,isoDate,eventKey,host,eventSpecificUrl,monthMatches,titleQuality,authoritativeEventSource,prefilter,flattenJsonLd,parseJsonLd,metaValue,locationName,imageUrl,
- findKnownVenue,rentalFitScore,sourceTier,chooseJsonLdEvent,verifyHtmlCandidate,verifyCandidate,verifyBatch,concurrency
+ findKnownVenue,rentalFitScore,sourceTier,identityTitle,chooseJsonLdEvent,exactUnstructuredIdentity,sourceReadGuard,verifyHtmlCandidate,verifyCandidate,verifyBatch,concurrency
 };

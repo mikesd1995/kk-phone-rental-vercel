@@ -115,3 +115,34 @@ test('Live Nation Tero /show/ URL is event-specific and eligible for verifier pr
   assert.equal(pre.eligible,true);
   assert.deepEqual(pre.reasons,[]);
 });
+
+const sameDay={title:'Artist Fan Meeting',event_date:'2026-12-07',source_url:'https://www.eventpop.me/e/artist-fanmeet'};
+const details={ '@type':'MusicEvent',name:sameDay.title,startDate:sameDay.event_date,location:{name:'Union Hall'},image:'https://official.example/poster.jpg'};
+const page=events=>'<script type="application/ld+json">'+JSON.stringify(events)+'</script>';
+test('verifier never substitutes another show or day from the same trusted event page',()=>{
+ for(const events of [[{...details,startDate:'2026-12-06'}],[{...details,name:'Unrelated Fan Meeting'}],[details,{...details,location:{name:'BITEC'}}]]){
+  const out=V.verifyHtmlCandidate(sameDay,page(events),{month:'2026-12'});
+  assert.equal(out.verified,false);assert.ok(out.blockers.includes('VERIFIED_STRUCTURED_IDENTITY_MISMATCH'));
+ }
+ const out=V.verifyHtmlCandidate(sameDay,page([{...details,startDate:'2026-12-06'},details]),{month:'2026-12'});
+ assert.equal(out.verified,true);assert.equal(out.candidate.event_date,'2026-12-07');
+});
+test('trusted unstructured detail page must independently prove one exact title and date',()=>{
+ const body='<title>Artist Fan Meeting</title><meta property="og:image" content="https://official.example/poster.jpg"><p>Union Hall 7 December 2026</p>';
+ assert.equal(V.verifyHtmlCandidate(sameDay,body,{month:'2026-12'}).verified,true);
+ for(const bad of [body.replace('7 December','6 December'),body+'<p>8 December 2026</p>',body.replace('<title>Artist Fan Meeting','<title>Other Fan Meeting')]){
+  assert.equal(V.verifyHtmlCandidate(sameDay,bad,{month:'2026-12'}).verified,false);
+ }
+});
+test('verifier rejects invalid rollover dates and cancelled event records',()=>{
+ assert.equal(V.isoDate('2026-02-30'),'');assert.equal(V.prefilter({...sameDay,event_date:'2026-12-32'},'2026-12').eligible,false);
+ const out=V.verifyHtmlCandidate(sameDay,page({...details,eventStatus:'https://schema.org/EventCancelled'}),{month:'2026-12'});
+ assert.equal(out.verified,false);assert.ok(out.blockers.includes('EVENT_STATUS_REQUIRES_REVIEW'));
+});
+test('verifier honors injected fetchImpl and rejects redirects to different path or host',async()=>{
+ let count=0;const out=await V.verifyCandidate(sameDay,{month:'2026-12'},{fetchImpl:async(url,init)=>{
+  count++;assert.equal(url,sameDay.source_url);assert.equal(init.redirect,'manual');
+  return {ok:true,status:302,headers:{get:k=>k==='location'?'https://example.invalid/other':null}};
+ }});
+ assert.equal(count,1);assert.equal(out.verified,false);assert.ok(out.blockers.includes('SOURCE_FETCH_FAILED'));
+});
