@@ -10,6 +10,7 @@ const InitialOutbox=require('./line-initial-durable-outbox');
 const TestAdmission=require('./kk-line-booking-test-admission');
 const TestTarget=require('./kk-line-booking-test-target');
 const NativeConsent=require('./line-booking-native-consent');
+const {cardText}=require('./line-booking-flex');
 
 const VERSION='KK_LINE_BOOKING_OWNER_APPROVAL_V1';
 const LINE_PUSH_URL='https://api.line.me/v2/bot/message/push';
@@ -41,6 +42,7 @@ function automationReadiness(env=process.env){
   else if(!LineIdentity.isUserId(ownerUserId(env))) reasons.push('OWNER_USER_ID_INVALID');
   if(!ownerTargetId(env)) reasons.push('OWNER_TARGET_ID_MISSING');
   else if(!LineIdentity.isPushTarget(ownerTargetId(env))) reasons.push('OWNER_TARGET_ID_INVALID');
+  if(NativeConsent.enabled(env)&&!NativeConsent.privateOwnerReady(env)) reasons.push('NATIVE_PRIVATE_OWNER_TARGET_REQUIRED');
   return {version:VERSION,ready:reasons.length===0,reasons};
 }
 async function appsScriptCall(payload,env=process.env,fetchImpl=fetch){
@@ -151,10 +153,11 @@ function sigFor(decision,bookingId,secret){
     .digest('base64url')
     .slice(0,24);
 }
+function validDecisionBookingId(value){return /^[A-Za-z0-9_-]{1,128}$/.test(value);}
 function decisionData(decision,bookingId,env=process.env,requestId=''){
   const d=decision==='approve'?'approve':decision==='reject'?'reject':'';
   const bid=text(bookingId), secret=approvalSecret(env);
-  if(!d||!bid||!secret) throw Object.assign(new Error('approval data incomplete'),{code:'LINE_APPROVAL_DATA_INCOMPLETE'});
+  if(!d||!validDecisionBookingId(bid)||!secret) throw Object.assign(new Error('approval data incomplete'),{code:'LINE_APPROVAL_DATA_INCOMPLETE'});
   const target=TestTarget.configuration(env);
   if(target.enabled){
     if(!/^line:[a-f0-9]{48}$/.test(requestId)||bid.length>128||/[|\r\n]/.test(bid))
@@ -169,7 +172,7 @@ function parseDecisionData(value,env=process.env){
   if(target.enabled){
     if(parts.length!==5||parts[0]!=='kkt1')return null;
     const [,decision,bookingId,requestId,sig]=parts;
-    if(!['approve','reject'].includes(decision)||!bookingId||bookingId.length>128
+    if(!['approve','reject'].includes(decision)||!validDecisionBookingId(bookingId)
       ||!/^line:[a-f0-9]{48}$/.test(requestId)||!/^[A-Za-z0-9_-]{24}$/.test(sig))return null;
     const expected=TestTarget.signature(['postback',decision,bookingId,requestId],target);
     if(!crypto.timingSafeEqual(Buffer.from(expected),Buffer.from(sig)))return null;
@@ -177,7 +180,7 @@ function parseDecisionData(value,env=process.env){
   }
   if(parts.length!==4||parts[0]!=='kkb1') return null;
   const [,decision,bookingId,sig]=parts;
-  if(!['approve','reject'].includes(decision)||!bookingId||!sig) return null;
+  if(!['approve','reject'].includes(decision)||!validDecisionBookingId(bookingId)||!sig) return null;
   const secret=approvalSecret(env);
   if(!secret) return null;
   const expected=sigFor(decision,bookingId,secret);
@@ -189,14 +192,14 @@ function ownerApprovalMessage(ctx={},env=process.env){
   const bookingId=text(ctx.booking_id);
   const approve=decisionData('approve',bookingId,env,text(ctx.request_id));
   const reject=decisionData('reject',bookingId,env,text(ctx.request_id));
-  const eventName=text(ctx.event_name)||'-';
-  const date=text(ctx.event_date)||'-';
-  const packageName=text(ctx.package_name)||'-';
-  const price=text(ctx.price_display)||'-';
-  const customer=text(ctx.nickname)||'-';
-  const phone=text(ctx.phone);
+  const eventName=cardText(ctx.event_name,'-',180);
+  const date=cardText(ctx.event_date,'-',80);
+  const packageName=cardText(ctx.package_name,'-',160);
+  const price=cardText(ctx.price_display,'-',64);
+  const customer=cardText(ctx.nickname,'-',100);
+  const phone=cardText(ctx.phone,'',100);
   const contactLabel=phone?'โทร  '+phone:'ติดต่อทาง LINE · ไม่ระบุเบอร์โทรศัพท์';
-  const pickup=text(ctx.pickup_time)||'-';
+  const pickup=cardText(ctx.pickup_time,'-',100);
   const version=TermsEvidence.VERSION;
   const lineAck=text(ctx.terms_status)==='LINE_MESSAGE_CONFIRMED' && text(ctx.terms_version)===version;
   const identityAck=text(ctx.terms_status)==='VERIFIED_LINE_IDENTITY_TERMS_ACCEPTED' && text(ctx.terms_version)===version;
@@ -291,6 +294,9 @@ async function processOwnerPostback(event,env=process.env,fetchImpl=fetch){
     return {handled:true,status:'UNAUTHORIZED_OWNER',booking_id:parsed.booking_id};
   }
   const decision=parsed.decision;
+  if(NativeConsent.enabled(env)&&(!NativeConsent.privateOwnerReady(env)||event.source?.type!=='user')){
+    return {handled:true,status:'NATIVE_PRIVATE_OWNER_REQUIRED',booking_id:parsed.booking_id,customer_notifications:0,owner_notifications:0};
+  }
   if(NativeConsent.enabled(env)){
     // Never let an old or misconfigured GAS writer approve without the native
     // signed customer receipt. Check before any canonical decision mutation.
