@@ -10,8 +10,12 @@ Status: SOURCE RECONCILED / NO LIVE CHANGES / RELEASE HOLD.
 | 20261010155350 kk_ultradeep_shard_readonly_runtime_20261010 | 20261010002000_ultradeep_readonly_scan_shards.sql | 8b5bf10412dba1fcadd458411d586c6c68779392 |
 | 20261010155501 kk_ultradeep_shard_service_role_immutable_acl_20261010 | 20261010162000_ultradeep_readonly_shard_privilege_lockdown.sql | 2a27efe12e545792598d6c556f4f3accdf561413 |
 
-Live SELECT inspection confirmed typed commands, 21 shard table constraints including PK/FK, hash/range/zero-write checks, RLS and immutable service-role SELECT/INSERT; all eight admin/ultra-deep RPCs SECURITY DEFINER with empty search_path, anon/authenticated EXECUTE false, service_role true. Historical 9 read-only commands, 1 COMPLETE / 8 FAILED, 0 shard receipts, 0 business write receipts. This is infrastructure inventory, not live runtime acceptance.
+Live SELECT inspection confirmed typed commands, shard table constraints including PK/FK, hash/range/zero-write checks, RLS and immutable service-role SELECT/INSERT; all eight admin/ultra-deep RPCs SECURITY DEFINER with empty search_path, anon/authenticated EXECUTE false, service_role true. Historical 9 read-only commands, 1 COMPLETE / 8 FAILED, 0 shard receipts, 0 business write receipts. This is infrastructure inventory, not live runtime acceptance.
 
 **Do not reapply migrations, repair remote migration history, or deploy the edge function merely because source files now exist.** Other historical migration versions still require separate provenance reconciliation. No native queue command, receipt, live business write, paid service, or deployment was created. Source #680 remains open/draft; only these verified artifacts have been reconciled. Native OIDC, end-to-end checkpoint execution, current provider availability, candidate queue, independent owner approval and release acceptance remain required.
 
 Historical provenance: https://github.com/mikesd1995/kk-phone-rental-vercel/issues/368#issuecomment-6099472447
+
+## New candidate-only checkpoint contract
+
+Canonical sorted JSON SHA-256 is sent in the V1 wire envelope; JSONB key reordering cannot invalidate an otherwise exact receipt. Full task identity includes executor version, direct URL, date windows, and bounded query policy. Actual V2 provider executor result flags/truncation are required. OIDC bridge requires exact command/receipt identity and explicit zero-write counters; a 20-row live list is potentially truncated and is not complete. No HTTP ingress, command claim, native checkpoint write, or FULL authority is enabled by this change.
