@@ -88,3 +88,24 @@ test('event resolver fails closed when date is missing or ambiguous',()=>{
  assert.equal(webhook.resolveEventRow(rows,{event_name:'EVENT',venue:'VENUE',event_date:''}),null);
  assert.equal(webhook.resolveEventRow(rows,{event_name:'EVENT',venue:'VENUE',event_date:'18/10/2026'}),null);
 });
+
+
+test('canonical booking date rejects impossible calendar dates, partial strings and ambiguous mixed formats',()=>{
+ for(const invalid of ['31/11/2026','29/02/2026','2026-12-01 or 2026-12-02','2026-12-01garbage','1 Octopus 2026','วันที่ 1 ธ.ค. 2569','1 ธ.ค. 2569 หรือ 2 ธ.ค.','2026/12-01','13/13/2026']){
+  assert.equal(webhook.canonicalDate(invalid),'',invalid);
+ }
+ for(const [input,expected] of [['29/02/2028','2028-02-29'],['1 ธันวาคม 2569','2026-12-01'],['1 December 2026','2026-12-01'],['2026-12-01','2026-12-01']])assert.equal(webhook.canonicalDate(input),expected);
+});
+test('explicit malformed booking date never falls back to a unique same-name event or package quote',async()=>{
+ const rows=[{event_id:'E1',event_name:'EVENT',event_date_text:'1/12/2026',venue:'VENUE'}];
+ for(const event_date of ['not a date','31/11/2026','2026-12-01 or 2026-12-02']){
+  assert.equal(webhook.resolveEventRow(rows,{event_name:'EVENT',venue:'VENUE',event_date}),null);
+ }
+ let packageReads=0;
+ const fetchImpl=async url=>{
+  if(String(url).includes('09_Web_Packages')){packageReads++;throw Error('must not read packages');}
+  return {ok:true,text:async()=> 'event_id,event_name,event_date_text,venue,action_for_web,booking_status_for_web,available_phone_count\nE1,EVENT,1/12/2026,VENUE,show,เปิดจอง,1'};
+ };
+ assert.equal(await webhook.resolveCanonicalPackage({event_name:'EVENT',venue:'VENUE',event_date:'31/11/2026',package_name:'Vivo X300 Pro'},fetchImpl),null);
+ assert.equal(packageReads,0);
+});
