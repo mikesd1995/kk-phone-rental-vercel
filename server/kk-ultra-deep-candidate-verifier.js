@@ -277,7 +277,7 @@ async function verifyBatch(candidates=[],context={},options={}){
   for(const x of group.slice(1)){ledger[x.index].disposition='CORROBORATING_SOURCE';ledger[x.index].duplicate_of=group[0].index;}
  }
  const held=ledger.filter(x=>['PREFILTER_HOLD','SOURCE_HOLD','CONFLICTING_VERIFIED_SOURCES'].includes(x.disposition));
- const unresolved=ledger.filter(x=>['SOURCE_HOLD','CONFLICTING_VERIFIED_SOURCES'].includes(x.disposition));
+ const unresolved=ledger.filter(x=>['SOURCE_HOLD','CONFLICTING_VERIFIED_SOURCES'].includes(x.disposition)||(x.disposition==='PREFILTER_HOLD'&&!x.blockers.some(b=>['OUTSIDE_TARGET_MONTH','GENERIC_OR_MISSING_TITLE','NON_RENTAL_EVENT_SIGNAL'].includes(b))));
  const counts=ledger.reduce((acc,x)=>{acc[x.disposition]=(acc[x.disposition]||0)+1;return acc;},{});
  const histogram={};for(const x of held)for(const reason of new Set(x.blockers))histogram[reason]=(histogram[reason]||0)+1;
  const compact=x=>({input_index:x.input_index,disposition:x.disposition,duplicate_of:x.duplicate_of??null,title:text(x.candidate&&x.candidate.title)||null,event_date:isoDate(x.candidate&&x.candidate.event_date)||null,source_url:https(x.candidate&&x.candidate.source_url)||null,blockers:x.blockers});

@@ -33,3 +33,8 @@ test('verifier diagnostic exposes counts and blocker histogram only',()=>{
   });
   assert.doesNotMatch(JSON.stringify(d),/secret|https?:/i);
 });
+
+test('diagnostic consumes full hold histogram without exposing unknown blocker strings',()=>{
+ const d=scanner._test.verifierDiagnostic({status:'VERIFIER_EVIDENCE_READY',input_count:210,hold_count:205,holds:[{blockers:['SOURCE_FETCH_FAILED']}],verification_coverage:{blocker_histogram:{SOURCE_FETCH_FAILED:205,'PRIVATE_URL_OR_CUSTOMER_IDENTIFIER':2}}});
+ assert.equal(d.blocker_histogram.SOURCE_FETCH_FAILED,205);assert.equal(d.blocker_histogram.UNKNOWN,2);assert.doesNotMatch(JSON.stringify(d),/PRIVATE_URL_OR_CUSTOMER_IDENTIFIER/);
+});

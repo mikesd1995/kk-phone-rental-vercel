@@ -156,7 +156,7 @@ test('batch accounts for every input including duplicates, malformed rows and un
  const out=await V.verifyBatch(inputs,{month:'2026-12'},{fetchImpl:async(url)=>{if(url.includes('unavailable'))throw new Error('offline');return {ok:true,status:200,headers:{get:()=> 'text/html'},text:async()=>page(details)};}});
  assert.equal(out.input_count,4);assert.equal(out.verified_count,1);assert.equal(out.hold_count,2);
  assert.equal(out.verification_coverage.accounted_count,4);assert.equal(out.verification_coverage.complete,false);
- assert.equal(out.verification_coverage.unresolved_count,1);
+ assert.equal(out.verification_coverage.unresolved_count,2);
  assert.deepEqual(out.dispositions.map(x=>x.disposition),['VERIFIED_SOURCE','DUPLICATE_SOURCE','PREFILTER_HOLD','SOURCE_HOLD']);
 });
 test('multiple authoritative sources coalesce only when venue and artwork agree',async()=>{

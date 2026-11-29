@@ -102,13 +102,16 @@ function terminalErrorCode(result={}){
 }
 
 function verifierDiagnostic(verifier={}){
-  const counts={};
-  const holds=Array.isArray(verifier&&verifier.holds)?verifier.holds:[];
-  for(const hold of holds){
-    for(const raw of Array.isArray(hold&&hold.blockers)?hold.blockers:[]){
-      const key=text(raw).toUpperCase().replace(/[^A-Z0-9_]/g,'_').slice(0,96)||'UNKNOWN';
-      counts[key]=(counts[key]||0)+1;
-    }
+  const counts=Object.create(null);
+  const coverage=verifier&&verifier.verification_coverage;
+  const full=coverage&&coverage.blocker_histogram;
+  const allowed=new Set(['CANDIDATE_MALFORMED','HTTPS_SOURCE_REQUIRED','EVENT_DATE_REQUIRED','OUTSIDE_TARGET_MONTH','GENERIC_OR_MISSING_TITLE','EVENT_TITLE_TOO_LONG','AGGREGATED_SEARCH_RESULT_TITLE','NON_RENTAL_EVENT_SIGNAL','EVENT_IDENTITY_NOT_STRONG_ENOUGH','VERIFIED_STRUCTURED_IDENTITY_MISMATCH','VERIFIED_PAGE_IDENTITY_REQUIRED','EVENT_STATUS_REQUIRES_REVIEW','VERIFIED_TARGET_MONTH_DATE_REQUIRED','VERIFIED_VENUE_REQUIRED','VERIFIED_EVENT_IDENTITY_REQUIRED','VERIFIED_POSTER_REQUIRED','AUTHORITATIVE_EVENT_SOURCE_REQUIRED','RENTAL_FIT_BELOW_PUBLISH_THRESHOLD','SOURCE_FETCH_FAILED','VERIFIED_SOURCE_METADATA_CONFLICT','UNKNOWN']);
+  const keyFor=raw=>allowed.has(raw)?raw:'UNKNOWN';
+  if(full&&typeof full==='object'&&!Array.isArray(full)){
+    for(const [raw,n] of Object.entries(full)){if(!Number.isSafeInteger(n)||n<0)continue;const key=keyFor(raw);counts[key]=(counts[key]||0)+n;}
+  }else{
+    const holds=Array.isArray(verifier&&verifier.holds)?verifier.holds:[];
+    for(const hold of holds)for(const key of new Set((Array.isArray(hold&&hold.blockers)?hold.blockers:[]).map(keyFor)))counts[key]=(counts[key]||0)+1;
   }
   const blocker_histogram=Object.fromEntries(Object.entries(counts).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,16));
   return {

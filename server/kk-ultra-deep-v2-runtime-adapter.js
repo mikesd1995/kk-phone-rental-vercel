@@ -73,7 +73,7 @@ function normalizeCandidate(candidate,snapshot,commercialRow={},approvedPriceQuo
  const hidden=existing?(existing.active_on_web===false||existing.tombstone_locked===true||text(existing.history_state).toUpperCase()==='LOCKED'):history.ok!==true;
  const verifiedRowsByTemplate=Object.fromEntries(PriceReview.VISIBLE_TEMPLATES.map(template_id=>[template_id,verifiedScopeRows(candidate,{template_id,package_type:template_id.endsWith('-PHONE')?'phone_only':'phone_lens_bundle'},exact)]));
  const pricingReview=PriceReview.buildReview({candidate,snapshot,existing,verifiedRowsByTemplate,priceLocked,hidden,identityHold:match.ambiguous===true});
- const competitorCount=new Set(exact.map(x=>x.competitor_id).filter(Boolean)).size;
+ const competitorCount=new Set(Object.values(verifiedRowsByTemplate).flat().map(x=>text(x.competitor_id).toLowerCase()).filter(Boolean)).size;
  const legacyRental=signalValue(candidate,'rental_intent',signalValue(candidate,'rental_fit_score',null));
  const normalizedLegacyRental=legacyRental===null?null:(legacyRental<=10?legacyRental*10:legacyRental);
  const fandom=signalValue(candidate,'fandom_strength',null);
@@ -118,7 +118,7 @@ function normalizeCandidate(candidate,snapshot,commercialRow={},approvedPriceQuo
   booking_count:existing?bookingCountForEvent(snapshot,existing.event_id):0,
   price_locked_by_date:priceLocked,owner_price_review_only:true,pricing_review:pricingReview,identity_hold:match.ambiguous===true,identity_hold_reason:match.reason||'AMBIGUOUS_CANONICAL_IDENTITY',
   current_price:existing&&existing.packages&&existing.packages.length===1?Number(existing.packages[0].price)||null:null,
-  price_targets:priceTargets,competitor_prices:existing?[]:exact,requires_package_quotes:(snapshot.packages||[]).filter(p=>p&&p.active!==false).length>3,approved_package_quotes:approvedPriceQuote,current_date:existing&&text(existing.event_date)||'',verified_date:text(candidate.event_date),date_change_verified:!!existing&&text(existing.event_date)!==text(candidate.event_date),
+  price_targets:priceTargets,competitor_prices:existing?[]:exact,requires_package_quotes:(snapshot.packages||[]).filter(p=>p&&p.active!==false).length>3,approved_package_quotes:null,caller_quote_requires_native_receipt:!!approvedPriceQuote,current_date:existing&&text(existing.event_date)||'',verified_date:text(candidate.event_date),date_change_verified:!!existing&&text(existing.event_date)!==text(candidate.event_date),
   current_venue:existing&&text(existing.venue)||'',verified_venue:text(candidate.venue),venue_change_verified:!!existing&&!!text(candidate.venue)&&text(existing.venue)!==text(candidate.venue),
   current_poster_url:existing&&text(existing.poster_image_url)||'',latest_official_poster_url:poster&&text(poster.image_url)||'',latest_official_poster_verified:!!poster,
   exact_event_verified:true,governed_fallback_price:proposal.proposal_available?Number(proposal.proposed_reference_price)||null:null,

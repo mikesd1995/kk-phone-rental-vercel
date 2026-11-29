@@ -91,7 +91,10 @@ test('Smart Loop exposes one authenticated operational action without weakening 
   assert.match(block,/operational:true/);
   assert.match(block,/executeWrites:commit/);
   assert.match(block,/READ_ONLY_WRITE_INVARIANT_BROKEN/);
-  assert.match(block,/audit_blocking:false/);
+  assert.match(block,/audit_blocking:commit/);
+  const runtime=fs.readFileSync(require.resolve('../server/kk-ultra-deep-direct-zero-cost.js'),'utf8');
+  assert.match(runtime,/options\.executeWrites===true&&discovery\.audit_required===true/);
+  assert.ok(runtime.indexOf('BLOCKED_NATIVE_AUDIT_QUEUE_RECEIPT')<runtime.indexOf('V2Writer.execute(updatePlan'));
   assert.match(block,/V2_READ_ONLY_READY/);
 });
 

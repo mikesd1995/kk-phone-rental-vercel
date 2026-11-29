@@ -184,3 +184,31 @@ test('unknown demand is not a completed zero-write plan',()=>{
  const out=Adapter.buildReadOnlyPlan({month:'2026-12',snapshot:{events:[],bookings:[],assets:[{asset_type:'phone',status:'ready'}]},candidates:[{event_key:'E1',title:'Fixture Fanmeet',event_date:'2026-12-07'}]});
  assert.equal(out.status,'HOLD');assert.equal(out.unresolved_candidate_count,1);assert.equal(out.plan.planned_mutation_count,0);
 });
+
+test('owner approval draft is event-scoped, source-bound and review-only; protected prices have no recommendation',()=>{
+ const Review=require('../server/kk-ultra-deep-owner-price-review.js');
+ const id='TPL-VIVO-X500-PRO-MAX-PHONE',candidate={event_key:'E1',event_date:'2026-12-07',title:'Fixture Fanmeet',venue:'Hall'};
+ const now=Date.parse('2026-11-29T12:00:00Z'),observed_at=new Date(now-1000).toISOString();
+ const quotes=['minibestt','fundaybuddy','thisisyour3'].map((shop,i)=>({competitor_id:shop,event_key:'E1',event_date:candidate.event_date,template_id:id,price:990+i*100,source_url:'https://x.com/'+shop+'/status/'+(123+i),source_post_id:String(123+i),source_body_sha256:'a'.repeat(64),source_verified:true,source_kind:'X_POST_METADATA',observed_at,exact_event:true}));
+ const existing={event_id:'EVT1',event_date:candidate.event_date,packages:[{template_id:id,price:890,package_status:'available',active_override:true}]};
+ const input={candidate,snapshot:{packages:sixCatalog},existing,verifiedRowsByTemplate:{[id]:quotes},now};
+ const out=Review.buildReview(input),draft=out.approval_draft;
+ assert.equal(draft.status,'PENDING_OWNER_REVIEW');assert.equal(draft.native_approval_verified,false);assert.equal(draft.write_allowed,false);
+ assert.equal(draft.prices[0].expected_current_price,890);assert.equal(draft.prices[0].proposed_price,1090);
+ assert.equal(draft.prices[0].evidence[0].source_body_sha256,'a'.repeat(64));assert.equal(draft.request_digest.length,64);
+ assert.equal(Review.buildReview({...input,verifiedRowsByTemplate:{[id]:[...quotes].reverse()}}).approval_draft.request_digest,draft.request_digest);
+ assert.notEqual(Review.buildReview({...input,existing:{...existing,packages:[{...existing.packages[0],price:990}]}}).approval_draft.request_digest,draft.request_digest);
+ for(const patch of [{priceLocked:true},{hidden:true},{identityHold:true},{now:now+86400001},{snapshot:{packages:sixCatalog.map(x=>x.template_id===id?{...x,lens_group:'WRONG'}:x)}},{verifiedRowsByTemplate:{[id]:[quotes[0],quotes[0],quotes[0]]}}]){
+  const blocked=Review.buildReview({...input,...patch});assert.equal(blocked.approval_draft,null);assert.equal(blocked.rows.find(x=>x.template_id===id).recommendation,null);
+ }
+ assert.equal(Review.buildReview({...input,existing:null}).approval_draft,null,'new event requires all five verified package quotes');
+});
+test('caller-supplied approved flag cannot turn a multi-template runtime quote into native approval',()=>{
+ const c={event_key:'E1',event_date:'2026-12-07',title:'Fixture Fanmeet',venue:'Hall',competitor_rental_activity:100,social_engagement:100,ticket_demand:100,fandom_photo_intent:100,venue_capture_value:100,historical_market_rental:100};
+ const snapshot={events:[],bookings:[],assets:[{asset_type:'phone',status:'ready'}],packages:sixCatalog,visibility_locks:[]};
+ const q={approved:true,event_key:c.event_key,event_date:c.event_date,prices:sixCatalog.filter(x=>x.package_type!=='lens_only').map(x=>({template_id:x.template_id,price:x.standard_price}))};
+ const normalized=Adapter.normalizeCandidate(c,snapshot,{},q);
+ assert.equal(normalized.approved_package_quotes,null);assert.equal(normalized.caller_quote_requires_native_receipt,true);
+ const result=Adapter.buildReadOnlyPlan({month:'2026-12',snapshot,candidates:[c],approvedPackageQuotes:[q]});
+ assert.equal(result.status,'HOLD');assert.ok(result.plan.decisions[0].holds.includes('APPROVED_PACKAGE_QUOTES_REQUIRED'));assert.equal(result.plan.planned_mutation_count,0);
+});
