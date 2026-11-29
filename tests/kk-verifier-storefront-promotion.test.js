@@ -55,8 +55,8 @@ test('storefront readback verifies event poster visibility and exact package pri
   final_prices:[{template_id:'TPL-X300',override_price:890}]
  });
  const r=P.verifyStorefrontReadback(plan,{
-  event:{event_id:'EVT-1',event_name:'Test Event',venue:'IMPACT',active_on_web:true,poster_image_url:'https://example.com/poster.jpg'},
-  packages:[{package_id:'EVT-1-TPL-X300',price:890}]
+  event:{event_id:'EVT-1',event_name:'Test Event',event_date:'2026-10-03',venue:'IMPACT',active_on_web:true,poster_image_url:'https://example.com/poster.jpg'},
+  packages:[{package_id:'EVT-1-TPL-X300',event_id:'EVT-1',price:890,package_status:'available'}]
  });
  assert.equal(r.status,'STOREFRONT_PROMOTION_VERIFIED');
  assert.equal(r.verified,true);
@@ -195,11 +195,11 @@ test('readback fails closed if standalone lens is visible immediately after crea
   ]
  });
  const r=P.verifyStorefrontReadback(plan,{
-  event:{event_id:'EVT-1',event_name:'Test Event',venue:'IMPACT',active_on_web:true,poster_image_url:'https://example.com/poster.jpg'},
+  event:{event_id:'EVT-1',event_name:'Test Event',event_date:'2026-10-03',venue:'IMPACT',active_on_web:true,poster_image_url:'https://example.com/poster.jpg'},
   packages:[
-   {package_id:'EVT-1-TPL-VIVO-X300-PRO-PHONE',price:890,package_status:'available'},
-   {package_id:'EVT-1-TPL-ZEISS-2-35X-LENS',price:390,package_status:'available'},
-   {package_id:'EVT-1-TPL-VIVO-X300-PRO-BUNDLE',price:1090,package_status:'available'}
+   {package_id:'EVT-1-TPL-VIVO-X300-PRO-PHONE',event_id:'EVT-1',price:890,package_status:'available'},
+   {package_id:'EVT-1-TPL-ZEISS-2-35X-LENS',event_id:'EVT-1',price:390,package_status:'available'},
+   {package_id:'EVT-1-TPL-VIVO-X300-PRO-BUNDLE',event_id:'EVT-1',price:1090,package_status:'available'}
   ]
  });
  assert.equal(r.status,'PROMOTION_READBACK_FAILED');
@@ -278,4 +278,18 @@ test('promotion accepts exact-event competitor median policy as final price auth
  assert.equal(r.status,'READY_FOR_GOVERNED_ADMIN_CREATE');
  assert.equal(r.pricing_status,'APPROVED_EXACT_EVENT_MEDIAN');
  assert.deepEqual(r.admin_payload.event_price_overrides.map(x=>x.override_price),[690,200,890]);
+});
+
+test('create readback requires exact date, poster, event-owned unique package and visibility',()=>{
+ const plan=P.preparePromotion({candidate,verifier_approved:true,owner_publish_allowed:true,final_prices:[{template_id:'TPL-X300',override_price:890}]});
+ const event={event_id:'E',event_name:candidate.title,event_date:candidate.event_date,venue:candidate.venue,active_on_web:true,poster_image_url:candidate.poster.selected.image_url};
+ const row={event_id:'E',package_id:'E-TPL-X300',price:890,package_status:'available'};
+ const good={event,packages:[row]};
+ assert.equal(P.verifyStorefrontReadback(plan,good).verified,true);
+ for(const bad of [{...good,event:{...event,event_date:'2026-10-04'}},{...good,event:{...event,poster_image_url:'https://example.com/other.jpg'}},{...good,packages:[{...row,event_id:'OTHER'}]},{...good,packages:[{...row,package_id:'E-TPL-X300-OTHER'}]},{...good,packages:[row,row]},{...good,packages:[{...row,package_status:'hidden'}]},{...good,packages:[{...row,template_id:'OTHER'}]}])assert.equal(P.verifyStorefrontReadback(plan,bad).verified,false);
+});
+test('create plan rejects invalid calendar dates and duplicate override identities',()=>{
+ const input={candidate,verifier_approved:true,owner_publish_allowed:true,final_prices:[{template_id:'TPL-X300',override_price:890}]};
+ assert.ok(P.preparePromotion({...input,candidate:{...candidate,event_date:'2026-02-30'}}).blockers.includes('EVENT_DATE_INVALID'));
+ assert.ok(P.preparePromotion({...input,final_prices:[...input.final_prices,...input.final_prices]}).blockers.includes('FINAL_KK_PRICE_INVALID'));
 });

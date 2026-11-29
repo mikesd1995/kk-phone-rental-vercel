@@ -75,3 +75,11 @@ test('verified update and create still require matching write count and readback
     assert.equal(V2.acceptance(plan,{status:'COMPLETE',production_writes:1},{exact_match:false}).status,'INCOMPLETE');
   }
 });
+
+test('duplicate event keys or canonical targets cannot satisfy terminal or write accounting',()=>{
+ for(const candidates of [[{event_key:'A',exists_in_canonical:true},{event_key:'a',exists_in_canonical:true}],[{event_key:'A',canonical_event_id:'E1',exists_in_canonical:true},{event_key:'B',canonical_event_id:'E1',exists_in_canonical:true}]]){
+  const plan=V2.buildPlan({candidates});assert.equal(plan.status,'HOLD');assert.equal(plan.planned_mutation_count,0);assert.equal(accept(plan).status,'INCOMPLETE');
+ }
+ const original=ready();const forged={...original,candidate_count:2,terminal_disposition_count:2,decisions:[original.decisions[0],original.decisions[0]]};
+ assert.equal(accept(forged).status,'INCOMPLETE');
+});
