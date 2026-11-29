@@ -269,7 +269,9 @@ function readbackForEvent(snapshot,eventId,expectedName='',expectedDate=''){
  };
 }
 async function storefrontReadback({plan,created,env=process.env,fetchImpl=global.fetch}={}){
- const createdId=text(created&&created.result&&created.result.event_id)||text(created&&created.event_id);
+ const supplied=[created&&created.event_id,created&&created.result&&created.result.event_id,created&&created.data&&created.data.event_id].filter(v=>v!==undefined&&v!==null);
+ if(supplied.some(v=>typeof v!=='string'||!text(v))||new Set(supplied.map(text)).size>1)return {event:{},packages:[]};
+ const createdId=text(supplied[0]);
  let last={event:{},packages:[]};
  for(let i=0;i<5;i++){
   const snap=await freshSnapshot(env,fetchImpl);
