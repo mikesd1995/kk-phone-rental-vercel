@@ -323,14 +323,14 @@ for(const operation of ['update','create']){
  });
 }
 
-test('generic writer retains earlier accepted update footprint if a later CREATE requires its separate plan',async t=>{
+test('generic writer rejects a mixed UPDATE/CREATE batch before dispatching either action',async t=>{
  const s=scenario(t,{updates:1,creates:1});
  await assert.rejects(()=>Writer.execute(s.plan,{executeWrites:true,env,fetchImpl:s.fetchImpl}),error=>{
   assert.equal(error.code,'V2_CREATE_PLAN_REQUIRED');
-  assert.deepEqual(error.write_footprint,{production_writes:1,verified_writes:1,attempted_writes:1,unknown_write_outcomes:0});
+  assert.deepEqual(error.write_footprint,{production_writes:0,verified_writes:0,attempted_writes:0,unknown_write_outcomes:0});
   return true;
  });
- assert.equal(s.calls.length,1);
+ assert.deepEqual(s.calls,[]);
 });
 
 test('real adapter produces complete terminal and mutation counts for the Direct fixture contract',()=>{
@@ -410,4 +410,21 @@ test('new booking after discovery initial snapshot is visible to the commit plan
  const s=scenario(t,{updates:0,creates:0,bookingsAfterInitial:[{booking_id:'NEW-BOOKING',event_date:'2026-11-21',booking_status:'confirmed'}]});
  const result=await s.run();assert.equal(s.calls.length,0);assert.equal(s.planningSnapshots.length,1);
  assert.equal(s.planningSnapshots[0].bookings[0].booking_id,'NEW-BOOKING');assert.deepEqual(result.preflight.commit_active_booking_dates,['2026-11-21']);
+});
+
+test('scanner writer cannot dispatch a price mutation without native owner approval, even after a valid metadata mutation',async t=>{
+ const s=scenario(t,{updates:1,creates:0});
+ const plan={...s.plan,mutations:[...s.plan.mutations,{type:'UPDATE_PRICE',event_key:'update-0',template_id:'TPL-X500',package_type:'PHONE_ONLY',to:1090}]};
+ await assert.rejects(()=>Writer.execute(plan,{executeWrites:true,env,fetchImpl:s.fetchImpl}),e=>{
+  assert.equal(e.code,'V2_OWNER_PRICE_APPROVAL_REQUIRED');assert.deepEqual(e.write_footprint,{production_writes:0,verified_writes:0,attempted_writes:0,unknown_write_outcomes:0});return true;
+ });
+ assert.deepEqual(s.calls,[]);
+});
+test('compile failure has exact zero dispatch footprint, not an invented unknown outcome',async t=>{
+ const s=scenario(t,{updates:1,creates:0});
+ const plan={...s.plan,mutations:[...s.plan.mutations,{type:'UPDATE_VENUE',event_key:'NOT-IN-PLAN',to:'Hall'}]};
+ await assert.rejects(()=>Writer.execute(plan,{executeWrites:true,env,fetchImpl:s.fetchImpl}),e=>{
+  assert.equal(e.code,'V2_DECISION_MISSING');assert.deepEqual(e.write_footprint,{production_writes:0,verified_writes:0,attempted_writes:0,unknown_write_outcomes:0});return true;
+ });
+ assert.deepEqual(s.calls,[]);
 });

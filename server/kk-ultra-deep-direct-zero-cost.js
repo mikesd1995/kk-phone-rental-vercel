@@ -13,6 +13,7 @@ const Promotion=require('./kk-verifier-storefront-promotion.js');
 const VERSION='KK_ULTRA_DEEP_DIRECT_ZERO_COST_V26';
 function text(v){return String(v==null?'':v).trim();}
 function validCount(value){return Number.isSafeInteger(value)&&value>=0;}
+function completeCommitSnapshot(value){return !!value&&['events','bookings','packages','assets','visibility_locks','web_ready','web_packages'].every(key=>Array.isArray(value[key]));}
 function validFootprint(value){
   return !!value&&['production_writes','verified_writes','attempted_writes','unknown_write_outcomes'].every(key=>validCount(value[key]))&&
     value.verified_writes<=value.production_writes&&value.production_writes+value.unknown_write_outcomes===value.attempted_writes;
@@ -101,12 +102,14 @@ async function run(input={},options={}){
   if(options.executeWrites===true){
     try{planningSnapshot=await Production.freshSnapshot(env,fetchImpl);}
     catch(_){return {version:VERSION,status:'BLOCKED_COMMIT_SNAPSHOT_UNAVAILABLE',month,preflight,blockers:['FRESH_COMMIT_SNAPSHOT_REQUIRED'],production_writes:0};}
+    if(!completeCommitSnapshot(planningSnapshot))return {version:VERSION,status:'BLOCKED_COMMIT_SNAPSHOT_UNAVAILABLE',month,preflight,blockers:['COMPLETE_COMMIT_SNAPSHOT_REQUIRED'],production_writes:0};
     preflight.commit_snapshot_source=text(planningSnapshot.snapshot_source);
     preflight.commit_snapshot_generated_at=text(planningSnapshot.generated_at);
     preflight.commit_active_booking_dates=[...Production.activeBookingDateSet(planningSnapshot)];
   }
-  const baselinePrices=(planningSnapshot.packages||[])
-    .filter(p=>text(p.package_type).toLowerCase()==='phone_only'&&Number(p.standard_price)>0)
+  const activeTemplates=(planningSnapshot.packages||[]).filter(p=>p&&p.active!==false);
+  const phoneTemplates=activeTemplates.filter(p=>text(p.package_type).toLowerCase()==='phone_only'&&Number(p.standard_price)>0);
+  const baselinePrices=(activeTemplates.length===3&&phoneTemplates.length===1?phoneTemplates:[])
     .map(p=>({
       reference_id:text(p.template_id||p.package_id)||'KK_PHONE_BASELINE',
       package_type:'PHONE_ONLY',

@@ -9,6 +9,7 @@ function mapMutation(m={},decision={}){
  const eventId=text(decision.canonical_event_id);
  if(m.type==='UPDATE_PRICE'){
   if(decision.price_locked===true) throw Object.assign(new Error('booked price locked'),{code:'V2_BOOKED_PRICE_LOCK'});
+  if(decision.price_review_required===true)throw Object.assign(new Error('owner price approval required'),{code:'V2_OWNER_PRICE_APPROVAL_REQUIRED'});
   if(!eventId||!text(m.package_type)||!text(m.template_id)||!positivePrice(m.to)) throw Object.assign(new Error('price target identity missing'),{code:'V2_PRICE_TARGET_MISSING'});
   return {action:'upsertEventOverride',event_id:eventId,template_id:text(m.template_id),override_price:Number(m.to),active_override:true,override_note:'ULTRA_DEEP_V2_MARKET_ALIGNMENT'};
  }
@@ -50,11 +51,17 @@ function exactMatch(action,rb={}){
  return false;
 }
 async function execute(plan={},options={}){
- const compiled=compile(plan);if(options.executeWrites!==true)return {...compiled,status:'READ_ONLY_COMPILED'};
+ let compiled;
+ const zero={production_writes:0,verified_writes:0,attempted_writes:0,unknown_write_outcomes:0};
+ try{compiled=compile(plan);}catch(err){throw Object.assign(new Error('invalid governed V2 plan'),{code:err&&err.code||'V2_COMPILE_FAILED',write_footprint:zero});}
+ if(options.executeWrites!==true)return {...compiled,status:'READ_ONLY_COMPILED'};
+ // Validate the entire writer batch before the first dispatch. Scanner price updates
+ // have no authenticated owner price receipt yet; they must stay review-only.
+ if(compiled.actions.some(x=>x.mutation.type==='CREATE_EVENT'))throw Object.assign(new Error('V2 create requires separate package-aware plan'),{code:'V2_CREATE_PLAN_REQUIRED',write_footprint:zero});
+ if(compiled.actions.some(x=>x.mutation.type==='UPDATE_PRICE'))throw Object.assign(new Error('scanner price update requires native owner approval receipt'),{code:'V2_OWNER_PRICE_APPROVAL_REQUIRED',write_footprint:zero});
  const env=options.env||process.env,fetchImpl=options.fetchImpl||global.fetch,receipts=[];let writes=0,verified=0,attempted=0;
  const result=(status,blockers=[])=>({version:VERSION,status,production_writes:writes,verified_writes:verified,attempted_writes:attempted,unknown_write_outcomes:attempted-writes,receipts,blockers});
  for(const x of compiled.actions){
-  if(x.mutation.type==='CREATE_EVENT') throw Object.assign(new Error('V2 create must be executed by package-aware create plan'),{code:'V2_CREATE_PLAN_REQUIRED',write_footprint:{production_writes:writes,verified_writes:verified,attempted_writes:attempted,unknown_write_outcomes:attempted-writes}});
   let accepted=false;
   try{
    const response=await Production.postAdmin(x.admin,{env,fetchImpl:(...args)=>{attempted++;return fetchImpl(...args);}});
