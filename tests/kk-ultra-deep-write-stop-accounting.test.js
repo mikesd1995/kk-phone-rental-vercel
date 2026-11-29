@@ -465,3 +465,18 @@ test('authenticated direct and smart read-only responses succeed only with expli
  response={status:'V2_READ_ONLY_READY',v2_read_only:{status:'READY'},production_writes:1};
  const bad=await callGuard({action:'ultraDeepDirectRun',month:'2026-11'},env.KK_ADMIN_PIN);assert.equal(bad.status,500);assert.equal(bad.body.error_code,'READ_ONLY_WRITE_INVARIANT_BROKEN');
 });
+
+test('actual Vercel native handler requires authenticated control health and never calls runtime on a failed or thrown health',async t=>{
+ isolate(t);process.env.KK_ADMIN_PIN=env.KK_ADMIN_PIN;
+ const Control=require('../server/admin-write-control-oidc.js'),oldHealth=Control.health,oldRun=Direct.run;
+ let health={ok:false,authenticated:true},calls=0,throwHealth=false;
+ Control.health=async()=>{if(throwHealth)throw new Error('private transport error');return health;};
+ Direct.run=async()=>{calls++;return {status:'V2_READ_ONLY_READY',v2_read_only:{status:'READY'},production_writes:0};};
+ t.after(()=>{Control.health=oldHealth;Direct.run=oldRun;});
+ const payload={action:'ultraDeepVercelNativeRun',month:'2026-11'};
+ assert.equal((await callGuard(payload,env.KK_ADMIN_PIN)).status,503);assert.equal(calls,0);
+ health={ok:true,authenticated:false};assert.equal((await callGuard(payload,env.KK_ADMIN_PIN)).status,503);assert.equal(calls,0);
+ throwHealth=true;const thrown=await callGuard(payload,env.KK_ADMIN_PIN);assert.equal(thrown.status,503);assert.equal(thrown.body.error_code,'VERCEL_WRITE_CONTROL_HEALTH_UNAVAILABLE');assert.doesNotMatch(JSON.stringify(thrown.body),/private transport error/);
+ throwHealth=false;health={ok:true,authenticated:true,version:'fixture'};
+ const good=await callGuard(payload,env.KK_ADMIN_PIN);assert.equal(good.status,200);assert.equal(good.body.execution_path,'VERCEL_PRODUCTION_OIDC');assert.equal(calls,1);
+});

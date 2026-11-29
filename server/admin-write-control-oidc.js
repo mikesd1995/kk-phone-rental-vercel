@@ -84,7 +84,7 @@ async function call(action,payload={},{
         'Content-Type':'application/json',
         Accept:'application/json'
       },
-      body:JSON.stringify(Object.assign({version:'v1',action},payload||{})),
+      body:JSON.stringify(Object.assign({},payload||{},{version:'v1',action})),
       signal:AbortSignal.timeout(CONTROL_TIMEOUT_MS)
     });
   }catch(err){
@@ -98,12 +98,9 @@ async function call(action,payload={},{
   }
 
   const body=await parseJsonSafe(response);
-  if(!response.ok || !body || typeof body!=='object'){
-    return Object.assign({
-      attempted:true,
-      ok:false,
-      error_code:text(body&&body.error_code)||'WRITE_CONTROL_REMOTE_FAILED'
-    },safeRemote(body,response.status));
+  if(!response||response.ok!==true||!Number.isInteger(response.status)||response.status<200||response.status>=300||!body||typeof body!=='object'||Array.isArray(body)){
+    // Never let a remote body's success flags overwrite a failed HTTP transport.
+    return {attempted:true,ok:false,authenticated:false,remote_status:Number.isInteger(response&&response.status)?response.status:null,error_code:'WRITE_CONTROL_REMOTE_FAILED',business_writes:0,google_sheet_writes:0};
   }
   return Object.assign({attempted:true},safeRemote(body,response.status));
 }

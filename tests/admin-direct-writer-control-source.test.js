@@ -110,3 +110,15 @@ test('V27 Ultra Deep machine command contract is service-role-only and preserved
   assert.match(migration,/revoke all on table public\.kk_ultra_deep_commands from public,anon,authenticated/i);
   assert.match(migration,/grant execute on function public\.kk_ultra_deep_command_claim\(uuid\) to service_role/i);
 });
+
+test('OIDC write control rejects HTTP error bodies claiming success and reserved action overrides',async()=>{
+ const token=async()=> 'fixture-oidc-token';
+ for(const fixture of [{ok:false,status:503},{ok:true,status:403},{ok:true,status:200,body:[]},{ok:true,status:200,body:null}]){
+  const result=await Control.health({getTokenImpl:token,fetchImpl:async()=>({ok:fixture.ok,status:fixture.status,json:async()=>Object.hasOwn(fixture,'body')?fixture.body:{ok:true,authenticated:true,command:{secret:'not returned'}}})});
+  assert.equal(result.ok,false);assert.equal(result.authenticated,false);assert.equal(result.error_code,'WRITE_CONTROL_REMOTE_FAILED');assert.equal(Object.hasOwn(result,'command'),false);
+ }
+ const result=await Control.call('health',{action:'commandClaim',version:'override'},{getTokenImpl:token,fetchImpl:async(_,init)=>{
+  assert.deepEqual(JSON.parse(init.body),{action:'health',version:'v1'});return {ok:true,status:200,json:async()=>({ok:true,authenticated:true,version:'fixture'})};
+ }});
+ assert.equal(result.ok,true);assert.equal(result.authenticated,true);
+});

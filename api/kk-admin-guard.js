@@ -22,6 +22,7 @@ const UltraDeepOIDC = require('../server/kk-github-oidc.js');
 const UltraDeepRuntime = require('../server/kk-ultra-deep-production-runtime.js');
 const UltraDeepCompletionGate = require('../server/kk-ultra-deep-full-loop-completion-gate.js');
 const UltraDeepDirect = require('../server/kk-ultra-deep-direct-zero-cost.js');
+const AdminWriteControl = require('../server/admin-write-control-oidc.js');
 const { createPostgrestStore } = require('../server/kk-inbox-postgrest-store.js');
 const InboxContract = require('../server/kk-unified-inbox-contract.js');
 const LineMessaging = require('../server/kk-line-messaging-api.js');
@@ -54,6 +55,8 @@ const ULTRA_DEEP_WORKFLOW_REF = ULTRA_DEEP_REPOSITORY+'/.github/workflows/ultra-
 const AGENT_GATEWAY_MAX_BODY_BYTES = 64 * 1024;
 const EVENT_FEED_TIMEOUT_MS = 6500;
 const EVENT_FEED_MIN_ROWS = 10;
+
+function text(value){ return String(value==null?'':value).trim(); }
 
 function reply(res,status,body){
   res.statusCode=status;
@@ -734,7 +737,8 @@ module.exports=async function handler(req,res){
     const month=text(payload.month);
     if(!/^\d{4}-\d{2}$/.test(month)) return reply(res,400,{ok:false,error_code:'ULTRA_DEEP_MONTH_INVALID'});
     const commit=payload.commit===true;
-    const control=await AdminWriteControl.health();
+    let control;
+    try{control=await AdminWriteControl.health();}catch(_){return reply(res,503,{ok:false,error_code:'VERCEL_WRITE_CONTROL_HEALTH_UNAVAILABLE',production_writes:0});}
     if(!(control&&control.ok===true&&control.authenticated===true)){
       return reply(res,503,{ok:false,error_code:text(control&&control.error_code)||'VERCEL_PRODUCTION_IDENTITY_REJECTED',write_control:control||null,production_writes:0});
     }
