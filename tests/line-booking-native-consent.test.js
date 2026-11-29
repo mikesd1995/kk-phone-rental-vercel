@@ -182,3 +182,14 @@ test('native GAS version mismatch blocks Pending before canonical writer or owne
     {code:'LINE_BOOKING_UPSTREAM_FAILED'});
   assert.deepEqual(actions,['lineNativeConsentReadiness']);
 });
+
+
+test('native consent cannot be issued when the configured owner target is not the enrolled private owner',()=>{
+ const e=env();
+ assert.equal(Native.ready(e),true);
+ assert.equal(Native.ready({...e,KK_OWNER_LINE_TARGET_ID:OWNER}),true);
+ for(const patch of [{KK_OWNER_LINE_USER_ID:'UINVALID'},{KK_OWNER_LINE_TARGET_ID:CUSTOMER},{KK_OWNER_LINE_TARGET_ID:'C'+'b'.repeat(32)},{KK_OWNER_LINE_TARGET_ID:'R'+'b'.repeat(32)}]){
+   assert.equal(Native.ready({...e,...patch}),false);
+   assert.throws(()=>issue({...e,...patch}),{code:'LINE_NATIVE_CONSENT_NOT_READY'});
+ }
+});
