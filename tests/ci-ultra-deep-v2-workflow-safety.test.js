@@ -32,7 +32,7 @@ function assertSourceOnlyCommands(source){
   'node --test tests/ci-ultra-deep-v2-workflow-safety.test.js',
   'npm run check',
   'node --test tests/kk-ultra-deep-full-loop-v2.test.js',
-  'node --test tests/kk-ultra-deep-*.test.js tests/kk-monthly-deep-scan-query-plan.test.js tests/kk-public-event-detail-followup.test.js tests/kk-onebangkok-event-detail.test.js tests/kk-knownmiss-identity-boundary.test.js tests/kk-public-search-availability.test.js',
+  'node --test tests/kk-ultra-deep-*.test.js tests/kk-monthly-deep-scan-query-plan.test.js tests/kk-public-event-detail-followup.test.js tests/kk-onebangkok-event-detail.test.js tests/kk-knownmiss-identity-boundary.test.js tests/kk-public-search-availability.test.js tests/kk-discovery-commercial-prep.test.js tests/kk-verifier-storefront-promotion.test.js tests/kk-governed-storefront-executor.test.js',
   'npm run test:ultradeep:recall']);
  const blocks=runBlocks(source);assert.equal(blocks.length,6);
  for(const block of blocks)assert.ok(allowed.has(block),'non-source-only workflow command: '+block);
@@ -137,4 +137,11 @@ test('monthly scan planner changes trigger and execute the source-only planner r
   assert.ok(s.includes("'"+file+"'"),'missing PR path trigger: '+file);
  }
  assert.ok(runBlocks(s).some(block=>block.startsWith('node --test ')&&block.includes('tests/kk-monthly-deep-scan-query-plan.test.js')));
+});
+
+test('commercial and governed create changes trigger and execute exact readback regressions',()=>{
+ const s=contents(),paths=["server/kk-discovery-commercial-prep.js","server/kk-verifier-storefront-promotion.js","server/kk-governed-storefront-executor.js","scripts/kk-ultra-deep-verifier-commercial.js","tests/kk-discovery-commercial-prep.test.js","tests/kk-verifier-storefront-promotion.test.js","tests/kk-governed-storefront-executor.test.js"];
+ for(const p of paths)assert.ok(s.includes("'"+p+"'"),'missing PR path trigger: '+p);
+ const commands=runBlocks(s).filter(x=>x.startsWith('node --test '));
+ for(const p of paths.filter(x=>x.startsWith('tests/')))assert.ok(commands.some(x=>x.split(/\s+/).includes(p)),'missing executed suite: '+p);
 });
