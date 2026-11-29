@@ -276,3 +276,11 @@ test('legacy handoff rejects missing and duplicate verified identities before tr
   assert.equal(out.status,'BLOCKED_HANDOFF_PREFLIGHT');assert.equal(calls,0);
  }
 });
+
+test('legacy write path refuses a multi-model catalogue before quarantine or mutation dispatch',async()=>{
+ const lead={event_key:'A',title:'Fixture',event_date:'2026-10-23'};
+ const handoff={month:'2026-10',discovery:{full:true,status:'READY_FOR_VERIFIER'},verifier:{verified_candidates:[lead]}};
+ const s=snapshot();s.packages=Array.from({length:6},(_,i)=>({template_id:'P'+i,active:true}));
+ let calls=0;const out=await R.execute(handoff,{snapshot:s,executeWrites:true,fetchImpl:async()=>{calls++;throw Error('unexpected');}});
+ assert.equal(out.status,'BLOCKED_LEGACY_MULTI_MODEL_WRITE');assert.equal(out.production_writes,0);assert.equal(calls,0);
+});

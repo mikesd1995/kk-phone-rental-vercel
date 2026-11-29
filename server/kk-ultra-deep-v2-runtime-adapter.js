@@ -1,5 +1,7 @@
 'use strict';
 const Production=require('./kk-ultra-deep-production-runtime.js');
+const Pricing=require('./kk-ultra-deep-competitor-price-scanner.js');
+const MAX_QUOTE_READ_AGE_MS=24*60*60*1000;
 const Rent=require('./kk-ultra-deep-rentability-score.js');
 const V2=require('./kk-ultra-deep-full-loop-v2.js');
 const Requal=require('./kk-ultra-deep-storefront-requalification.js');
@@ -50,8 +52,9 @@ function scopedPriceEvidence(candidate={},target={},rows=[]){
   if(!row||row.exact_event!==true||text(row.event_key)!==key||text(row.event_date)!==day||text(row.template_id)!==id||canonicalPackageType(row.package_type)!==type)continue;
   const shop=text(row.competitor_id).toLowerCase();
   const price=(typeof row.price==='number'||(typeof row.price==='string'&&row.price.trim()))?Number(row.price):NaN;
-  let url;try{url=new URL(text(row.source_url));}catch(_){continue;}
-  if(!shop||!Number.isFinite(price)||price<=0||url.protocol!=='https:'||url.username||url.password)continue;
+  const post=Pricing.postIdentity(row.source_url);
+  const age=Date.now()-Date.parse(row.observed_at);
+  if(!shop||!Number.isFinite(price)||price<=0||!post||post.shop!==shop||post.id!==text(row.source_post_id)||row.source_verified!==true||row.source_kind!=='X_POST_METADATA'||!/^([a-f0-9]{64})$/.test(text(row.source_body_sha256))||!Number.isFinite(age)||age<0||age>MAX_QUOTE_READ_AGE_MS)continue;
   if(!shops.has(shop))shops.set(shop,{row,price,conflict:false});
   else if(shops.get(shop).price!==price)shops.get(shop).conflict=true;
  }
@@ -101,7 +104,7 @@ function normalizeCandidate(candidate,snapshot,commercialRow={},approvedPriceQuo
  }):null;
  const poster=posterFor(commercialRow);
  const proposal=commercialRow.pricing&&commercialRow.pricing.proposal||{};
- const priceTargets=existing?(existing.packages||[]).map(p=>({package_type:text(p.package_type).toUpperCase(),template_id:text(p.template_id||Production.packageTemplateId(p.package_id)),current_price:Number(p.price)||null,competitor_prices:scopedPriceEvidence(candidate,p,exact)})):[];
+ const priceTargets=existing?(existing.packages||[]).filter(p=>p.active_override===true&&['available','full'].includes(text(p.package_status).toLowerCase())).map(p=>({package_type:text(p.package_type).toUpperCase(),template_id:text(p.template_id||Production.packageTemplateId(p.package_id)),current_price:Number(p.price)||null,competitor_prices:scopedPriceEvidence(candidate,p,exact)})):[];
  return {
   event_key:text(candidate.event_key||candidate.candidate_id),title:text(candidate.title),event_date:text(candidate.event_date),verified_venue:text(candidate.venue),
   exists_in_canonical:!!existing,canonical_event_id:existing&&text(existing.event_id)||null,

@@ -329,6 +329,8 @@ async function execute(handoff={},options={}){
  if(preflight.blockers.length)return {version:VERSION,status:'BLOCKED_HANDOFF_PREFLIGHT',production_writes:0,blockers:preflight.blockers,audit_reconciliation:preflight.audit};
  const env=options.env||process.env,fetchImpl=options.fetchImpl||global.fetch;
  let snapshot=options.snapshot||await freshSnapshot(env,fetchImpl);
+ // Legacy scalar pricing cannot safely create or reprice the current multi-model catalogue.
+ if(options.executeWrites===true&&(snapshot.packages||[]).filter(p=>p&&p.active!==false).length>3)return {version:VERSION,status:'BLOCKED_LEGACY_MULTI_MODEL_WRITE',production_writes:0,blockers:['V2_PACKAGE_AWARE_WRITE_AUTHORITY_REQUIRED']};
  const quarantine=options.executeWrites===true
   ? await quarantineMalformedAutoPromotions(snapshot,{env,fetchImpl})
   : {status:'QUARANTINE_DRY_RUN',candidate_count:malformedAutoPromotionRows(snapshot).length,quarantined_verified:0,production_writes:0,results:[],blockers:[]};

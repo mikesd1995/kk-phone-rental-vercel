@@ -1,6 +1,7 @@
 'use strict';
 
 const PublicWeb=require('./kk-ultra-deep-public-web-adapters.js');
+const {createHash}=require('node:crypto');
 
 const VERSION='KK_ULTRA_DEEP_COMPETITOR_PRICE_SCANNER_V3';
 const COMPETITORS=Object.freeze([
@@ -121,7 +122,7 @@ function scopedPostEvidence(lead,candidate,body){
  const allAmounts=[...description.replace(/,/g,'').matchAll(/(?:฿\s*(\d+)|(\d+)\s*(?:บาท|thb|฿|\.-))/gi)].map(m=>Number(m[1]||m[2]));
  if(!scope||amounts.length!==1||!allAmounts.length||allAmounts.some(v=>v!==amounts[0]))return null;
  return {...scope,competitor_id:expected.shop,event_key:key,event_date:day,price:amounts[0],source_url:expected.url,
-  observed_at:new Date().toISOString(),exact_event:true,source_verified:true,source_kind:'X_POST_METADATA'};
+  observed_at:new Date().toISOString(),exact_event:true,source_verified:true,source_kind:'X_POST_METADATA',source_post_id:expected.id,source_body_sha256:createHash('sha256').update(body).digest('hex')};
 }
 async function scanCandidate(candidate={},options={}){
  const runner=typeof options.ddgs_runner==='function'?options.ddgs_runner:PublicWeb.runDdgsSearch;

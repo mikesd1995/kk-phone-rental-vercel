@@ -75,10 +75,10 @@ const sixCatalog=[
 ].map(([template_id,model_group,package_type,lens_group,standard_price])=>({template_id,model_group,package_type,lens_group,standard_price,active:true}));
 test('scoped price evidence requires exact day and template, three distinct consistent shops',()=>{
  const c={event_key:'E1',event_date:'2026-12-07'},p={template_id:'TPL-X500',package_type:'phone_only'};
- const row=(shop,price,extra={})=>({competitor_id:shop,event_key:'E1',event_date:'2026-12-07',template_id:'TPL-X500',package_type:'PHONE_ONLY',price,source_url:'https://example.test/'+shop,exact_event:true,...extra});
- const rows=[row('a',990),row('b',1090),row('c',1190),row('a',990),row('other',490,{template_id:'TPL-X300'}),row('old',490,{event_date:'2026-12-06'}),row('unscoped',490,{template_id:''})];
+ const row=(shop,price,extra={})=>({competitor_id:shop,event_key:'E1',event_date:'2026-12-07',template_id:'TPL-X500',package_type:'PHONE_ONLY',price,source_url:'https://x.com/'+shop+'/status/123',source_post_id:'123',source_body_sha256:'a'.repeat(64),source_verified:true,source_kind:'X_POST_METADATA',observed_at:new Date().toISOString(),exact_event:true,...extra});
+ const rows=[row('minibestt',990),row('fundaybuddy',1090),row('thisisyour3',1190),row('minibestt',990),row('fejay4rent',490,{template_id:'TPL-X300'}),row('by_minnymicky',490,{event_date:'2026-12-06'}),row('npforrent',490,{template_id:''})];
  assert.equal(Adapter.scopedPriceEvidence(c,p,rows).length,3);
- assert.deepEqual(Adapter.scopedPriceEvidence(c,p,[...rows,row('a',790)]),[]);
+ assert.deepEqual(Adapter.scopedPriceEvidence(c,p,[...rows,row('minibestt',790)]),[]);
  assert.deepEqual(Adapter.scopedPriceEvidence(c,p,rows.slice(0,2)),[]);
 });
 test('commercial normalization preserves scoped per-template quotes and conflicting seller evidence',()=>{
@@ -126,4 +126,29 @@ test('a booking on the same date for another event protects prices on all events
 test('missing numeric demand fields stay missing rather than coerced zero',()=>{
  const c=Adapter.normalizeCandidate({event_key:'E1',title:'Fixture',event_date:'2026-12-07',venue:'Hall',social_engagement:null,ticket_demand:false,fandom_strength:''},{events:[],bookings:[],assets:[]});
  assert.equal(c.external_scoring.social_engagement,null);assert.equal(c.external_scoring.ticket_demand,null);assert.equal(c.external_scoring.fandom_photo_intent,null);
+});
+
+test('price admission requires retained source proof, correct shop and recent source observation',()=>{
+ const c={event_key:'E1',event_date:'2026-12-07'},p={template_id:'TPL-X500',package_type:'phone_only'};
+ const rows=['minibestt','fundaybuddy','thisisyour3'].map((shop,i)=>({competitor_id:shop,event_key:'E1',event_date:c.event_date,template_id:p.template_id,package_type:'PHONE_ONLY',price:990+i*100,source_url:'https://x.com/'+shop+'/status/123',source_post_id:'123',source_body_sha256:'a'.repeat(64),source_verified:true,source_kind:'X_POST_METADATA',observed_at:new Date().toISOString(),exact_event:true}));
+ const Prep=require('../server/kk-discovery-commercial-prep.js');
+ const evidence=Prep.priceEvidence(c,rows).evidence;
+ assert.equal(Adapter.scopedPriceEvidence(c,p,evidence).length,3);
+ for(const patch of [{source_verified:false},{source_body_sha256:''},{source_post_id:'999'},{observed_at:'2020-01-01T00:00:00Z'},{observed_at:'2099-01-01T00:00:00Z'},{source_url:'https://x.com/minibestt/status/123'}]){
+  const bad=[rows[0],rows[1],{...rows[2],...patch}];assert.equal(Adapter.scopedPriceEvidence(c,p,Prep.priceEvidence(c,bad).evidence).length,0);
+ }
+});
+test('commercial summaries never pool distinct model or lens scopes into one median',()=>{
+ const Prep=require('../server/kk-discovery-commercial-prep.js');
+ const c={event_key:'E1',event_date:'2026-12-07'};
+ const q=(shop,id,price)=>({competitor_id:shop,event_key:'E1',event_date:c.event_date,template_id:id,package_type:'PHONE_ONLY',price,source_url:'https://example.test/'+shop,exact_event:true});
+ const rows=[q('a','X300',590),q('b','X300',690),q('c','X300',790),q('a','X500',1090),q('b','X500',1190),q('c','X500',1290)];
+ const result=Prep.priceEvidence(c,rows);
+ assert.equal(result.market_median,null);assert.equal(result.complete,false);assert.deepEqual(result.market_by_scope.map(x=>x.market_median),[690,1190]);
+ assert.equal(Prep.proposalEvidence(c,{},result).proposal_available,false);
+});
+test('hidden package rows cannot be repriced into active overrides',()=>{
+ const snapshot={events:[{event_id:'E1',event_name:'Fixture',event_date:'2026-12-07',venue:'Hall'}],bookings:[],assets:[],web_ready:[],web_packages:[{event_id:'E1',package_id:'E1-TPL-X500',package_type:'phone_only',price:890,package_status:'hidden'}]};
+ const c=Adapter.normalizeCandidate({event_key:'E1',title:'Fixture',event_date:'2026-12-07',venue:'Hall'},snapshot);
+ assert.deepEqual(c.price_targets,[]);
 });

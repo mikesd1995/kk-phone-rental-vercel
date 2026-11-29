@@ -9,7 +9,7 @@ function money(v){if(typeof v!=='number'&&!(typeof v==='string'&&v.trim()))retur
 function score(v){const n=Number(v);return Number.isFinite(n)&&n>=0&&n<=10?n:null;}
 function httpsUrl(v){try{const u=new URL(text(v));return u.protocol==='https:'?u.toString():'';}catch(_){return '';}}
 function median(values=[]){const a=values.map(Number).filter(Number.isFinite).sort((x,y)=>x-y);if(!a.length)return null;const m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2;}
-function normalizeCompetitor(row={}){return {competitor_id:text(row.competitor_id||row.account||row.shop),event_key:text(row.event_key),package_type:text(row.package_type).toUpperCase(),template_id:text(row.template_id),event_date:text(row.event_date),price:money(row.price),source_url:httpsUrl(row.source_url),observed_at:text(row.observed_at),exact_event:row.exact_event===true};}
+function normalizeCompetitor(row={}){return {competitor_id:text(row.competitor_id||row.account||row.shop),event_key:text(row.event_key),package_type:text(row.package_type).toUpperCase(),template_id:text(row.template_id),event_date:text(row.event_date),price:money(row.price),source_url:httpsUrl(row.source_url),observed_at:text(row.observed_at),exact_event:row.exact_event===true,source_verified:row.source_verified===true,source_kind:text(row.source_kind),source_post_id:text(row.source_post_id),source_body_sha256:text(row.source_body_sha256)};}
 function normalizeReference(row={},kind='COMPARABLE_EVENT'){return {reference_id:text(row.reference_id||row.event_key||row.package_id),package_type:text(row.package_type).toUpperCase(),price:money(row.price),source_url:httpsUrl(row.source_url),reference_kind:text(row.reference_kind||kind).toUpperCase(),approved:row.approved===true};}
 
 function rentalFitScore(candidate={},input={}){
@@ -55,16 +55,28 @@ function priceEvidence(candidate={},rows=[]){
  const key=text(candidate.event_key||candidate.candidate_id);
  const normalized=rows.map(normalizeCompetitor).filter(r=>r.exact_event&&r.event_key===key&&r.competitor_id&&r.price&&r.source_url);
  const byCompetitor=new Map();for(const r of normalized){const k=r.competitor_id.toLowerCase()+'|'+r.package_type+(r.template_id?'|'+r.template_id+'|'+r.event_date+'|'+r.price:'');if(!byCompetitor.has(k))byCompetitor.set(k,r);}
- const unique=[...byCompetitor.values()];const shops=new Set(unique.map(r=>r.competitor_id.toLowerCase()));const prices=unique.map(r=>r.price);const n=shops.size;
- return {evidence_type:'EXACT_EVENT_COMPETITOR_PRICE',minimum_independent_competitors:MIN_EXACT_COMPETITORS,independent_competitors:n,complete:n>=MIN_EXACT_COMPETITORS,market_median:prices.length?median(prices):null,market_min:prices.length?Math.min(...prices):null,market_max:prices.length?Math.max(...prices):null,evidence:unique};
+ const unique=[...byCompetitor.values()];const shops=new Set(unique.map(r=>r.competitor_id.toLowerCase()));const n=shops.size;
+ const groups=new Map();
+ for(const r of unique){
+  const scope=JSON.stringify([r.template_id||null,r.event_date||null,r.package_type]);
+  if(!groups.has(scope))groups.set(scope,[]);groups.get(scope).push(r);
+ }
+ const market_by_scope=[...groups.values()].map(group=>{
+  const vendors=new Map();
+  for(const r of group){const k=r.competitor_id.toLowerCase();if(!vendors.has(k))vendors.set(k,new Set());vendors.get(k).add(r.price);}
+  const values=[...vendors.values()].filter(prices=>prices.size===1).map(prices=>[...prices][0]);
+  return {template_id:group[0].template_id,event_date:group[0].event_date,package_type:group[0].package_type,independent_competitors:values.length,conflicting_competitors:vendors.size-values.length,complete:values.length>=MIN_EXACT_COMPETITORS,market_median:values.length?median(values):null,market_min:values.length?Math.min(...values):null,market_max:values.length?Math.max(...values):null};
+ });
+ const single=market_by_scope.length===1?market_by_scope[0]:null;
+ return {evidence_type:'EXACT_EVENT_COMPETITOR_PRICE',minimum_independent_competitors:MIN_EXACT_COMPETITORS,independent_competitors:n,complete:single?.complete===true,market_median:single?.market_median??null,market_min:single?.market_min??null,market_max:single?.market_max??null,market_by_scope,evidence:unique};
 }
 
 function proposalEvidence(candidate={},input={},exact={}){
  const comparable=(input.comparable_prices||[]).map(r=>normalizeReference(r,'COMPARABLE_EVENT')).filter(r=>r.price&&r.source_url);
  const baseline=(input.store_baseline_prices||[]).map(r=>normalizeReference(r,'KK_APPROVED_BASELINE')).filter(r=>r.price&&r.approved);
  let source='',confidence='',basis=[],proposed=null;
- if(exact.independent_competitors>=3){source='EXACT_EVENT_MEDIAN';confidence='HIGH';basis=exact.evidence;proposed=exact.market_median;}
- else if(exact.independent_competitors>=1){source='LIMITED_EXACT_EVENT';confidence='MEDIUM';basis=exact.evidence;proposed=exact.market_median;}
+ if(exact.complete===true&&money(exact.market_median)){source='EXACT_EVENT_MEDIAN';confidence='HIGH';basis=exact.evidence;proposed=exact.market_median;}
+ else if(exact.independent_competitors>=1&&money(exact.market_median)){source='LIMITED_EXACT_EVENT';confidence='MEDIUM';basis=exact.evidence;proposed=exact.market_median;}
  else if(comparable.length){source='COMPARABLE_EVENT_MEDIAN';confidence='MEDIUM_LOW';basis=comparable;proposed=median(comparable.map(x=>x.price));}
  else if(baseline.length){source='KK_APPROVED_BASELINE';confidence='LOW';basis=baseline;proposed=median(baseline.map(x=>x.price));}
  return {proposal_available:Number.isFinite(Number(proposed))&&Number(proposed)>0,proposal_source:source||'NONE',confidence:confidence||'NONE',proposed_reference_price:proposed,basis,requires_final_pricing_policy:true,requires_verifier:true,auto_final_price:false};
