@@ -63,6 +63,9 @@ test('V26 machine ingress is authorization-queue gated and cannot accept arbitra
   assert.match(source,/commandClaim/);
   assert.match(source,/claim\.command\.month/);
   assert.match(source,/claim\.command\.commit/);
+  assert.match(source,/KK_ULTRA_DEEP_DISPATCH_SECRET/);
+  assert.match(source,/MACHINE_COMMIT_NATIVE_APPROVAL_REQUIRED/);
+  assert.match(source,/MACHINE_TERMINAL_RECEIPT_UNVERIFIED/);
   assert.doesNotMatch(source,/machineInput\.month/);
   assert.doesNotMatch(source,/machineInput\.commit/);
   assert.match(source,/commandComplete/);

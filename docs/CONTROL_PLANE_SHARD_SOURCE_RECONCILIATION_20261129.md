@@ -19,3 +19,7 @@ Historical provenance: https://github.com/mikesd1995/kk-phone-rental-vercel/issu
 ## New candidate-only checkpoint contract
 
 Canonical sorted JSON SHA-256 is sent in the V1 wire envelope; JSONB key reordering cannot invalidate an otherwise exact receipt. Full task identity includes executor version, direct URL, date windows, and bounded query policy. Actual V2 provider executor result flags/truncation are required. OIDC bridge requires exact command/receipt identity and explicit zero-write counters; a 20-row live list is potentially truncated and is not complete. No HTTP ingress, command claim, native checkpoint write, or FULL authority is enabled by this change.
+
+## Machine ingress hardening (candidate only)
+
+Queue UUID is not authentication. Full-read-only GET and POST now require a separate >=32-character dispatch bearer (not configured by this recovery); exact typed command ID/month/kind/commit receipt; explicit zero writes; successful terminal persistence acknowledgement. Commit flags are not owner approval. Duplicate/conflicting selectors fail before claim. Shard HTTP dispatch remains blocked until native acceptance. A wrong-kind claim from a valid operator can still consume the queue state because the live legacy claim RPC is not typed at input: use only FULL_READ_ONLY command IDs; typed pre-claim RPC is a future native gate. Unconfirmed terminal responses must be reconciled rather than retried as FAILED.
