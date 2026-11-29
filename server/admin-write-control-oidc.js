@@ -105,6 +105,11 @@ async function call(action,payload={},{
     return {attempted:true,ok:false,authenticated:false,remote_status:Number.isInteger(response&&response.status)?response.status:null,error_code:'WRITE_CONTROL_REMOTE_FAILED',business_writes:0,google_sheet_writes:0};
   }
   if(SHARD_ACTIONS.has(action))return shardRemote(action,payload,body,response.status);
+  // Machine terminal/claim responses must prove explicit raw counters before
+  // the general legacy projection can normalize anything.
+  if(['commandClaim','commandComplete'].includes(action)&&(body.ok!==true||body.authenticated!==true||body.business_writes!==0||body.google_sheet_writes!==0||
+    (action==='commandClaim'&&(!body.command||body.command.command_id!==payload.command_id))||
+    (action==='commandComplete'&&body.completed!==true)))return {attempted:true,ok:false,authenticated:false,remote_status:response.status,error_code:'MACHINE_CONTROL_RECEIPT_INVALID',business_writes:0,google_sheet_writes:0};
   return Object.assign({attempted:true},safeRemote(body,response.status));
 }
 
@@ -122,7 +127,7 @@ function shardRemote(action,payload,body,status){
  if(body.command_id!==payload.command_id)return fail();
  if(action==='shardReceiptStore'){
   const e=payload.receipt;
-  if(!['STORED','IDEMPOTENT_MATCH'].includes(body.status)||body.month!==e.month||body.phase!==e.phase||body.start!==e.start||body.end!==e.end||body.receipt_hash!==e.receipt_hash)return fail();
+  if(!e||!['STORED','IDEMPOTENT_MATCH'].includes(body.status)||body.month!==e.month||body.phase!==e.phase||body.start!==e.start||body.end!==e.end||body.receipt_hash!==e.receipt_hash)return fail();
   return {...common,status:body.status,command_id:body.command_id,month:body.month,phase:body.phase,start:body.start,end:body.end,receipt_hash:body.receipt_hash};
  }
  if(body.read_only!==true||body.phase!==payload.phase||!Array.isArray(body.receipts)||body.receipts.length>20||body.receipts.some(e=>!Shards.validHash(e)||e.phase!==payload.phase||e.production_writes!==0||e.authoritative!==false))return fail();

@@ -35,3 +35,16 @@ test('malformed local inputs and missing token never dispatch any network reques
  assert.equal((await Control.shardReceiptList(id,scope.phase,opts)).error_code,'VERCEL_OIDC_TOKEN_MISSING');
  assert.equal(calls,0);
 });
+
+test('raw machine control counters and exact identity cannot be laundered through legacy projection',async()=>{
+ const command={command_id:id,month:scope.month,commit:false,command_kind:'FULL_READ_ONLY'};
+ const p={request_id:'machine:'+id,command_id:id};
+ assert.equal((await Control.call('commandClaim',p,options({...good,command}))).ok,true);
+ assert.equal((await Control.call('commandComplete',{...p,status:'COMPLETE'},options({...good,completed:true}))).ok,true);
+ for(const bad of [{...good,command,google_sheet_writes:1},{...good,command,business_writes:undefined},{...good,command:{...command,command_id:'wrong'}},{...good,command,authenticated:false}]){
+  const x=await Control.call('commandClaim',p,options(bad));assert.equal(x.ok,false);assert.equal(x.error_code,'MACHINE_CONTROL_RECEIPT_INVALID');
+ }
+ for(const bad of [{...good,completed:true,business_writes:1},{...good,completed:true,google_sheet_writes:undefined},{...good,completed:false}]){
+  const x=await Control.call('commandComplete',p,options(bad));assert.equal(x.ok,false);assert.equal(x.error_code,'MACHINE_CONTROL_RECEIPT_INVALID');
+ }
+});

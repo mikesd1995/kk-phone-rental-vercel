@@ -144,7 +144,7 @@ async function runMachine(req,res,commandId,mode){
   result={status:mode==='GET'?'GET_COMMIT_FORBIDDEN':'MACHINE_COMMIT_NATIVE_APPROVAL_REQUIRED',production_writes:0};
  }else{
   try{result=await UltraDeepDirect.run({month,location:'Bangkok Metropolitan Region Thailand'},{executeWrites:false,env:process.env,fetchImpl:global.fetch,correlation_id:'machine-readonly-'+commandId});}
-  catch(_){result={status:'MACHINE_FULL_LOOP_FAILED',production_writes:0};}
+  catch(_){return reply(503,{ok:false,error_code:'MACHINE_RUNTIME_OUTCOME_UNVERIFIED',business_writes:null,terminal_receipt_verified:false});}
  }
  if(!result||result.production_writes!==0){
   // Missing or nonzero count is an invariant violation, not a verified zero.

@@ -147,3 +147,11 @@ test('missing write count is not silently converted to zero or persisted as veri
  const x=res();await handler({method:'GET',headers,url:'/?readonly_command_id='+command_id},x);
  assert.equal(x.statusCode,500);assert.equal(x.body.business_writes,null);assert.equal(completions,0);
 });
+
+test('thrown read-only runtime leaves command outcome unverified without fabricated zero-write terminal',async t=>{
+ let completions=0;t.mock.method(Control,'call',async action=>{if(action==='commandClaim')return {ok:true,authenticated:true,command};completions++;return accepted;});
+ t.mock.method(Direct,'run',async()=>{throw Error('transport outcome unknown');});
+ const x=res();await handler({method:'GET',headers,url:'/?readonly_command_id='+command_id},x);
+ assert.equal(x.statusCode,503);assert.equal(x.body.error_code,'MACHINE_RUNTIME_OUTCOME_UNVERIFIED');assert.equal(x.body.business_writes,null);assert.equal(completions,0);
+ assert.doesNotMatch(JSON.stringify(x.body),/transport outcome unknown/);
+});
