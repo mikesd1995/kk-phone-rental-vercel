@@ -22,7 +22,7 @@ function planExisting(input={}){
  const mutations=nonPriceMutations(input);
  const rq=input.storefront_requalification||{};
  if(rq.apply_visibility_change===true&&rq.visibility_mutation)mutations.push(rq.visibility_mutation);
- const booked=bookingCount(input)>0;
+ const booked=bookingCount(input)>0||input.price_locked_by_date===true;
  const currentPrice=money(input.current_price);
  const prices=(input.competitor_prices||[]).map(x=>money(x&&x.price!==undefined?x.price:x)).filter(Boolean);
  const marketMedian=median(prices);
@@ -57,7 +57,7 @@ function planNew(input={}){
  return {decision:'CREATE',mutations:[{type:'CREATE_EVENT',price:targetPrice,poster_url:poster,price_basis:marketMedian?'FRESH_EXACT_EVENT_COMPETITOR_MEDIAN':'GOVERNED_FALLBACK'}],market_median:marketMedian};
 }
 function plan(input={}){
- const out=bool(input.exists_in_canonical)?planExisting(input):planNew(input);
+ const out=input.identity_hold===true?{decision:'HOLD',mutations:[],holds:[text(input.identity_hold_reason)||'AMBIGUOUS_CANONICAL_IDENTITY']}:bool(input.exists_in_canonical)?planExisting(input):planNew(input);
  return {schema_version:VERSION,...out,authority:{scanner_production_writes:0,writer:'GOVERNED_ADMIN_ONLY',exact_readback_required:true}};
 }
 module.exports={VERSION,median,nonPriceMutations,planExisting,planNew,plan};

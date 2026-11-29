@@ -22,7 +22,7 @@ test('KK booking outcomes affect discovery priority but never external demand sc
 const Adapter=require('../server/kk-ultra-deep-v2-runtime-adapter.js');
 test('booked existing event keeps package prices but can update metadata',()=>{const x=P.plan({exists_in_canonical:true,booking_count:1,price_targets:[{package_type:'PHONE_ONLY',current_price:690,competitor_prices:[890]}],current_venue:'A',verified_venue:'B',venue_change_verified:true});assert.equal(x.mutations.some(m=>m.type==='UPDATE_PRICE'),false);assert.equal(x.mutations.some(m=>m.type==='UPDATE_VENUE'),true);});
 test('package scoped repricing never mixes package types',()=>{const x=P.plan({exists_in_canonical:true,booking_count:0,price_targets:[{package_type:'PHONE_ONLY',current_price:690,competitor_prices:[790,890,990]},{package_type:'PHONE_LENS',current_price:990,competitor_prices:[1090,1190,1290]}]});const prices=x.mutations.filter(m=>m.type==='UPDATE_PRICE');assert.equal(prices.length,2);assert.ok(prices.some(m=>m.package_type==='PHONE_ONLY'&&m.to===890));assert.ok(prices.some(m=>m.package_type==='PHONE_LENS'&&m.to===1190));});
-test('V2 matcher recognizes exact-title official date move',()=>{const events=[{event_id:'E1',event_name:'Artist Fanmeet',event_date:'2026-10-10'}];const m=Adapter.matchForV2({title:'Artist Fanmeet',event_date:'2026-10-11'},events);assert.equal(m.match.event.event_id,'E1');assert.equal(m.match.reason,'EXACT_NAME_DATE_CHANGE');});
+test('V2 matcher requires canonical ID and explicit verified date move rather than assuming another show is rescheduled',()=>{const events=[{event_id:'E1',event_name:'Artist Fanmeet',event_date:'2026-10-10'}];const c={title:'Artist Fanmeet',event_date:'2026-10-11'};assert.equal(Adapter.matchForV2(c,events).ambiguous,true);assert.equal(Adapter.matchForV2({...c,canonical_event_id:'E1'},events).ambiguous,true);const m=Adapter.matchForV2({...c,canonical_event_id:'E1',date_change_verified:true},events);assert.equal(m.match.event.event_id,'E1');assert.equal(m.match.reason,'EXPLICIT_CANONICAL_ID');});
 test('V2 read-only adapter excludes low-rentability new events but retains canonical maintenance',()=>{const snapshot={assets:[{asset_type:'phone',status:'ready'}],bookings:[],events:[{event_id:'E1',event_name:'Existing',event_date:'2026-10-10',venue:'A'}],web_ready:[],web_packages:[],visibility_locks:[]};const commercial={candidates:[]};const out=Adapter.buildReadOnlyPlan({month:'2026-10',snapshot,commercial,candidates:[{event_key:'new',title:'Tiny generic event',event_date:'2026-10-12',venue:'B'},{event_key:'old',title:'Existing',event_date:'2026-10-10',venue:'A'}]});assert.equal(out.excluded.some(x=>x.event_key==='new'),true);assert.equal(out.plan.decisions.some(x=>x.event_key==='old'),true);assert.equal(out.production_writes,0);});
 
 
@@ -106,4 +106,24 @@ test('multi-template policy never converts pooled scalar price into five approve
  const blocked=P.plan(base);assert.equal(blocked.decision,'HOLD');assert.ok(blocked.holds.includes('APPROVED_PACKAGE_QUOTES_REQUIRED'));
  const q={approved:true,event_key:'E1',event_date:'2026-12-07',prices:sixCatalog.filter(x=>x.package_type!=='lens_only').map(x=>({template_id:x.template_id,price:x.standard_price}))};
  const good=P.plan({...base,approved_package_quotes:q});assert.equal(good.decision,'CREATE');assert.deepEqual(good.mutations[0].package_quotes,q);assert.equal(good.mutations[0].price_basis,'OWNER_APPROVED_PACKAGE_QUOTES');
+});
+
+test('ambiguous canonical matching stays HOLD even for high demand and never becomes a new create',()=>{
+ const snapshot={assets:[{asset_type:'phone',status:'ready'}],bookings:[],events:[{event_id:'E1',event_name:'Artist Fanmeet',event_date:'2026-12-06',venue:'Hall'}],web_ready:[],web_packages:[],visibility_locks:[]};
+ const c={event_key:'E2',title:'Artist Fanmeet',event_date:'2026-12-07',venue:'Hall',competitor_rental_activity:100,social_engagement:100,ticket_demand:100,fandom_photo_intent:100,venue_capture_value:100,historical_market_rental:100};
+ const result=Adapter.buildReadOnlyPlan({month:'2026-12',snapshot,candidates:[c]});
+ assert.equal(result.status,'HOLD');assert.equal(result.plan.planned_mutation_count,0);assert.ok(result.plan.decisions[0].holds.includes('SAME_TITLE_OTHER_DATE_REVIEW_REQUIRED'));
+ assert.equal(Adapter.matchForV2({...c,canonical_event_id:'MISSING'},snapshot.events).ambiguous,true);
+ assert.equal(Adapter.matchForV2({...c,canonical_event_id:'E1',title:'Unrelated',date_change_verified:true},snapshot.events).ambiguous,true);
+});
+test('a booking on the same date for another event protects prices on all events on that date',()=>{
+ const input={exists_in_canonical:true,current_price:890,competitor_prices:[1090],price_locked_by_date:true,current_venue:'A',verified_venue:'B',venue_change_verified:true};
+ const plan=P.plan(input);assert.equal(plan.price_locked,true);assert.deepEqual(plan.mutations.map(x=>x.type),['UPDATE_VENUE']);
+ const snapshot={events:[{event_id:'E1',event_name:'Fixture',event_date:'2026-12-07',venue:'Hall'}],bookings:[{booking_id:'B1',event_id:'OTHER',event_date:'2026-12-07',booking_status:'confirmed'}],assets:[],web_ready:[],web_packages:[]};
+ const candidate=Adapter.normalizeCandidate({event_key:'E1',title:'Fixture',event_date:'2026-12-07',venue:'Hall'},snapshot);
+ assert.equal(candidate.price_locked_by_date,true);assert.equal(candidate.booking_count,0);
+});
+test('missing numeric demand fields stay missing rather than coerced zero',()=>{
+ const c=Adapter.normalizeCandidate({event_key:'E1',title:'Fixture',event_date:'2026-12-07',venue:'Hall',social_engagement:null,ticket_demand:false,fandom_strength:''},{events:[],bookings:[],assets:[]});
+ assert.equal(c.external_scoring.social_engagement,null);assert.equal(c.external_scoring.ticket_demand,null);assert.equal(c.external_scoring.fandom_photo_intent,null);
 });
