@@ -284,3 +284,18 @@ test('legacy write path refuses a multi-model catalogue before quarantine or mut
  let calls=0;const out=await R.execute(handoff,{snapshot:s,executeWrites:true,fetchImpl:async()=>{calls++;throw Error('unexpected');}});
  assert.equal(out.status,'BLOCKED_LEGACY_MULTI_MODEL_WRITE');assert.equal(out.production_writes,0);assert.equal(calls,0);
 });
+
+test('readback never invents visible state from absent, unknown, conflicting or duplicate Core projection',()=>{
+ const good=snapshot();
+ for(const bad of ['', 'pending', 'unknown']){
+  const s=snapshot();s.web_ready[0].action_for_web=bad;assert.equal(R.readbackForEvent(s,'EVT-EX').event.active_on_web,null);
+ }
+ const missing=snapshot();missing.events=[];assert.equal(R.readbackForEvent(missing,'EVT-EX').event.active_on_web,null);
+ const conflicting=snapshot();conflicting.events[0].active_on_web=false;assert.equal(R.readbackForEvent(conflicting,'EVT-EX').event.active_on_web,null);
+ const duplicate=snapshot();duplicate.events.push({...duplicate.events[0]});assert.equal(R.readbackForEvent(duplicate,'EVT-EX').event.active_on_web,null);
+ assert.equal(R.readbackForEvent(good,'EVT-EX').event.active_on_web,true);
+ assert.equal(R.readbackForEvent(good,'EVT-HID').event.active_on_web,false);
+});
+test('admin post requires explicit positive receipt, never a bare HTTP 200 object',async()=>{
+ await assert.rejects(()=>R.postAdmin({action:'updateEvent'},{env:{KK_ADMIN_PIN:'fixture',KK_SITE_URL:'https://offline.invalid'},fetchImpl:async()=>({ok:true,status:200,json:async()=>({})})}),e=>e.code==='ADMIN_HTTP_200');
+});

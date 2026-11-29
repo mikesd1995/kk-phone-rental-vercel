@@ -73,7 +73,12 @@ async function execute(plan={},options={}){
    for(let i=0;i<5;i++){const snap=await Production.freshSnapshot(env,fetchImpl);rb=Production.readbackForEvent(snap,x.admin.event_id,x.decision.title,x.decision.event_date);if(exactMatch(x,rb))break;if(i<4)await new Promise(r=>setTimeout(r,650));}
    const ok=exactMatch(x,rb);receipts.push({event_key:x.event_key,type:x.mutation.type,ok,readback:rb});if(!ok)return result('READBACK_FAILED',['EXACT_READBACK_MISMATCH']);
    verified++;
-  }catch(_){
+  }catch(err){
+   if(!accepted&&ScannerFence.definitelyRejected(err&&err.body,err&&err.httpStatus)){
+    attempted--;
+    receipts.push({event_key:x.event_key,type:x.mutation.type,ok:false,error_code:err.body.error_code,mutation_outcome:'rejected-before-dispatch'});
+    return result('WRITE_BLOCKED',[err.body.error_code]);
+   }
    // Acceptance and dispatch counts survive readback/transport failures. Do not
    // propagate provider bodies or continue with later protected writes.
    const error_code=accepted?'V2_READBACK_FAILED':'V2_ADMIN_WRITE_FAILED';

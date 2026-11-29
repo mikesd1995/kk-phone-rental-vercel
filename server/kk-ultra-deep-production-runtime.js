@@ -19,7 +19,7 @@ function malformedAutoPromotionRows(snapshot={}){
   const id=text(row.event_id);const event=eventById.get(id)||{};
   const note=text(row.event_note||event.note||event.event_note);
   const action=text(row.action_for_web).toLowerCase();
-  const active=!['hide','hidden'].includes(action);
+  const active=action==='show';
   const quality=CandidateVerifier.titleQuality(row.event_name||event.event_name);
   return !!id&&active&&note.includes(AUTO_PROMOTION_MARKER)&&quality.ok===false;
  }).map(row=>({
@@ -244,8 +244,8 @@ async function postAdmin(payload,{env=process.env,fetchImpl=global.fetch}={}){
   body:JSON.stringify(payload)
  });
  const body=await r.json().catch(()=>null);
- if(!r.ok||!body||body.ok===false){
-  const e=new Error(text(body&&body.error)||('ADMIN_HTTP_'+r.status));e.code=text(body&&body.error_code)||('ADMIN_HTTP_'+r.status);e.body=body;throw e;
+ if(!r.ok||!body||body.ok!==true){
+  const e=new Error(text(body&&body.error)||('ADMIN_HTTP_'+r.status));e.code=text(body&&body.error_code)||('ADMIN_HTTP_'+r.status);e.body=body;e.httpStatus=Number(r.status||0);throw e;
  }
  return body;
 }
@@ -259,10 +259,14 @@ function readbackForEvent(snapshot,eventId,expectedName='',expectedDate=''){
  const matches=id?rows.filter(x=>text(x.event_id)===id):(expectedName&&date(expectedDate)?rows.filter(x=>norm(x.event_name)===norm(expectedName)&&date(x.event_date)===date(expectedDate)):[]);
  if(matches.length!==1||!text(matches[0].event_id))return {event:{},packages:[]};
  const event=matches[0];
+ const core=(snapshot.events||[]).filter(x=>text(x.event_id)===text(event.event_id));
+ const action=text(event.action_for_web).toLowerCase();
+ const projection=action==='show'?true:['hide','hidden'].includes(action)?false:null;
+ const active=core.length===1&&typeof core[0].active_on_web==='boolean'&&core[0].active_on_web===projection?projection:null;
  return {
   event:{
    ...event,
-   active_on_web:!['hide','hidden'].includes(text(event.action_for_web).toLowerCase()),
+   active_on_web:active,
    poster_url:text(event.poster_image_url)
   },
   packages:(snapshot.web_packages||[]).filter(p=>text(p.event_id)===text(event.event_id))

@@ -361,7 +361,7 @@ module.exports = async function handler(req, res) {
     if (scannerAdmission.scanner) {
       // Read-only handshake with the exact authenticated native destination.
       // Do not trust a browser-supplied readiness flag or an old deployment.
-      if (!scriptUrl || !apiKey || !looksLikeAppsScriptUrl(scriptUrl)) return json(res,503,{ok:false,error_code:'SCANNER_NATIVE_FENCE_UNAVAILABLE',mutation_may_have_committed:false});
+      if (!scriptUrl || !apiKey || !looksLikeAppsScriptUrl(scriptUrl)) return json(res,503,{ok:false,error_code:'SCANNER_NATIVE_FENCE_UNAVAILABLE',mutation_outcome:'rejected-before-dispatch',mutation_may_have_committed:false});
       let ready=false;
       try {
         const health=await fetchWithTimeout(scriptUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'phase1Health',apiKey,frontendSheetId})},timeoutForAction('phase1Health'));

@@ -55,7 +55,7 @@ function scenario(t,options={}){
    if(Object.hasOwn(options,'snapshotFailureValue'))throw options.snapshotFailureValue;
    throw Object.assign(new Error('opaque snapshot provider failure'),{code:'FIXTURE_SNAPSHOT_FAILED',body:{private:'must not escape'}});
   }
-  return {events:rows.map(x=>({...x})),web_ready:rows.map(x=>({...x})),web_packages:rows.flatMap(x=>(x.event_price_overrides||[]).map(p=>({event_id:x.event_id,template_id:p.template_id,package_id:p.template_id,price:options.createReadbackMismatch&&x.event_id.startsWith('NEW')?1:p.override_price,package_status:p.active_override?'available':'hidden'}))),packages:options.packageTemplates||templates,assets:[{asset_type:'phone',status:'ready'}],bookings:options.bookingsAfterInitial&&snapshots>=2?options.bookingsAfterInitial:[],visibility_locks:[]};
+  return {events:rows.map(x=>({...x})),web_ready:rows.map(x=>({...x,action_for_web:x.active_on_web===true?'show':x.active_on_web===false?'hide':''})),web_packages:rows.flatMap(x=>(x.event_price_overrides||[]).map(p=>({event_id:x.event_id,template_id:p.template_id,package_id:p.template_id,price:options.createReadbackMismatch&&x.event_id.startsWith('NEW')?1:p.override_price,package_status:p.active_override?'available':'hidden'}))),packages:options.packageTemplates||templates,assets:[{asset_type:'phone',status:'ready'}],bookings:options.bookingsAfterInitial&&snapshots>=2?options.bookingsAfterInitial:[],visibility_locks:[]};
  };
  PublicWeb.fetchPage=async address=>{assert.equal(address,discoveryCandidate.source_url);return html;};
  PublicWeb.runDdgsSearch=async()=>[];
@@ -65,6 +65,7 @@ function scenario(t,options={}){
   assert.equal(address,'https://offline.invalid/api/kk-admin-guard');
   const payload=JSON.parse(init.body);calls.push(payload);
   if(options.adminFailureAt===calls.length)throw Object.assign(new Error('opaque provider failure'),{code:'FIXTURE_ADMIN_FAILED',body:{private:'must not escape'}});
+  if(options.preDispatchRejectAt===calls.length)return {ok:false,status:409,json:async()=>({ok:false,error_code:'SCANNER_NATIVE_FENCE_NOT_ACCEPTED',mutation_outcome:'rejected-before-dispatch',mutation_may_have_committed:false})};
   if(payload.action==='updateEvent'){
    const row=rows.find(x=>x.event_id===payload.event_id);
    if(!options.updateReadbackMismatch)Object.assign(row,payload);
@@ -427,4 +428,16 @@ test('compile failure has exact zero dispatch footprint, not an invented unknown
   assert.equal(e.code,'V2_DECISION_MISSING');assert.deepEqual(e.write_footprint,{production_writes:0,verified_writes:0,attempted_writes:0,unknown_write_outcomes:0});return true;
  });
  assert.deepEqual(s.calls,[]);
+});
+
+test('native fence pre-dispatch rejection is a proven zero business write, not an unknown outcome',async t=>{
+ const s=scenario(t,{updates:1,creates:1,preDispatchRejectAt:1});
+ const result=await s.run();assert.equal(result.status,'V2_COMMIT_INCOMPLETE');assert.equal(s.calls.length,1);
+ assert.equal(result.v2_write.attempted_writes,0);assert.equal(result.v2_write.unknown_write_outcomes,0);assert.equal(result.production_writes,0);
+ assert.equal(result.v2_write.receipts[0].mutation_outcome,'rejected-before-dispatch');
+});
+test('create blocked before dispatch preserves already accepted metadata and does not invent another attempt',async t=>{
+ const s=scenario(t,{updates:1,creates:2,preDispatchRejectAt:2});
+ const result=await s.run();assert.equal(result.status,'V2_COMMIT_INCOMPLETE');assert.deepEqual(s.calls.map(x=>x.action),['updateEvent','createEvent']);
+ assert.equal(result.v2_write.attempted_writes,1);assert.equal(result.v2_write.unknown_write_outcomes,0);assert.equal(result.production_writes,1);
 });

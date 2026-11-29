@@ -27,4 +27,10 @@ function nativeReady(body,sheetId){
  const d=body&&body.data;
  return !!(body&&body.ok===true&&d&&d.scanner_native_metadata_fence_version===VERSION&&d.scanner_native_metadata_fence_enabled===true&&d.frontend_backend_same_sheet===true&&d.spreadsheet_id===sheetId);
 }
-module.exports={VERSION,marked,validate,localAdmission,nativeReady};
+// Only the proxy's explicit pre-dispatch rejection contract can prove that
+// no business write was attempted; generic errors remain unknown outcomes.
+function definitelyRejected(body,status){
+ const codes=new Set(['SCANNER_NATIVE_METADATA_ONLY','SCANNER_NATIVE_FENCE_NOT_ACCEPTED','SCANNER_SPLIT_WRITER_FENCE_REQUIRED','SCANNER_NATIVE_FENCE_UNAVAILABLE']);
+ return !!(body&&body.ok===false&&[409,503].includes(Number(status))&&codes.has(body.error_code)&&body.mutation_outcome==='rejected-before-dispatch'&&body.mutation_may_have_committed===false);
+}
+module.exports={VERSION,marked,validate,localAdmission,nativeReady,definitelyRejected};
