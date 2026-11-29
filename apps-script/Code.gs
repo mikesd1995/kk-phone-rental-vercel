@@ -209,6 +209,8 @@ function kkPhase1Diagnostics_(payload) {
   const authority = kkProjectAuthorityDiagnostics_();
   return {
     admin_api_version: KK_ADMIN_VERSION,
+    scanner_native_metadata_fence_version: 'KK_SCANNER_NATIVE_METADATA_FENCE_V1',
+    scanner_native_metadata_fence_enabled: String(props.getProperty('KK_SCANNER_NATIVE_METADATA_FENCE_ENABLED') || '') === '1',
     spreadsheet_id: spreadsheetId,
     frontend_sheet_id: frontendSheetId,
     frontend_backend_same_sheet: !!frontendSheetId && frontendSheetId === spreadsheetId,
@@ -2541,9 +2543,45 @@ function kkApiUploadPoster_(payload) {
   };
 }
 
+// Scanner mutation admission runs inside the same ScriptLock as booking/event writers.
+// This does not authorize creation, pricing, date changes or visibility mutations.
+function kkScannerMarkedWrite_(payload) {
+  return Object.prototype.hasOwnProperty.call(payload || {}, 'scanner_write_fence') ||
+    /ULTRA_DEEP|Verifier-approved discovery promotion/i.test(String(payload.note || '') + ' ' + String(payload.override_note || ''));
+}
+
+function kkAssertScannerMetadataFence_(payload, current) {
+  if (!kkScannerMarkedWrite_(payload)) return false;
+  const f = payload.scanner_write_fence;
+  if (String(PropertiesService.getScriptProperties().getProperty('KK_SCANNER_NATIVE_METADATA_FENCE_ENABLED') || '') !== '1')
+    throw new Error('SCANNER_NATIVE_FENCE_DISABLED');
+  if (payload.action !== 'updateEvent' || !f || f.version !== 'KK_SCANNER_NATIVE_METADATA_FENCE_V1' || !['venue','poster_url'].includes(f.field))
+    throw new Error('SCANNER_NATIVE_METADATA_ONLY');
+  const allowed = ['action','event_id','note','request_id','correlation_id','scanner_write_fence','apiKey','proxyVersion','frontendSheetId','sheetIdSource',f.field];
+  if (Object.keys(payload).some(k => allowed.indexOf(k) < 0) || typeof payload[f.field] !== 'string' || !payload[f.field].trim() ||
+      typeof f.expected_title !== 'string' || typeof f.expected_date !== 'string' || typeof f.expected_value !== 'string')
+    throw new Error('SCANNER_NATIVE_FENCE_INVALID');
+  if (!current || String(current[0] || '').trim() !== String(payload.event_id || '').trim() ||
+      String(current[1] || '').trim() !== f.expected_title.trim() ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(f.expected_date) ||
+      kkDateKey_(current[2]) !== f.expected_date.replace(/-/g,''))
+    throw new Error('SCANNER_STALE_EVENT_IDENTITY');
+  if (!kkIsTrue_(current[6]) || String(current[5] || '').trim().toLowerCase() !== 'open')
+    throw new Error('SCANNER_OWNER_EVENT_PROTECTED');
+  const history = kkFindVisibilityHistory_(current[0],current[1],current[2],current[3]);
+  if (history && history.lock_state === 'LOCKED') throw new Error('SCANNER_OWNER_EVENT_PROTECTED');
+  const old = String(current[f.field === 'venue' ? 3 : 4] || '').trim();
+  if (old !== f.expected_value.trim() || old === payload[f.field].trim())
+    throw new Error('SCANNER_STALE_METADATA_VALUE');
+  if (f.field === 'poster_url' && !/^https:\/\//i.test(payload.poster_url))
+    throw new Error('SCANNER_NATIVE_FENCE_INVALID');
+  return true;
+}
+
 function kkApiCreateEvent_(payload) {
   const lock = kkAcquireDocumentLock_('write operation', 12000);
   try {
+    if (kkScannerMarkedWrite_(payload)) throw new Error('SCANNER_NATIVE_CREATE_APPROVAL_REQUIRED');
     const eventName = String(payload.event_name || '').trim();
     const eventDate = payload.event_date;
     const venue = String(payload.venue || '').trim();
@@ -2633,6 +2671,7 @@ function kkApiUpdateEvent_(payload) {
     const matches = rows.filter(r => String(r[0] || '').trim() === eventId);
     if (matches.length > 1) throw new Error('EVENT_ID_AMBIGUOUS');
     if (!matches.length) throw new Error('Event not found: ' + eventId);
+    const scannerFenced = kkAssertScannerMetadataFence_(payload, matches[0]);
     const priceSnapshot = kkSnapshotWebPackagePricesForEvent_(eventId);
     const sh = kkSheet_(KK.events);
     for (let i = 0; i < rows.length; i++) {
@@ -2665,7 +2704,7 @@ function kkApiUpdateEvent_(payload) {
         throw new Error('EVENT_VISIBILITY_OWNER_LOCKED: owner-hidden event requires explicit owner reopen intent');
       }
       if (active !== '') current[6] = active;
-      if (payload.note !== undefined && payload.note !== '') current[7] = payload.note;
+      if (!scannerFenced && payload.note !== undefined && payload.note !== '') current[7] = payload.note;
       // Reject unsafe identity/date/visibility requests before poster writes.
       const posterInfo = payload.poster_url ? kkPosterForWrite_(payload.poster_url) : { url: '', drive_file_id: '', public_checked: false };
       if (payload.poster_url) current[4] = posterInfo.url;
@@ -2791,6 +2830,7 @@ function kkApiUpsertEventOverride_(payload) {
   const lock = kkAcquireDocumentLock_('write operation', 12000);
   try {
     const eventId = String(payload.event_id || '').trim();
+    if (kkScannerMarkedWrite_(payload)) throw new Error('SCANNER_NATIVE_PRICE_APPROVAL_REQUIRED');
     let templateId = String(payload.template_id || '').trim();
     if (!eventId || !templateId) throw new Error('Please select event and package');
     kkGetEventById_(eventId);

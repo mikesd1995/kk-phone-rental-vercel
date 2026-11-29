@@ -450,3 +450,32 @@ test('Admin UI honors explicit mutation uncertainty flags from the proxy',()=>{
   assert.match(ui,/err\.mutationMayHaveCommitted=data\.mutation_may_have_committed===true/);
   assert.match(ui,/err && \(err\.mutationOutcomeUncertain===true \|\| err\.mutationMayHaveCommitted===true\)/);
 });
+
+
+const Fence=require('../server/kk-scanner-native-fence.js');
+const scannerPayload={action:'updateEvent',event_id:'E1',venue:'New Hall',note:'ULTRA_DEEP_V2_VERIFIED_METADATA',scanner_write_fence:{version:Fence.VERSION,field:'venue',expected_title:'Artist Fanmeet',expected_date:'2026-12-07',expected_value:'Old Hall'}};
+test('scanner admission fails closed on missing native acceptance, split writer, or extra mutation fields',()=>{
+ assert.equal(Fence.localAdmission(scannerPayload,{},{}).code,'SCANNER_NATIVE_FENCE_NOT_ACCEPTED');
+ assert.equal(Fence.localAdmission(scannerPayload,{}, {KK_SCANNER_NATIVE_METADATA_FENCE_ACCEPTED:Fence.VERSION},['updatePackage']).code,'SCANNER_SPLIT_WRITER_FENCE_REQUIRED');
+ assert.equal(Fence.localAdmission({...scannerPayload,active_on_web:true},{},{}).code,'SCANNER_NATIVE_METADATA_ONLY');
+ assert.equal(Fence.localAdmission({action:'createEvent'},{'x-kk-promotion-executor':'legacy'},{}).code,'SCANNER_NATIVE_METADATA_ONLY');
+ assert.equal(Fence.localAdmission({action:'updateEvent',venue:'Owner edit'},{},{}).ok,true);
+});
+test('scanner never routes through direct Sheets Phase1 even if configured',async()=>{
+ const out=await Phase1.tryExecute(scannerPayload,{env:activeEnv(),tokenProvider:async()=>{assert.fail('token requested');}});
+ assert.equal(out.handled,false);assert.equal(out.reason,'SCANNER_NATIVE_LOCK_REQUIRED');
+});
+test('proxy scanner admission makes no transport call without acceptance and rejects old or wrong-workbook native health',async t=>{
+ const oldEnv={...process.env},oldFetch=global.fetch;let calls=[];
+ process.env.KK_ADMIN_PIN='1234';process.env.KK_ADMIN_SCRIPT_URL='https://script.google.com/macros/s/test/exec';process.env.KK_ADMIN_API_KEY='fixture';
+ delete process.env.KK_SCANNER_NATIVE_METADATA_FENCE_ACCEPTED;delete process.env.KK_ADMIN_DIRECT_WRITER_PHASE1_ACTIONS;
+ process.env.GOOGLE_SHEET_ID='fixture-sheet';
+ t.after(()=>{process.env=oldEnv;global.fetch=oldFetch;});
+ let health={ok:true,data:{scanner_native_metadata_fence_version:Fence.VERSION,scanner_native_metadata_fence_enabled:true,frontend_backend_same_sheet:true,spreadsheet_id:'wrong-sheet'}};
+ global.fetch=async(_,init)=>{calls.push(JSON.parse(init.body));return {ok:true,status:200,headers:{get:()=> 'application/json'},text:async()=>JSON.stringify(health)};};
+ let out=res();await Proxy(req(scannerPayload),out);assert.equal(JSON.parse(out.body).error_code,'SCANNER_NATIVE_FENCE_NOT_ACCEPTED');assert.equal(calls.length,0);
+ process.env.KK_SCANNER_NATIVE_METADATA_FENCE_ACCEPTED=Fence.VERSION;
+ out=res();await Proxy(req(scannerPayload),out);assert.equal(JSON.parse(out.body).error_code,'SCANNER_NATIVE_FENCE_UNAVAILABLE');assert.deepEqual(calls.map(x=>x.action),['phase1Health']);
+ health={ok:true,data:{scanner_native_metadata_fence_version:'OLD',scanner_native_metadata_fence_enabled:true,frontend_backend_same_sheet:true,spreadsheet_id:'fixture-sheet'}};
+ out=res();await Proxy(req(scannerPayload),out);assert.equal(JSON.parse(out.body).error_code,'SCANNER_NATIVE_FENCE_UNAVAILABLE');assert.deepEqual(calls.map(x=>x.action),['phase1Health','phase1Health']);
+});

@@ -17,6 +17,7 @@
 const crypto=require('node:crypto');
 const DirectWriter=require('./admin-direct-writer.js');
 const VisibilityGuard=require('./event-visibility-owner-guard.js');
+const ScannerFence=require('./kk-scanner-native-fence.js');
 
 const VERSION='admin-direct-google-writer-phase1-v1';
 const ADMIN_SOURCE='direct-google-sheets-v1';
@@ -653,6 +654,7 @@ async function tryExecute(payload,options={}){
   const env=options.env||process.env;
   const action=text(payload&&payload.action);
   const state=routingState(env);
+  if(ScannerFence.marked(payload||{})) return {handled:false,reason:'SCANNER_NATIVE_LOCK_REQUIRED',state};
   if(!SUPPORTED_ACTIONS.includes(action)) return {handled:false,reason:'ACTION_NOT_SUPPORTED',state};
   if(!state.configured_actions.includes(action)) return {handled:false,reason:'ACTION_NOT_ROUTED',state};
   if(!state.writer_ready) return {handled:false,reason:'WRITER_NOT_READY',state};

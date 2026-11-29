@@ -2,6 +2,7 @@
 const Production=require('./kk-ultra-deep-production-runtime.js');
 const Promotion=require('./kk-verifier-storefront-promotion.js');
 const Executor=require('./kk-governed-storefront-executor.js');
+const ScannerFence=require('./kk-scanner-native-fence.js');
 const VERSION='KK_ULTRA_DEEP_V2_GOVERNED_WRITER_V2';
 function text(v){return String(v==null?'':v).trim();}
 function positivePrice(v){return (typeof v==='number'||(typeof v==='string'&&v.trim()!==''))&&Number.isFinite(Number(v))&&Number(v)>0;}
@@ -23,6 +24,7 @@ function mapMutation(m={},decision={}){
   if(m.type==='UPDATE_DATE')a.event_date=text(m.to);
   if(m.type==='UPDATE_VENUE')a.venue=text(m.to);
   if(m.type==='UPDATE_POSTER')a.poster_url=text(m.to);
+  if(m.type==='UPDATE_VENUE'||m.type==='UPDATE_POSTER')a.scanner_write_fence={version:ScannerFence.VERSION,field:m.type==='UPDATE_VENUE'?'venue':'poster_url',expected_title:text(decision.title),expected_date:text(decision.event_date),expected_value:text(m.from)};
   return a;
  }
  if(m.type==='CREATE_EVENT') return {action:'createEvent',event_name:text(decision.title),event_date:text(decision.event_date),venue:text(decision.verified_venue||decision.venue),poster_url:text(m.poster_url),active_on_web:true,__v2_create_price:Number(m.price)};
