@@ -152,3 +152,35 @@ test('hidden package rows cannot be repriced into active overrides',()=>{
  const c=Adapter.normalizeCandidate({event_key:'E1',title:'Fixture',event_date:'2026-12-07',venue:'Hall'},snapshot);
  assert.deepEqual(c.price_targets,[]);
 });
+
+test('owner pricing review computes posted and net by exact template without automatic repricing',()=>{
+ const snapshot={packages:sixCatalog,events:[{event_id:'E1',event_name:'Fixture Fanmeet',event_date:'2026-12-07',venue:'Hall',active_on_web:true}],bookings:[],assets:[],web_ready:[],web_packages:[{event_id:'E1',package_id:'E1-TPL-VIVO-X500-PRO-MAX-PHONE',package_type:'phone_only',price:890,package_status:'available'}]};
+ const candidate={event_key:'E1',title:'Fixture Fanmeet',event_date:'2026-12-07',venue:'Hall'};
+ const evidence=['minibestt','fundaybuddy','thisisyour3'].map((shop,i)=>({competitor_id:shop,event_key:'E1',event_date:candidate.event_date,template_id:'TPL-VIVO-X500-PRO-MAX-PHONE',package_type:'PHONE_ONLY',price:990+i*100,source_url:'https://x.com/'+shop+'/status/123',source_post_id:'123',source_body_sha256:'a'.repeat(64),source_verified:true,source_kind:'X_POST_METADATA',observed_at:new Date().toISOString(),exact_event:true}));
+ const out=Adapter.buildReadOnlyPlan({month:'2026-12',snapshot,candidates:[candidate],commercial:{candidates:[{event_key:'E1',pricing:{evidence}}]}});
+ assert.equal(out.plan.planned_mutation_count,0);
+ const row=out.pricing_reviews[0].rows.find(p=>p.template_id==='TPL-VIVO-X500-PRO-MAX-PHONE');
+ assert.equal(row.market_median,1090);assert.deepEqual(row.recommendation,{posted:1090,new_customer:1050,eligible_returning_with_review:990});
+ assert.deepEqual(row.current,{posted:890,new_customer:850,eligible_returning_with_review:790});
+ assert.equal(row.write_allowed,false);assert.equal(row.owner_approval_required,true);
+});
+test('pricing references distinguish Fri-Sun from unknown weekday duration and never invent cinema 400mm',()=>{
+ const Review=require('../server/kk-ultra-deep-owner-price-review.js');
+ const weekend=Review.buildReview({candidate:{event_date:'2026-12-06'},snapshot:{packages:sixCatalog}});
+ assert.equal(weekend.rows.length,5);assert.equal(weekend.rows[4].reference_presets[0].price,1490);assert.equal(weekend.rows[4].recommendation,null);
+ const weekday=Review.buildReview({candidate:{event_date:'2026-12-07'},snapshot:{packages:sixCatalog}});
+ assert.equal(weekday.rows[4].reference_presets.length,3);assert.equal(weekday.rows[4].reference_presets.find(p=>p.profile==='WEEKDAY_CINEMA').price,null);
+ assert.equal(weekday.rows.every(p=>p.write_allowed===false),true);assert.equal(weekday.production_writes,0);
+});
+test('new work on a booked date and historical owner lock stay zero-write even with approved quotes',()=>{
+ const base={event_key:'E1',event_date:'2026-12-07',title:'Fixture Fanmeet',venue:'Hall',competitor_rental_activity:100,social_engagement:100,ticket_demand:100,fandom_photo_intent:100,venue_capture_value:100,historical_market_rental:100};
+ const snapshot={packages:sixCatalog,events:[],bookings:[{booking_id:'B1',event_date:base.event_date,booking_status:'confirmed'}],assets:[{asset_type:'phone',status:'ready'},{asset_type:'phone',status:'ready'}],visibility_locks:[]};
+ const out=Adapter.buildReadOnlyPlan({month:'2026-12',snapshot,candidates:[base]});
+ assert.equal(out.plan.planned_mutation_count,0);assert.equal(out.plan.decisions[0].reason,'OWNER_BOOKED_DATE_NO_NEW_EVENT');
+ const locked=Adapter.buildReadOnlyPlan({month:'2026-12',snapshot:{...snapshot,bookings:[],visibility_locks:[{event_id:'OLD',event_name:base.title,event_date:base.event_date,venue:base.venue,lock_state:'LOCKED'}]},candidates:[base]});
+ assert.equal(locked.plan.decisions[0].decision,'SKIP_HIDDEN');assert.equal(locked.plan.planned_mutation_count,0);
+});
+test('unknown demand is not a completed zero-write plan',()=>{
+ const out=Adapter.buildReadOnlyPlan({month:'2026-12',snapshot:{events:[],bookings:[],assets:[{asset_type:'phone',status:'ready'}]},candidates:[{event_key:'E1',title:'Fixture Fanmeet',event_date:'2026-12-07'}]});
+ assert.equal(out.status,'HOLD');assert.equal(out.unresolved_candidate_count,1);assert.equal(out.plan.planned_mutation_count,0);
+});

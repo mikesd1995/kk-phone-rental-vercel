@@ -48,18 +48,18 @@ function scenario(t,options={}){
  }
  for(let i=0;i<creates;i++)candidates.push({event_key:'create-'+i,title:'New Fanmeeting '+i,event_date:'2026-11-21',verified_venue:'Union Hall',exists_in_canonical:false,exact_event_verified:true,latest_official_poster_verified:true,latest_official_poster_url:'https://offline.invalid/new-'+i+'.jpg',governed_fallback_price:690});
  const plan=V2.buildPlan({month:'2026-11',candidates});
- const calls=[];let snapshots=0;
+ const calls=[],planningSnapshots=[];let snapshots=0;
  Snapshot.buildSnapshot=async()=>{
   snapshots++;
   if(options.snapshotFailureAt===snapshots){
    if(Object.hasOwn(options,'snapshotFailureValue'))throw options.snapshotFailureValue;
    throw Object.assign(new Error('opaque snapshot provider failure'),{code:'FIXTURE_SNAPSHOT_FAILED',body:{private:'must not escape'}});
   }
-  return {events:rows.map(x=>({...x})),web_ready:rows.map(x=>({...x})),web_packages:rows.flatMap(x=>(x.event_price_overrides||[]).map(p=>({event_id:x.event_id,template_id:p.template_id,package_id:p.template_id,price:options.createReadbackMismatch&&x.event_id.startsWith('NEW')?1:p.override_price,package_status:p.active_override?'available':'hidden'}))),packages:options.packageTemplates||templates,assets:[{asset_type:'phone',status:'ready'}],bookings:[],visibility_locks:[]};
+  return {events:rows.map(x=>({...x})),web_ready:rows.map(x=>({...x})),web_packages:rows.flatMap(x=>(x.event_price_overrides||[]).map(p=>({event_id:x.event_id,template_id:p.template_id,package_id:p.template_id,price:options.createReadbackMismatch&&x.event_id.startsWith('NEW')?1:p.override_price,package_status:p.active_override?'available':'hidden'}))),packages:options.packageTemplates||templates,assets:[{asset_type:'phone',status:'ready'}],bookings:options.bookingsAfterInitial&&snapshots>=2?options.bookingsAfterInitial:[],visibility_locks:[]};
  };
  PublicWeb.fetchPage=async address=>{assert.equal(address,discoveryCandidate.source_url);return html;};
  PublicWeb.runDdgsSearch=async()=>[];
- Adapter.buildReadOnlyPlan=()=>({status:'READY',plan,production_writes:0});
+ Adapter.buildReadOnlyPlan=({snapshot})=>{planningSnapshots.push(snapshot);return {status:'READY',plan,production_writes:0};};
  const providers=Object.fromEntries([...Runtime.UNKNOWN_SEARCH_PROVIDERS].map(key=>[key,async()=>[discoveryCandidate]]));
  const fetchImpl=async(address,init)=>{
   assert.equal(address,'https://offline.invalid/api/kk-admin-guard');
@@ -74,7 +74,7 @@ function scenario(t,options={}){
   return {ok:true,status:200,json:async()=>({ok:true,result:{event_id:rows.at(-1).event_id}})};
  };
  t.after(()=>{Snapshot.buildSnapshot=saved.snapshot;PublicWeb.fetchPage=saved.page;PublicWeb.runDdgsSearch=saved.search;Adapter.buildReadOnlyPlan=saved.plan;});
- return {calls,plan,fetchImpl,run:()=>Direct.run({month:'2026-11'},{operational:true,executeWrites:true,env,fetchImpl,providers})};
+ return {calls,plan,planningSnapshots,fetchImpl,run:()=>Direct.run({month:'2026-11'},{operational:true,executeWrites:true,env,fetchImpl,providers})};
 }
 
 test('Direct stops before CREATE after an update exact-readback mismatch',async t=>{
@@ -111,7 +111,7 @@ test('Direct preserves earlier verified update when the next update transport is
 });
 
 test('Direct preserves accepted update when readback provider throws and performs no CREATE',async t=>{
- const s=scenario(t,{snapshotFailureAt:2});
+ const s=scenario(t,{snapshotFailureAt:3});
  const result=await s.run();
  assert.equal(s.calls.length,1);
  assert.equal(result.production_writes,1);
@@ -259,7 +259,7 @@ for(const [name,value] of [['string','RAW_READBACK_VALUE'],['null',null],['froze
   });
  });
  test('R2 Direct stops later CREATEs and preserves prior update plus accepted CREATE on '+name+' readback rejection',async t=>{
-  const s=scenario(t,{snapshotFailureAt:3,snapshotFailureValue:value});
+  const s=scenario(t,{snapshotFailureAt:4,snapshotFailureValue:value});
   const result=await s.run();
   assert.deepEqual(s.calls.map(x=>x.action),['updateEvent','createEvent']);
   assert.equal(result.status,'V2_COMMIT_INCOMPLETE');
@@ -399,4 +399,15 @@ test('Direct preflights an ambiguous create catalogue before any earlier update'
  const out=await s.run();
  assert.equal(out.status,'BLOCKED_V2_CREATE_PREFLIGHT');
  assert.equal(out.production_writes,0);assert.equal(s.calls.length,0);
+});
+
+test('commit uses a fresh post-discovery snapshot and blocks before dispatch if it cannot be read',async t=>{
+ const s=scenario(t,{snapshotFailureAt:2});
+ const result=await s.run();
+ assert.equal(result.status,'BLOCKED_COMMIT_SNAPSHOT_UNAVAILABLE');assert.equal(result.production_writes,0);assert.equal(s.calls.length,0);assert.equal(s.planningSnapshots.length,0);
+});
+test('new booking after discovery initial snapshot is visible to the commit planner',async t=>{
+ const s=scenario(t,{updates:0,creates:0,bookingsAfterInitial:[{booking_id:'NEW-BOOKING',event_date:'2026-11-21',booking_status:'confirmed'}]});
+ const result=await s.run();assert.equal(s.calls.length,0);assert.equal(s.planningSnapshots.length,1);
+ assert.equal(s.planningSnapshots[0].bookings[0].booking_id,'NEW-BOOKING');assert.deepEqual(result.preflight.commit_active_booking_dates,['2026-11-21']);
 });

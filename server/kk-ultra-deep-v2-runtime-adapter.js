@@ -1,6 +1,8 @@
 'use strict';
 const Production=require('./kk-ultra-deep-production-runtime.js');
 const Pricing=require('./kk-ultra-deep-competitor-price-scanner.js');
+const PriceReview=require('./kk-ultra-deep-owner-price-review.js');
+const VisibilityGuard=require('./event-visibility-owner-guard.js');
 const MAX_QUOTE_READ_AGE_MS=24*60*60*1000;
 const Rent=require('./kk-ultra-deep-rentability-score.js');
 const V2=require('./kk-ultra-deep-full-loop-v2.js');
@@ -43,7 +45,7 @@ function canonicalPackageType(v){
  const t=text(v).toUpperCase();
  return ['PHONE_LENS','PHONE_LENS_BUNDLE','BUNDLE'].includes(t)?'PHONE_LENS_BUNDLE':t==='PHONE'?'PHONE_ONLY':t;
 }
-function scopedPriceEvidence(candidate={},target={},rows=[]){
+function verifiedScopeRows(candidate={},target={},rows=[]){
  const key=text(candidate.event_key||candidate.candidate_id),day=text(candidate.event_date),id=text(target.template_id||Production.packageTemplateId(target.package_id));
  const type=canonicalPackageType(target.package_type);
  if(!key||!day||!id||!['PHONE_ONLY','PHONE_LENS_BUNDLE'].includes(type))return [];
@@ -58,15 +60,19 @@ function scopedPriceEvidence(candidate={},target={},rows=[]){
   if(!shops.has(shop))shops.set(shop,{row,price,conflict:false});
   else if(shops.get(shop).price!==price)shops.get(shop).conflict=true;
  }
- const valid=[...shops.values()].filter(x=>!x.conflict).map(x=>x.row);
- return valid.length>=3?valid:[];
+ return [...shops.values()].filter(x=>!x.conflict).map(x=>x.row);
 }
+function scopedPriceEvidence(candidate={},target={},rows=[]){const valid=verifiedScopeRows(candidate,target,rows);return valid.length>=3?valid:[];}
 function normalizeCandidate(candidate,snapshot,commercialRow={},approvedPriceQuote=null){
  const events=Production.snapshotEvents(snapshot),match=matchForV2(candidate,events),existing=match.match&&match.match.event||null;
  const available=availableOnDate(snapshot,candidate.event_date);
  const dateBookings=Production.bookingCountByDate(snapshot);
  const priceLocked=Number(dateBookings.get(Production.date(candidate.event_date))||0)>0||!!(existing&&Number(dateBookings.get(Production.date(existing.event_date))||0)>0);
  const exact=competitorPrices(commercialRow);
+ const history=!existing?VisibilityGuard.evaluateCreateAgainstHistory(snapshot,{event_name:candidate.title,event_date:candidate.event_date,venue:candidate.venue}):{ok:true};
+ const hidden=existing?(existing.active_on_web===false||existing.tombstone_locked===true||text(existing.history_state).toUpperCase()==='LOCKED'):history.ok!==true;
+ const verifiedRowsByTemplate=Object.fromEntries(PriceReview.VISIBLE_TEMPLATES.map(template_id=>[template_id,verifiedScopeRows(candidate,{template_id,package_type:template_id.endsWith('-PHONE')?'phone_only':'phone_lens_bundle'},exact)]));
+ const pricingReview=PriceReview.buildReview({candidate,snapshot,existing,verifiedRowsByTemplate,priceLocked,hidden,identityHold:match.ambiguous===true});
  const competitorCount=new Set(exact.map(x=>x.competitor_id).filter(Boolean)).size;
  const legacyRental=signalValue(candidate,'rental_intent',signalValue(candidate,'rental_fit_score',null));
  const normalizedLegacyRental=legacyRental===null?null:(legacyRental<=10?legacyRental*10:legacyRental);
@@ -108,9 +114,9 @@ function normalizeCandidate(candidate,snapshot,commercialRow={},approvedPriceQuo
  return {
   event_key:text(candidate.event_key||candidate.candidate_id),title:text(candidate.title),event_date:text(candidate.event_date),verified_venue:text(candidate.venue),
   exists_in_canonical:!!existing,canonical_event_id:existing&&text(existing.event_id)||null,
-  owner_hidden:existing?existing.active_on_web===false:false,tombstone_locked:existing&&existing.tombstone_locked===true,history_state:existing&&text(existing.history_state)||'',
+  owner_hidden:hidden,owner_history_reason:history.ok===false?history.code:null,tombstone_locked:existing&&existing.tombstone_locked===true,history_state:existing&&text(existing.history_state)||'',
   booking_count:existing?bookingCountForEvent(snapshot,existing.event_id):0,
-  price_locked_by_date:priceLocked,identity_hold:match.ambiguous===true,identity_hold_reason:match.reason||'AMBIGUOUS_CANONICAL_IDENTITY',
+  price_locked_by_date:priceLocked,owner_price_review_only:true,pricing_review:pricingReview,identity_hold:match.ambiguous===true,identity_hold_reason:match.reason||'AMBIGUOUS_CANONICAL_IDENTITY',
   current_price:existing&&existing.packages&&existing.packages.length===1?Number(existing.packages[0].price)||null:null,
   price_targets:priceTargets,competitor_prices:existing?[]:exact,requires_package_quotes:(snapshot.packages||[]).filter(p=>p&&p.active!==false).length>3,approved_package_quotes:approvedPriceQuote,current_date:existing&&text(existing.event_date)||'',verified_date:text(candidate.event_date),date_change_verified:!!existing&&text(existing.event_date)!==text(candidate.event_date),
   current_venue:existing&&text(existing.venue)||'',verified_venue:text(candidate.venue),venue_change_verified:!!existing&&!!text(candidate.venue)&&text(existing.venue)!==text(candidate.venue),
@@ -126,7 +132,7 @@ function buildReadOnlyPlan({month,candidates=[],snapshot={},commercial={},approv
   return normalizeCandidate(c,snapshot,byKey.get(key)||{},matches.length===1?matches[0]:null);
  });
  // Existing canonical events remain eligible for maintenance. New candidates must pass the external-demand publish gate.
- const selected=normalized.filter(c=>c.identity_hold||c.exists_in_canonical||c.rentability.decision==='FULL_LOOP');
+ const selected=normalized.filter(c=>c.identity_hold||c.owner_hidden||c.price_locked_by_date||c.exists_in_canonical||c.rentability.decision==='FULL_LOOP');
  const excluded=normalized.filter(c=>!selected.includes(c)).map(c=>({
    event_key:c.event_key,title:c.title,decision:c.rentability.decision,
    score:c.rentability.rentability&&c.rentability.rentability.total,
@@ -134,12 +140,15 @@ function buildReadOnlyPlan({month,candidates=[],snapshot={},commercial={},approv
    signal_coverage:c.rentability.signal_coverage||null
  }));
  const plan=V2.buildPlan({month,candidates:selected});
+ const unresolved=excluded.filter(x=>x.decision==='VERIFY_MORE');
+ if(unresolved.length){plan.status='HOLD';plan.blockers=['EXTERNAL_DEMAND_EVIDENCE_INCOMPLETE'];}
  return {
    version:VERSION,status:plan.status,normalized_count:normalized.length,selected_count:selected.length,excluded_count:excluded.length,
    external_demand_publish_gate:{publish_threshold:Rent.DEFAULT_THRESHOLDS.publish,priority_threshold:Rent.DEFAULT_THRESHOLDS.priority,watch_threshold:Rent.DEFAULT_THRESHOLDS.watch,internal_business_signals_affect_score:false},
-   excluded,
+   excluded,unresolved_candidate_count:unresolved.length,
+   pricing_reviews:normalized.map(c=>c.pricing_review),
    storefront_requalification:Requal.report(normalized.filter(c=>c.exists_in_canonical)),
    plan,production_writes:0
  };
 }
-module.exports={VERSION,statusActive,bookingCountForEvent,availableOnDate,matchForV2,canonicalPackageType,scopedPriceEvidence,normalizeCandidate,buildReadOnlyPlan};
+module.exports={VERSION,statusActive,bookingCountForEvent,availableOnDate,matchForV2,canonicalPackageType,verifiedScopeRows,scopedPriceEvidence,normalizeCandidate,buildReadOnlyPlan};

@@ -27,17 +27,18 @@ function planExisting(input={}){
  const prices=(input.competitor_prices||[]).map(x=>money(x&&x.price!==undefined?x.price:x)).filter(Boolean);
  const marketMedian=median(prices);
  const targets=Array.isArray(input.price_targets)?input.price_targets:[];
- if(!booked&&targets.length){
+ if(input.owner_price_review_only!==true&&!booked&&targets.length){
    for(const t of targets){
      const cp=money(t.current_price), ps=(t.competitor_prices||[]).map(x=>money(x&&x.price!==undefined?x.price:x)).filter(Boolean), mm=median(ps);
      if(cp&&mm&&cp!==mm) mutations.unshift({type:'UPDATE_PRICE',package_type:text(t.package_type).toUpperCase(),template_id:text(t.template_id||t.package_id),from:cp,to:mm,evidence:'FRESH_EXACT_EVENT_COMPETITOR_MEDIAN'});
    }
- }else if(!booked&&currentPrice&&marketMedian&&currentPrice!==marketMedian) mutations.unshift({type:'UPDATE_PRICE',from:currentPrice,to:marketMedian,evidence:'FRESH_EXACT_EVENT_COMPETITOR_MEDIAN'});
- return {decision:mutations.length?'UPDATE':'NO_CHANGE',mutations,market_median:marketMedian,price_locked:booked,price_lock_reason:booked?'ANY_BOOKING_LOCKS_PRICE':null};
+ }else if(input.owner_price_review_only!==true&&!booked&&currentPrice&&marketMedian&&currentPrice!==marketMedian) mutations.unshift({type:'UPDATE_PRICE',from:currentPrice,to:marketMedian,evidence:'FRESH_EXACT_EVENT_COMPETITOR_MEDIAN'});
+ return {decision:mutations.length?'UPDATE':'NO_CHANGE',mutations,market_median:marketMedian,price_locked:booked,price_lock_reason:booked?'ANY_BOOKING_LOCKS_PRICE':input.owner_price_review_only===true?'OWNER_APPROVAL_REQUIRED':null,price_review_required:input.owner_price_review_only===true};
 }
 function planNew(input={}){
  if(hidden(input)) return {decision:'SKIP_HIDDEN',mutations:[],reason:'OWNER_HIDDEN_OR_TOMBSTONE'};
  if(bookingCount(input)>0) return {decision:'HOLD',mutations:[],holds:['BOOKING_IDENTITY_MUST_JOIN_EXISTING_CANONICAL_EVENT']};
+ if(input.price_locked_by_date===true)return {decision:'NO_CHANGE',mutations:[],reason:'OWNER_BOOKED_DATE_NO_NEW_EVENT'};
  const exactEvidence=bool(input.exact_event_verified);
  const poster=text(input.latest_official_poster_url);
  const posterVerified=bool(input.latest_official_poster_verified)&&/^https:\/\//i.test(poster);

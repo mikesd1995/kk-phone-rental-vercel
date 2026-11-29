@@ -96,7 +96,16 @@ async function run(input={},options={}){
     verifier.verified_candidates,
     {concurrency:3,max_results:20,fetchImpl}
   );
-  const baselinePrices=(preflightSnapshot.packages||[])
+  // Discovery may take minutes; never plan a write from its earlier inventory snapshot.
+  let planningSnapshot=preflightSnapshot;
+  if(options.executeWrites===true){
+    try{planningSnapshot=await Production.freshSnapshot(env,fetchImpl);}
+    catch(_){return {version:VERSION,status:'BLOCKED_COMMIT_SNAPSHOT_UNAVAILABLE',month,preflight,blockers:['FRESH_COMMIT_SNAPSHOT_REQUIRED'],production_writes:0};}
+    preflight.commit_snapshot_source=text(planningSnapshot.snapshot_source);
+    preflight.commit_snapshot_generated_at=text(planningSnapshot.generated_at);
+    preflight.commit_active_booking_dates=[...Production.activeBookingDateSet(planningSnapshot)];
+  }
+  const baselinePrices=(planningSnapshot.packages||[])
     .filter(p=>text(p.package_type).toLowerCase()==='phone_only'&&Number(p.standard_price)>0)
     .map(p=>({
       reference_id:text(p.template_id||p.package_id)||'KK_PHONE_BASELINE',
@@ -115,7 +124,7 @@ async function run(input={},options={}){
     return {version:VERSION,status:'BLOCKED_NO_COMMERCIAL_CANDIDATES',month,preflight,discovery,verifier,competitor_price_scan:priceScan,commercial,production_writes:0};
   }
 
-  const v2_read_only=V2Adapter.buildReadOnlyPlan({month,candidates:verifier.verified_candidates,snapshot:preflightSnapshot,commercial});
+  const v2_read_only=V2Adapter.buildReadOnlyPlan({month,candidates:verifier.verified_candidates,snapshot:planningSnapshot,commercial});
   if(options.executeWrites!==true){
     return {
       version:VERSION,status:v2_read_only.status==='READY'?'V2_READ_ONLY_READY':'V2_READ_ONLY_HOLD',month,mode:operational?'SMART_OPERATIONAL_READ_ONLY':'READ_ONLY_ACCEPTANCE',
@@ -134,7 +143,7 @@ async function run(input={},options={}){
     for(const mutation of creates){
       const decision=byKey.get(text(mutation.event_key));
       if(!decision)throw new Error('missing create decision');
-      V2Writer.createPlan(decision,mutation,preflightSnapshot.packages||[]);
+      V2Writer.createPlan(decision,mutation,planningSnapshot.packages||[]);
     }
   }catch(_){
     return {version:VERSION,status:'BLOCKED_V2_CREATE_PREFLIGHT',month,preflight,v2_read_only,blockers:['V2_CREATE_PACKAGE_PREFLIGHT_FAILED'],production_writes:0};
@@ -158,7 +167,7 @@ async function run(input={},options={}){
   for(const m of exact?creates:[]){
     const decision=byKey.get(text(m.event_key));
     let receipt;
-    try{receipt=await V2Writer.executeCreate(decision,m,{env,fetchImpl,packageTemplates:preflightSnapshot.packages||[],correlationId:text(input.correlation_id)});}
+    try{receipt=await V2Writer.executeCreate(decision,m,{env,fetchImpl,packageTemplates:planningSnapshot.packages||[],correlationId:text(options.correlation_id||input.correlation_id)});}
     catch(err){receipt={...writeFootprint(err&&err.write_footprint,1),readback_verified:false,error_code:err&&err.code==='PROMOTION_READBACK_FAILED'?'PROMOTION_READBACK_FAILED':'V2_CREATE_EXECUTION_FAILED'};}
     const footprint=writeFootprint(receipt,1);
     for(const key of Object.keys(totals))totals[key]+=footprint[key];
@@ -174,37 +183,6 @@ async function run(input={},options={}){
   const v2_acceptance=require('./kk-ultra-deep-full-loop-v2.js').acceptance(v2_read_only.plan,combined,{exact_match:exact});
   return {version:VERSION,status:v2_acceptance.status==='COMPLETE'?'COMPLETE':'V2_COMMIT_INCOMPLETE',month,mode:operational?'SMART_OPERATIONAL_COMMIT':'COMMIT',preflight,v2_read_only,v2_write:combined,v2_acceptance,production_writes:totalWrites};
 
-  /* Legacy handoff retained below as unreachable reference until V2 writer mapping is accepted. */
-  const handoff={
-    schema:'KK_ULTRA_DEEP_COMMERCIAL_HANDOFF_V1',
-    created_at:new Date().toISOString(),
-    month,
-    discovery:{full:discovery.full,status:discovery.status,candidate_count:discovery.candidate_count,blockers:discovery.blockers||[]},
-    verifier,
-    competitor_price_scan:priceScan,
-    competitor_prices:priceScan.evidence,
-    posters:verifier.posters,
-    commercial,
-    production_writes:0
-  };
-  const production=await Production.execute(handoff,{
-    executeWrites:options.executeWrites===true,
-    env,fetchImpl,
-    correlation_id:text(options.correlation_id)||('direct-'+Date.now())
-  });
-  return {
-    version:VERSION,
-    status:production.status==='COMPLETE'?'COMPLETE':production.status,
-    month,
-    mode:options.executeWrites===true?'COMMIT':'READ_ONLY_ACCEPTANCE',
-    preflight,
-    discovery:{status:discovery.status,candidate_count:discovery.candidate_count,eligible_candidate_count:eligibleCandidates.length,full:discovery.full},
-    verifier:{verified_count:verifier.verified_count,hold_count:verifier.hold_count},
-    competitor_price_scan:{evidence_count:priceScan.evidence_count,competitor_universe_count:priceScan.competitor_universe_count},
-    commercial:{ready_count:commercial.ready_count,hold_count:commercial.hold_count},
-    production,
-    production_writes:Number(production.production_writes||0)
-  };
 }
 
 module.exports={VERSION,run};
