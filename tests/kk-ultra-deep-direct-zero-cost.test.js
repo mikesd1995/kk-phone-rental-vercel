@@ -20,12 +20,15 @@ test('V22 direct action stays behind existing admin authentication gate',()=>{
   assert.match(src,/READ_ONLY_WRITE_INVARIANT_BROKEN/);
 });
 
-test('V22 direct runtime preserves all governed stages',()=>{
+test('direct runtime executes only the current governed V2 stages in safe order',()=>{
   const src=fs.readFileSync(require.resolve('../server/kk-ultra-deep-direct-zero-cost.js'),'utf8');
-  for(const required of ['runMonthlyUltraDeep','verifyBatch','scanBatch','prepareBatch','Production.execute']) assert.ok(src.includes(required),required);
+  const stages=['Runtime.runMonthlyUltraDeep','Verifier.verifyBatch','Pricing.scanBatch','planningSnapshot=await Production.freshSnapshot','Commercial.prepareBatch','V2Adapter.buildReadOnlyPlan','V2Writer.createPlan','V2Writer.execute(updatePlan','V2Writer.executeCreate','v2_acceptance'];
+  let last=-1;for(const stage of stages){const i=src.indexOf(stage);assert.ok(i>last,'stage missing or out of order: '+stage);last=i;}
+  assert.doesNotMatch(src,/Production\.execute\(/);
   assert.match(src,/BLOCKED_DISCOVERY_NOT_FULL/);
   assert.match(src,/BLOCKED_NO_VERIFIED_CANDIDATES/);
   assert.match(src,/BLOCKED_NO_COMMERCIAL_CANDIDATES/);
+  assert.match(src,/BLOCKED_COMMIT_SNAPSHOT_UNAVAILABLE/);
 });
 
 
@@ -60,6 +63,9 @@ test('V26 machine ingress is authorization-queue gated and cannot accept arbitra
   assert.match(source,/commandClaim/);
   assert.match(source,/claim\.command\.month/);
   assert.match(source,/claim\.command\.commit/);
+  assert.match(source,/KK_ULTRA_DEEP_DISPATCH_SECRET/);
+  assert.match(source,/MACHINE_COMMIT_NATIVE_APPROVAL_REQUIRED/);
+  assert.match(source,/MACHINE_TERMINAL_RECEIPT_UNVERIFIED/);
   assert.doesNotMatch(source,/machineInput\.month/);
   assert.doesNotMatch(source,/machineInput\.commit/);
   assert.match(source,/commandComplete/);
@@ -88,14 +94,18 @@ test('Smart Loop exposes one authenticated operational action without weakening 
   assert.match(block,/operational:true/);
   assert.match(block,/executeWrites:commit/);
   assert.match(block,/READ_ONLY_WRITE_INVARIANT_BROKEN/);
-  assert.match(block,/audit_blocking:false/);
+  assert.match(block,/audit_blocking:commit/);
+  const runtime=fs.readFileSync(require.resolve('../server/kk-ultra-deep-direct-zero-cost.js'),'utf8');
+  assert.match(runtime,/options\.executeWrites===true&&discovery\.audit_required===true/);
+  assert.ok(runtime.indexOf('BLOCKED_NATIVE_AUDIT_QUEUE_RECEIPT')<runtime.indexOf('V2Writer.execute(updatePlan'));
   assert.match(block,/V2_READ_ONLY_READY/);
 });
 
 
-test('canonical phone baseline is wired into final pricing fallback',()=>{
+test('only an unambiguous legacy single-phone catalogue may provide a scalar fallback',()=>{
   const src=fs.readFileSync(require.resolve('../server/kk-ultra-deep-direct-zero-cost.js'),'utf8');
   assert.match(src,/package_type\)\.toLowerCase\(\)==='phone_only'/);
+  assert.match(src,/activeTemplates\.length===3&&phoneTemplates\.length===1/);
   assert.match(src,/store_baseline_prices:baselinePrices/);
   assert.match(src,/approved:true/);
 });

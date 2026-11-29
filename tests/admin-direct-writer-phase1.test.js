@@ -46,7 +46,7 @@ test('updateEvent planner is update-in-place, preserves web price cells, and ref
     action:'updateEvent',
     event_id:'EVT-1',
     event_name:'New Event',
-    event_date:'2026-09-09',
+    event_date:Phase1.eventDateKey(eventData().events[0][2]),
     venue:'New Venue',
     status:'closed',
     active_on_web:false,
@@ -352,7 +352,7 @@ test('request_id replay returns prior accepted result without a second business 
       row_number:1201,
       action:'updatePackage',
       status:'OK',
-      result:{template_id:'TPL-PHONE',row_number:5,request_id:id}
+      result:{template_id:'TPL-PHONE',row_number:5,request_id:id,request_digest:Phase1.requestDigest({action:'updatePackage',template_id:'TPL-PHONE',standard_price:790,request_id:id})}
     }),
     loadModel:async()=>{loadCalls++;return {};},
     executeBatch:async()=>{batchCalls++;return {};}
@@ -449,4 +449,79 @@ test('Admin UI honors explicit mutation uncertainty flags from the proxy',()=>{
   assert.match(ui,/err\.mutationOutcomeUncertain=data\.mutation_outcome_uncertain===true/);
   assert.match(ui,/err\.mutationMayHaveCommitted=data\.mutation_may_have_committed===true/);
   assert.match(ui,/err && \(err\.mutationOutcomeUncertain===true \|\| err\.mutationMayHaveCommitted===true\)/);
+});
+
+
+const Fence=require('../server/kk-scanner-native-fence.js');
+const scannerPayload={action:'updateEvent',event_id:'E1',venue:'New Hall',note:'ULTRA_DEEP_V2_VERIFIED_METADATA',scanner_write_fence:{version:Fence.VERSION,field:'venue',expected_title:'Artist Fanmeet',expected_date:'2026-12-07',expected_value:'Old Hall'}};
+test('scanner admission fails closed on missing native acceptance, split writer, or extra mutation fields',()=>{
+ assert.equal(Fence.localAdmission(scannerPayload,{},{}).code,'SCANNER_NATIVE_FENCE_NOT_ACCEPTED');
+ assert.equal(Fence.localAdmission(scannerPayload,{}, {KK_SCANNER_NATIVE_METADATA_FENCE_ACCEPTED:Fence.VERSION},['updatePackage']).code,'SCANNER_SPLIT_WRITER_FENCE_REQUIRED');
+ assert.equal(Fence.localAdmission({...scannerPayload,active_on_web:true},{},{}).code,'SCANNER_NATIVE_METADATA_ONLY');
+ assert.equal(Fence.localAdmission({action:'createEvent'},{'x-kk-promotion-executor':'legacy'},{}).code,'SCANNER_NATIVE_METADATA_ONLY');
+ assert.equal(Fence.localAdmission({action:'updateEvent',venue:'Owner edit'},{},{}).ok,true);
+});
+test('scanner never routes through direct Sheets Phase1 even if configured',async()=>{
+ const out=await Phase1.tryExecute(scannerPayload,{env:activeEnv(),tokenProvider:async()=>{assert.fail('token requested');}});
+ assert.equal(out.handled,false);assert.equal(out.reason,'SCANNER_NATIVE_LOCK_REQUIRED');
+});
+test('proxy scanner admission makes no transport call without acceptance and rejects old or wrong-workbook native health',async t=>{
+ const oldEnv={...process.env},oldFetch=global.fetch;let calls=[];
+ process.env.KK_ADMIN_PIN='1234';process.env.KK_ADMIN_SCRIPT_URL='https://script.google.com/macros/s/test/exec';process.env.KK_ADMIN_API_KEY='fixture';
+ delete process.env.KK_SCANNER_NATIVE_METADATA_FENCE_ACCEPTED;delete process.env.KK_ADMIN_DIRECT_WRITER_PHASE1_ACTIONS;
+ process.env.GOOGLE_SHEET_ID='fixture-sheet';
+ t.after(()=>{process.env=oldEnv;global.fetch=oldFetch;});
+ let health={ok:true,data:{scanner_native_metadata_fence_version:Fence.VERSION,scanner_native_metadata_fence_enabled:true,frontend_backend_same_sheet:true,spreadsheet_id:'wrong-sheet'}};
+ global.fetch=async(_,init)=>{calls.push(JSON.parse(init.body));return {ok:true,status:200,headers:{get:()=> 'application/json'},text:async()=>JSON.stringify(health)};};
+ let out=res();await Proxy(req(scannerPayload),out);assert.equal(JSON.parse(out.body).error_code,'SCANNER_NATIVE_FENCE_NOT_ACCEPTED');assert.equal(calls.length,0);
+ process.env.KK_SCANNER_NATIVE_METADATA_FENCE_ACCEPTED=Fence.VERSION;
+ out=res();await Proxy(req(scannerPayload),out);assert.equal(JSON.parse(out.body).error_code,'SCANNER_NATIVE_FENCE_UNAVAILABLE');assert.deepEqual(calls.map(x=>x.action),['phase1Health']);
+ health={ok:true,data:{scanner_native_metadata_fence_version:'OLD',scanner_native_metadata_fence_enabled:true,frontend_backend_same_sheet:true,spreadsheet_id:'fixture-sheet'}};
+ out=res();await Proxy(req(scannerPayload),out);assert.equal(JSON.parse(out.body).error_code,'SCANNER_NATIVE_FENCE_UNAVAILABLE');assert.deepEqual(calls.map(x=>x.action),['phase1Health','phase1Health']);
+});
+
+test('same request ID cannot replay a different price, target, or missing legacy payload digest',async()=>{
+ const input={action:'updatePackage',template_id:'TPL-PHONE',standard_price:790,request_id:'req-replay-conflict'};
+ const receipt={action:'updatePackage',status:'OK',result:{request_id:input.request_id,request_digest:Phase1.requestDigest(input)}};
+ for(const [payload,prior] of [[{...input,standard_price:990},receipt],[{...input,template_id:'TPL-OTHER'},receipt],[input,{...receipt,result:{request_id:input.request_id}}],[input,{...receipt,action:'updateEvent'}]]){
+   await assert.rejects(()=>Phase1.tryExecute(payload,{env:activeEnv(),tokenProvider:async()=> 'token',findAuditRequest:async()=>prior,loadModel:async()=>assert.fail('conflicting request must not load or write')}),e=>e.code==='DIRECT_PHASE1_REQUEST_ID_CONFLICT'&&e.no_legacy_fallback===true);
+ }
+ assert.equal(Phase1.requestDigest(input),Phase1.requestDigest({request_id:input.request_id,standard_price:790,template_id:'TPL-PHONE',action:'updatePackage'}));
+});
+test('audit receipt lookup checks old rows, rejects duplicate identities and corrupted receipts',()=>{
+ const id='request-older-12345',payload={action:'updatePackage',template_id:'P',standard_price:790,request_id:id};
+ const row=Phase1.auditRow(payload.action,{template_id:'P'},id,new Date('2026-11-29T00:00:00Z'),Phase1.requestDigest(payload));
+ const rows=[row,...Array.from({length:600},()=>[])];
+ assert.equal(Phase1.auditReceiptFromRows(rows,id).row_number,1);
+ assert.throws(()=>Phase1.auditReceiptFromRows([...rows,row],id),e=>e.code==='DIRECT_PHASE1_AUDIT_RECEIPT_AMBIGUOUS');
+ assert.throws(()=>Phase1.auditReceiptFromRows([[0,'','updatePackage','OK',0,'{"request_id":"'+id]],id),e=>e.code==='DIRECT_PHASE1_AUDIT_RECEIPT_UNCERTAIN');
+ assert.throws(()=>Phase1.auditRow(payload.action,{note:'x'.repeat(900)},id),e=>e.code==='DIRECT_PHASE1_AUDIT_RECEIPT_TOO_LARGE');
+});
+test('direct event writer cannot bypass immutable stock-day identity or silently replace invalid request IDs',async()=>{
+ assert.throws(()=>Phase1.buildUpdateEventPlan({action:'updateEvent',event_id:'EVT-1',event_date:'2026-12-07'},eventData()),e=>e.code==='EVENT_DATE_ID_MIGRATION_REQUIRED');
+ await assert.rejects(()=>Phase1.tryExecute({action:'updatePackage',template_id:'P',request_id:'x'},{env:activeEnv(),tokenProvider:async()=>assert.fail('invalid identity must not request token')}),e=>e.code==='DIRECT_PHASE1_REQUEST_ID_INVALID');
+});
+
+test('accepted scanner metadata uses authenticated native health followed by exactly one guarded native update',async t=>{
+ const oldEnv={...process.env},oldFetch=global.fetch,oldTry=Phase1.tryExecute;const calls=[];
+ process.env.KK_ADMIN_PIN='1234';process.env.KK_ADMIN_SCRIPT_URL='https://script.google.com/macros/s/test/exec';process.env.KK_ADMIN_API_KEY='fixture';
+ process.env.KK_SCANNER_NATIVE_METADATA_FENCE_ACCEPTED=Fence.VERSION;delete process.env.KK_ADMIN_DIRECT_WRITER_PHASE1_ACTIONS;
+ process.env.GOOGLE_SHEET_ID='fixture-sheet';
+ t.after(()=>{process.env=oldEnv;global.fetch=oldFetch;Phase1.tryExecute=oldTry;});
+ Phase1.tryExecute=async()=>assert.fail('scanner must never use direct writer');
+ global.fetch=async(_,init)=>{
+  const body=JSON.parse(init.body);calls.push(body);
+  const result=body.action==='phase1Health'?{ok:true,data:{scanner_native_metadata_fence_version:Fence.VERSION,scanner_native_metadata_fence_enabled:true,frontend_backend_same_sheet:true,spreadsheet_id:'fixture-sheet'}}:{ok:true,event_id:'E1'};
+  return {ok:true,status:200,headers:{get:()=> 'application/json'},text:async()=>JSON.stringify(result)};
+ };
+ const out=res();await Proxy(req(scannerPayload),out);
+ assert.equal(JSON.parse(out.body).ok,true);assert.deepEqual(calls.map(x=>x.action),['phase1Health','updateEvent']);
+ assert.equal(calls[0].apiKey,'fixture');assert.deepEqual(calls[1].scanner_write_fence,scannerPayload.scanner_write_fence);
+ assert.equal(out.headers['X-KK-Scanner-Write-Fence'],Fence.VERSION);
+});
+test('only explicit known proxy pre-dispatch rejects qualify for zero business dispatch accounting',()=>{
+ const body={ok:false,error_code:'SCANNER_NATIVE_FENCE_NOT_ACCEPTED',mutation_outcome:'rejected-before-dispatch',mutation_may_have_committed:false};
+ assert.equal(Fence.definitelyRejected(body,409),true);
+ for(const bad of [{...body,error_code:'OTHER'},{...body,mutation_outcome:'uncertain-response'},{...body,mutation_may_have_committed:true},{...body,ok:true}])assert.equal(Fence.definitelyRejected(bad,409),false);
+ assert.equal(Fence.definitelyRejected(body,200),false);
 });

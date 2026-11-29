@@ -36,7 +36,8 @@ async function handler(req, res) {
     try {
       req.rawBody = await readRawBody(req);
     } catch (err) {
-      console.error('[line-webhook-raw-body]', err && err.message ? err.message : 'read failed');
+      // Stream errors are untrusted and can contain body bytes or credentials.
+      console.error('[line-webhook-raw-body]',err&&err.code==='LINE_WEBHOOK_BODY_TOO_LARGE'?'BODY_TOO_LARGE':'BODY_READ_FAILED');
       res.statusCode = err && err.code === 'LINE_WEBHOOK_BODY_TOO_LARGE' ? 413 : 400;
       return res.end(res.statusCode === 413 ? 'Request body too large' : 'Invalid request body');
     }

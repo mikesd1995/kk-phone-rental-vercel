@@ -110,3 +110,40 @@ test('V27 Ultra Deep machine command contract is service-role-only and preserved
   assert.match(migration,/revoke all on table public\.kk_ultra_deep_commands from public,anon,authenticated/i);
   assert.match(migration,/grant execute on function public\.kk_ultra_deep_command_claim\(uuid\) to service_role/i);
 });
+
+test('OIDC write control rejects HTTP error bodies claiming success and reserved action overrides',async()=>{
+ const token=async()=> 'fixture-oidc-token';
+ for(const fixture of [{ok:false,status:503},{ok:true,status:403},{ok:true,status:200,body:[]},{ok:true,status:200,body:null}]){
+  const result=await Control.health({getTokenImpl:token,fetchImpl:async()=>({ok:fixture.ok,status:fixture.status,json:async()=>Object.hasOwn(fixture,'body')?fixture.body:{ok:true,authenticated:true,command:{secret:'not returned'}}})});
+  assert.equal(result.ok,false);assert.equal(result.authenticated,false);assert.equal(result.error_code,'WRITE_CONTROL_REMOTE_FAILED');assert.equal(Object.hasOwn(result,'command'),false);
+ }
+ const result=await Control.call('health',{action:'commandClaim',version:'override'},{getTokenImpl:token,fetchImpl:async(_,init)=>{
+  assert.deepEqual(JSON.parse(init.body),{action:'health',version:'v1'});return {ok:true,status:200,json:async()=>({ok:true,authenticated:true,version:'fixture'})};
+ }});
+ assert.equal(result.ok,true);assert.equal(result.authenticated,true);
+});
+
+test('live reconciled shard actions preserve production OIDC and read-only boundaries',()=>{
+ const src=fs.readFileSync(path.join(__dirname,'..','supabase','functions','kk-admin-write-control','index.ts'),'utf8');
+ const auth=src.indexOf('await verifyVercelIdentity(token)');
+ const inspect=src.indexOf('if (action === "shardCommandInspect")'),store=src.indexOf('if (action === "shardReceiptStore")'),list=src.indexOf('if (action === "shardReceiptList")'),end=src.indexOf('if (action === "commandComplete")');
+ assert.ok(auth>0&&auth<inspect&&inspect<store&&store<list&&list<end);
+ const a=src.slice(inspect,store),b=src.slice(store,list),c=src.slice(list,end);
+ assert.match(a,/command\.commit!==false/);assert.match(a,/command\.command_kind!=="SHARDED_READ_ONLY"/);assert.match(a,/command\.production_writes!==0/);
+ assert.match(b,/envelope\.authoritative !== false/);assert.match(b,/envelope\.production_writes !== 0/);assert.match(b,/actualHash !== suppliedHash/);assert.match(b,/kk_ultra_deep_scan_shard_insert/);
+ assert.match(c,/kk_ultra_deep_scan_shards/);assert.match(c,/method:"GET"/);assert.match(c,/read_only:true/);
+ for(const block of [a,b,c])assert.doesNotMatch(block,/createBooking|updateEvent|googleapis\.com/);
+});
+
+test('historical shard migrations are tracked under provider-applied versions, not duplicate draft filenames',()=>{
+ const directory=path.join(__dirname,'..','supabase','migrations');
+ const names=fs.readdirSync(directory);
+ for(const stale of ['20261010002000_ultradeep_readonly_scan_shards.sql','20261010162000_ultradeep_readonly_shard_privilege_lockdown.sql'])assert.equal(names.includes(stale),false);
+ const schema=fs.readFileSync(path.join(directory,'20261010155350_kk_ultradeep_shard_readonly_runtime_20261010.sql'),'utf8');
+ const acl=fs.readFileSync(path.join(directory,'20261010155501_kk_ultradeep_shard_service_role_immutable_acl_20261010.sql'),'utf8');
+ assert.match(schema,/kk_ultra_deep_sharded_readonly_check/);assert.match(schema,/commit=false and production_writes=0/);
+ assert.match(schema,/SHARD_IMMUTABLE_CONFLICT/);assert.match(schema,/security definer set search_path=''/);
+ assert.match(schema,/revoke all on function public\.kk_ultra_deep_scan_shard_insert/);
+ assert.match(acl,/from public, anon, authenticated, service_role/);assert.match(acl,/grant select, insert on table public\.kk_ultra_deep_scan_shards to service_role/);
+ assert.doesNotMatch(acl,/grant\s+(?:all|update|delete|truncate)\b/i);
+});

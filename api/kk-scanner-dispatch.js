@@ -1,6 +1,7 @@
 'use strict';
 // Production deployment retrigger 2026-10-05: no runtime behavior change.
 
+const crypto=require('node:crypto');
 const Runtime=require('../server/external-scanner-runtime');
 const Ledger=require('../server/runtime-ledger');
 const OidcBridge=require('../server/runtime-ledger-oidc-bridge');
@@ -80,11 +81,82 @@ function ownerTransportMode(req){
   return 'v1';
 }
 
+// A caller-supplied UUID is not a bearer credential. Keep the separate
+// operator-runner secret dormant unless explicitly configured in production.
+function dispatchAuthorized(req,env=process.env){
+ const secret=env.KK_ULTRA_DEEP_DISPATCH_SECRET;
+ const header=req&&req.headers&&req.headers.authorization;
+ if(typeof secret!=='string'||secret.length<32||typeof header!=='string')return false;
+ const m=header.match(/^Bearer ([^\s]+)$/i);if(!m)return false;
+ const hash=s=>crypto.createHash('sha256').update(s).digest();
+ return crypto.timingSafeEqual(hash(secret),hash(m[1]));
+}
+function commandSelector(req){
+ try{
+  const url=new URL(String(req&&req.url||'/'),'https://kk-local.invalid');
+  const keys=['readonly_command_id','shard_command_id'];
+  const present=keys.flatMap(key=>url.searchParams.getAll(key).map(value=>({key,value})));
+  // Query data may be populated by a platform rewrite. Only plain own data
+  // descriptors are trusted; conflicts and repeated selectors never execute.
+  const desc=req&&Object.getOwnPropertyDescriptor(req,'query');
+  const q=desc&&Object.hasOwn(desc,'value')?desc.value:null;
+  if(q&&typeof q==='object'){
+   for(const key of keys){
+    const v=Object.getOwnPropertyDescriptor(q,key);
+    if(!v)continue;
+    if(!Object.hasOwn(v,'value')||typeof v.value!=='string'||!v.value)return {invalid:true};
+    const matches=present.filter(x=>x.key===key);
+    if(matches.length){if(matches.length!==1||matches[0].value!==v.value)return {invalid:true};}
+    else present.push({key,value:v.value});
+   }
+  }
+  if(present.length>1||present.some(x=>!x.value))return {invalid:true};
+  return present[0]||{};
+ }catch(_){return {invalid:true};}
+}
+function machineClaimValid(claim,id){
+ const c=claim&&claim.command;
+ return !!(claim&&claim.ok===true&&claim.authenticated===true&&c&&c.command_id===id&&c.command_kind==='FULL_READ_ONLY'&&typeof c.commit==='boolean'&&typeof c.month==='string'&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(c.month));
+}
 function machineResultComplete(result={},commit=false){
- const status=text(result&&result.status);
- if(commit===true)return status==='COMPLETE';
- return status==='V2_READ_ONLY_READY' && Number(result&&result.production_writes||0)===0 &&
-  text(result&&result.v2_read_only&&result.v2_read_only.status)==='READY';
+ return commit===false&&result&&result.status==='V2_READ_ONLY_READY'&&result.production_writes===0&&result.v2_read_only?.status==='READY';
+}
+async function terminalMachineReceipt(commandId,result,complete){
+ // Do not retry a lost/ambiguous terminal acknowledgement or write a
+ // contradictory FAILED record after an unconfirmed COMPLETE attempt.
+ const row=await WriteControl.call('commandComplete',{request_id:'ultra-deep-command:'+commandId,command_id:commandId,status:complete?'COMPLETE':'FAILED',production_writes:result.production_writes,error_code:complete?null:terminalErrorCode(result)});
+ return !!(row&&row.ok===true&&row.authenticated===true&&row.completed===true&&row.business_writes===0&&row.google_sheet_writes===0);
+}
+async function runMachine(req,res,commandId,mode){
+ const phase=mode==='GET'?'ULTRA_DEEP_V2_READ_ONLY_GET':'ULTRA_DEEP_V2_MACHINE';
+ const reply=(status,body)=>json(res,status,{phase,direct_runtime:UltraDeepDirect.VERSION,command_id:commandId,...body});
+ if(!dispatchAuthorized(req))return reply(401,{ok:false,error_code:'MACHINE_DISPATCH_AUTH_REQUIRED',business_writes:0});
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(commandId))return reply(400,{ok:false,error_code:'COMMAND_ID_INVALID',business_writes:0});
+ let claim;
+ try{claim=await WriteControl.call('commandClaim',{request_id:'ultra-deep-command:'+commandId,command_id:commandId});}
+ catch(_){return reply(503,{ok:false,error_code:'COMMAND_CLAIM_UNAVAILABLE',business_writes:0});}
+ if(!machineClaimValid(claim,commandId))return reply(409,{ok:false,error_code:'COMMAND_CLAIM_IDENTITY_OR_KIND_REJECTED',business_writes:0});
+ const commit=claim.command.commit,month=claim.command.month;
+ // Neither machine path has native owner approval / global writer fencing.
+ // Keep queue execution read-only; never trust a queued commit flag as approval.
+ let result;
+ if(commit){
+  result={status:mode==='GET'?'GET_COMMIT_FORBIDDEN':'MACHINE_COMMIT_NATIVE_APPROVAL_REQUIRED',production_writes:0};
+ }else{
+  try{result=await UltraDeepDirect.run({month,location:'Bangkok Metropolitan Region Thailand'},{executeWrites:false,env:process.env,fetchImpl:global.fetch,correlation_id:'machine-readonly-'+commandId});}
+  catch(_){return reply(503,{ok:false,error_code:'MACHINE_RUNTIME_OUTCOME_UNVERIFIED',business_writes:null,terminal_receipt_verified:false});}
+ }
+ if(!result||result.production_writes!==0){
+  // Missing or nonzero count is an invariant violation, not a verified zero.
+  return reply(500,{ok:false,error_code:'READ_ONLY_WRITE_INVARIANT_BROKEN',business_writes:Number.isSafeInteger(result?.production_writes)&&result.production_writes>=0?result.production_writes:null,terminal_receipt_verified:false});
+ }
+ const complete=machineResultComplete(result,false);
+ let terminalVerified=false;
+ try{terminalVerified=await terminalMachineReceipt(commandId,result,complete);}catch(_){}
+ const diagnostic={month,mode:'READ_ONLY_ACCEPTANCE',status:result.status,blockers:result.blockers||[],discovery_diagnostic:result.discovery&&result.discovery.diagnostic||null,verifier_diagnostic:verifierDiagnostic(result.verifier||{}),preflight:result.preflight||null,production:result.production||null,business_writes:0,terminal_receipt_verified:terminalVerified};
+ if(!terminalVerified)return reply(503,{...diagnostic,ok:false,error_code:'MACHINE_TERMINAL_RECEIPT_UNVERIFIED'});
+ if(commit)return reply(mode==='GET'?405:409,{...diagnostic,ok:false,error_code:result.status});
+ return reply(complete?200:409,{...diagnostic,ok:complete});
 }
 
 function terminalErrorCode(result={}){
@@ -102,13 +174,16 @@ function terminalErrorCode(result={}){
 }
 
 function verifierDiagnostic(verifier={}){
-  const counts={};
-  const holds=Array.isArray(verifier&&verifier.holds)?verifier.holds:[];
-  for(const hold of holds){
-    for(const raw of Array.isArray(hold&&hold.blockers)?hold.blockers:[]){
-      const key=text(raw).toUpperCase().replace(/[^A-Z0-9_]/g,'_').slice(0,96)||'UNKNOWN';
-      counts[key]=(counts[key]||0)+1;
-    }
+  const counts=Object.create(null);
+  const coverage=verifier&&verifier.verification_coverage;
+  const full=coverage&&coverage.blocker_histogram;
+  const allowed=new Set(['CANDIDATE_MALFORMED','HTTPS_SOURCE_REQUIRED','EVENT_DATE_REQUIRED','OUTSIDE_TARGET_MONTH','GENERIC_OR_MISSING_TITLE','EVENT_TITLE_TOO_LONG','AGGREGATED_SEARCH_RESULT_TITLE','NON_RENTAL_EVENT_SIGNAL','EVENT_IDENTITY_NOT_STRONG_ENOUGH','VERIFIED_STRUCTURED_IDENTITY_MISMATCH','VERIFIED_PAGE_IDENTITY_REQUIRED','EVENT_STATUS_REQUIRES_REVIEW','VERIFIED_TARGET_MONTH_DATE_REQUIRED','VERIFIED_VENUE_REQUIRED','VERIFIED_EVENT_IDENTITY_REQUIRED','VERIFIED_POSTER_REQUIRED','AUTHORITATIVE_EVENT_SOURCE_REQUIRED','RENTAL_FIT_BELOW_PUBLISH_THRESHOLD','SOURCE_FETCH_FAILED','VERIFIED_SOURCE_METADATA_CONFLICT','UNKNOWN']);
+  const keyFor=raw=>allowed.has(raw)?raw:'UNKNOWN';
+  if(full&&typeof full==='object'&&!Array.isArray(full)){
+    for(const [raw,n] of Object.entries(full)){if(!Number.isSafeInteger(n)||n<0)continue;const key=keyFor(raw);counts[key]=(counts[key]||0)+n;}
+  }else{
+    const holds=Array.isArray(verifier&&verifier.holds)?verifier.holds:[];
+    for(const hold of holds)for(const key of new Set((Array.isArray(hold&&hold.blockers)?hold.blockers:[]).map(keyFor)))counts[key]=(counts[key]||0)+1;
   }
   const blocker_histogram=Object.fromEntries(Object.entries(counts).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,16));
   return {
@@ -227,27 +302,10 @@ module.exports=async function handler(req,res){
   if(req.method==='OPTIONS') return json(res,204,{});
   if(req.method==='GET'){
     const readiness=readinessSnapshot(process.env);
-    const readonlyCommandId=queryValue(req,'readonly_command_id');
-    if(readonlyCommandId){
-      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(readonlyCommandId)) return json(res,400,{ok:false,error_code:'COMMAND_ID_INVALID',business_writes:0});
-      const claim=await WriteControl.call('commandClaim',{request_id:'ultra-deep-command:'+readonlyCommandId,command_id:readonlyCommandId});
-      if(!(claim&&claim.ok&&claim.authenticated&&claim.command)) return json(res,409,{ok:false,error_code:text(claim&&claim.error_code)||'COMMAND_CLAIM_REJECTED',business_writes:0});
-      if(claim.command.commit===true){
-        await WriteControl.call('commandComplete',{request_id:'ultra-deep-command:'+readonlyCommandId,command_id:readonlyCommandId,status:'FAILED',production_writes:0,error_code:'GET_COMMIT_FORBIDDEN'}).catch(()=>null);
-        return json(res,405,{ok:false,error_code:'GET_COMMIT_FORBIDDEN',business_writes:0});
-      }
-      const month=text(claim.command.month);
-      try{
-        const result=await UltraDeepDirect.run({month,location:'Bangkok Metropolitan Region Thailand'},{executeWrites:false,env:process.env,fetchImpl:global.fetch,correlation_id:'machine-readonly-'+readonlyCommandId});
-        if(Number(result.production_writes||0)!==0) throw Object.assign(new Error('read-only invariant'),{code:'READ_ONLY_WRITE_INVARIANT_BROKEN'});
-        const complete=machineResultComplete(result,false);
-        await WriteControl.call('commandComplete',{request_id:'ultra-deep-command:'+readonlyCommandId,command_id:readonlyCommandId,status:complete?'COMPLETE':'FAILED',production_writes:0,error_code:complete?null:terminalErrorCode(result)});
-        return json(res,complete?200:409,{ok:complete,phase:'ULTRA_DEEP_V2_READ_ONLY_GET',direct_runtime:UltraDeepDirect.VERSION,command_id:readonlyCommandId,month,mode:'READ_ONLY_ACCEPTANCE',status:result.status,blockers:result.blockers||[],discovery_diagnostic:result.discovery&&result.discovery.diagnostic||null,verifier_diagnostic:verifierDiagnostic(result.verifier||{}),preflight:result.preflight||null,production:result.production||null,business_writes:0});
-      }catch(err){
-        await WriteControl.call('commandComplete',{request_id:'ultra-deep-command:'+readonlyCommandId,command_id:readonlyCommandId,status:'FAILED',production_writes:0,error_code:text(err&&err.code)||'MACHINE_FULL_LOOP_FAILED'}).catch(()=>null);
-        return json(res,500,{ok:false,phase:'ULTRA_DEEP_V2_READ_ONLY_GET',direct_runtime:UltraDeepDirect.VERSION,command_id:readonlyCommandId,error_code:text(err&&err.code)||'MACHINE_FULL_LOOP_FAILED',error:text(err&&err.message).slice(0,240),business_writes:0});
-      }
-    }
+    const selector=commandSelector(req);
+    if(selector.invalid)return json(res,400,{ok:false,error_code:'COMMAND_ROUTE_AMBIGUOUS',business_writes:0});
+    if(selector.key==='shard_command_id')return json(res,409,{ok:false,error_code:'SHARD_INGRESS_NATIVE_ACCEPTANCE_REQUIRED',business_writes:0});
+    if(selector.key==='readonly_command_id')return runMachine(req,res,selector.value,'GET');
     const probeMode=queryValue(req,'probe').toLowerCase();
     if(!probeMode){
       return json(res,200,{ok:true,data:readiness});
@@ -295,22 +353,9 @@ module.exports=async function handler(req,res){
   let machineInput={};
   try{machineInput=bodyObject(req);}catch(_err){return json(res,400,{ok:false,error_code:'INVALID_JSON',business_writes:0});}
   if(text(machineInput.action)==='ultraDeepMachineRun'){
-    const commandId=text(machineInput.command_id);
-    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(commandId)) return json(res,400,{ok:false,error_code:'COMMAND_ID_INVALID',business_writes:0});
-    const claim=await WriteControl.call('commandClaim',{request_id:'ultra-deep-command:'+commandId,command_id:commandId});
-    if(!(claim&&claim.ok&&claim.authenticated&&claim.command)) return json(res,409,{ok:false,error_code:text(claim&&claim.error_code)||'COMMAND_CLAIM_REJECTED',business_writes:0});
-    const month=text(claim.command.month);
-    const commit=claim.command.commit===true;
-    try{
-      const result=await UltraDeepDirect.run({month,location:'Bangkok Metropolitan Region Thailand'},{executeWrites:commit,env:process.env,fetchImpl:global.fetch,correlation_id:'machine-'+commandId});
-      if(!commit&&Number(result.production_writes||0)!==0) throw Object.assign(new Error('read-only invariant'),{code:'READ_ONLY_WRITE_INVARIANT_BROKEN'});
-      const complete=machineResultComplete(result,commit);
-      await WriteControl.call('commandComplete',{request_id:'ultra-deep-command:'+commandId,command_id:commandId,status:complete?'COMPLETE':'FAILED',production_writes:Number(result.production_writes||0),error_code:complete?null:terminalErrorCode(result)});
-      return json(res,complete?200:409,{ok:complete,phase:'ULTRA_DEEP_V2_MACHINE',direct_runtime:UltraDeepDirect.VERSION,command_id:commandId,month,mode:commit?'COMMIT':'READ_ONLY_ACCEPTANCE',status:result.status,blockers:result.blockers||[],discovery_diagnostic:result.discovery&&result.discovery.diagnostic||null,verifier_diagnostic:verifierDiagnostic(result.verifier||{}),preflight:result.preflight||null,production:result.production||null,business_writes:Number(result.production_writes||0)});
-    }catch(err){
-      await WriteControl.call('commandComplete',{request_id:'ultra-deep-command:'+commandId,command_id:commandId,status:'FAILED',production_writes:0,error_code:text(err&&err.code)||'MACHINE_FULL_LOOP_FAILED'}).catch(()=>null);
-      return json(res,500,{ok:false,phase:'ULTRA_DEEP_V2_MACHINE',direct_runtime:UltraDeepDirect.VERSION,command_id:commandId,error_code:text(err&&err.code)||'MACHINE_FULL_LOOP_FAILED',error:text(err&&err.message).slice(0,240),business_writes:0});
-    }
+    const selector=commandSelector(req);
+    if(selector.invalid||selector.key)return json(res,400,{ok:false,error_code:'COMMAND_ROUTE_AMBIGUOUS',business_writes:0});
+    return runMachine(req,res,text(machineInput.command_id),'POST');
   }
 
   const env=process.env;

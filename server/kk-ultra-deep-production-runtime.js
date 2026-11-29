@@ -2,6 +2,7 @@
 
 const AdminSheetFallback=require('./admin-sheet-fallback.js');
 const Orchestrator=require('./kk-ultra-deep-full-loop-orchestrator.js');
+const Completion=require('./kk-ultra-deep-full-loop-completion-gate.js');
 const KnownMiss=require('./kk-ultra-deep-known-miss-regression.js');
 const VisibilityGuard=require('./event-visibility-owner-guard.js');
 const CandidateVerifier=require('./kk-ultra-deep-candidate-verifier.js');
@@ -18,7 +19,7 @@ function malformedAutoPromotionRows(snapshot={}){
   const id=text(row.event_id);const event=eventById.get(id)||{};
   const note=text(row.event_note||event.note||event.event_note);
   const action=text(row.action_for_web).toLowerCase();
-  const active=!['hide','hidden'].includes(action);
+  const active=action==='show';
   const quality=CandidateVerifier.titleQuality(row.event_name||event.event_name);
   return !!id&&active&&note.includes(AUTO_PROMOTION_MARKER)&&quality.ok===false;
  }).map(row=>({
@@ -243,8 +244,8 @@ async function postAdmin(payload,{env=process.env,fetchImpl=global.fetch}={}){
   body:JSON.stringify(payload)
  });
  const body=await r.json().catch(()=>null);
- if(!r.ok||!body||body.ok===false){
-  const e=new Error(text(body&&body.error)||('ADMIN_HTTP_'+r.status));e.code=text(body&&body.error_code)||('ADMIN_HTTP_'+r.status);e.body=body;throw e;
+ if(!r.ok||!body||body.ok!==true){
+  const e=new Error(text(body&&body.error)||('ADMIN_HTTP_'+r.status));e.code=text(body&&body.error_code)||('ADMIN_HTTP_'+r.status);e.body=body;e.httpStatus=Number(r.status||0);throw e;
  }
  return body;
 }
@@ -254,22 +255,27 @@ async function freshSnapshot(env=process.env,fetchImpl=global.fetch){
 }
 function readbackForEvent(snapshot,eventId,expectedName='',expectedDate=''){
  const id=text(eventId);
- let event=(snapshot.web_ready||[]).find(x=>text(x.event_id)===id);
- if(!event&&expectedName){
-  event=(snapshot.web_ready||[]).find(x=>norm(x.event_name)===norm(expectedName)&&date(x.event_date)===date(expectedDate));
- }
- if(!event)return {event:{},packages:[]};
+ const rows=snapshot.web_ready||[];
+ const matches=id?rows.filter(x=>text(x.event_id)===id):(expectedName&&date(expectedDate)?rows.filter(x=>norm(x.event_name)===norm(expectedName)&&date(x.event_date)===date(expectedDate)):[]);
+ if(matches.length!==1||!text(matches[0].event_id))return {event:{},packages:[]};
+ const event=matches[0];
+ const core=(snapshot.events||[]).filter(x=>text(x.event_id)===text(event.event_id));
+ const action=text(event.action_for_web).toLowerCase();
+ const projection=action==='show'?true:['hide','hidden'].includes(action)?false:null;
+ const active=core.length===1&&typeof core[0].active_on_web==='boolean'&&core[0].active_on_web===projection?projection:null;
  return {
   event:{
    ...event,
-   active_on_web:!['hide','hidden'].includes(text(event.action_for_web).toLowerCase()),
+   active_on_web:active,
    poster_url:text(event.poster_image_url)
   },
   packages:(snapshot.web_packages||[]).filter(p=>text(p.event_id)===text(event.event_id))
  };
 }
 async function storefrontReadback({plan,created,env=process.env,fetchImpl=global.fetch}={}){
- const createdId=text(created&&created.result&&created.result.event_id)||text(created&&created.event_id);
+ const supplied=[created&&created.event_id,created&&created.result&&created.result.event_id,created&&created.data&&created.data.event_id].filter(v=>v!==undefined&&v!==null);
+ if(supplied.some(v=>typeof v!=='string'||!text(v))||new Set(supplied.map(text)).size>1)return {event:{},packages:[]};
+ const createdId=text(supplied[0]);
  let last={event:{},packages:[]};
  for(let i=0;i<5;i++){
   const snap=await freshSnapshot(env,fetchImpl);
@@ -280,8 +286,12 @@ async function storefrontReadback({plan,created,env=process.env,fetchImpl=global
  return last;
 }
 async function existingEventWriter({existing,plan},{env=process.env,fetchImpl=global.fetch}={}){
+ const actions=plan&&Array.isArray(plan.actions)?plan.actions:[];
+ const id=text(existing&&existing.event_id);
+ const invalid=!id||!actions.length||actions.some(a=>!a||text(a.event_id)!==id||!['upsertEventOverride','updateEvent'].includes(a.action)||(a.action==='upsertEventOverride'&&(!text(a.template_id)||!['number','string'].includes(typeof a.override_price)||!Number.isFinite(Number(a.override_price))||Number(a.override_price)<=0)));
+ if(invalid)return {status:'UPDATE_PREFLIGHT_BLOCKED',results:[],readback:{event:{},packages:[]},blockers:['INVALID_OR_MISMATCHED_UPDATE_PLAN'],readback_verified:false};
  const results=[];
- for(const action of plan.actions||[])results.push(await postAdmin(action,{env,fetchImpl}));
+ for(const action of actions)results.push(await postAdmin(action,{env,fetchImpl}));
  let snap;let rb={event:{},packages:[]};
  for(let i=0;i<5;i++){
   snap=await freshSnapshot(env,fetchImpl);
@@ -290,10 +300,11 @@ async function existingEventWriter({existing,plan},{env=process.env,fetchImpl=gl
   if(i<4)await new Promise(r=>setTimeout(r,650));
  }
  const blockers=[];
- for(const action of plan.actions||[]){
+ if(text(rb.event.event_id)!==id)blockers.push('EVENT_ID_READBACK_MISMATCH');
+ for(const action of actions){
   if(action.action==='upsertEventOverride'){
-   const row=rb.packages.find(p=>packageTemplateId(p.package_id)===text(action.template_id));
-   if(!row||Number(row.price)!==Number(action.override_price))blockers.push('PRICE_READBACK_MISMATCH:'+text(action.template_id));
+   const rows=rb.packages.filter(p=>packageTemplateId(p.package_id)===text(action.template_id));
+   if(rows.length!==1||Number(rows[0].price)!==Number(action.override_price))blockers.push('PRICE_READBACK_MISMATCH:'+text(action.template_id));
   }else if(action.action==='updateEvent'){
    if(text(action.poster_url)&&text(rb.event.poster_image_url||rb.event.poster_url)!==text(action.poster_url))blockers.push('POSTER_READBACK_MISMATCH');
    if(text(action.event_date)&&date(rb.event.event_date)!==date(action.event_date))blockers.push('DATE_READBACK_MISMATCH');
@@ -302,9 +313,28 @@ async function existingEventWriter({existing,plan},{env=process.env,fetchImpl=gl
  }
  return {status:blockers.length?'UPDATE_READBACK_FAILED':'UPDATED_VERIFIED',results,readback:rb,blockers,readback_verified:blockers.length===0};
 }
+function handoffPreflight(handoff={},options={}){
+ const discovery=handoff.discovery||{};
+ const blockers=[];
+ if(discovery.full!==true||discovery.status!=='READY_FOR_VERIFIER'||(discovery.blockers!=null&&(!Array.isArray(discovery.blockers)||discovery.blockers.length)))blockers.push('DISCOVERY_HANDOFF_NOT_FULL');
+ const verified=handoff.verifier&&handoff.verifier.verified_candidates;
+ if(!Array.isArray(verified)||!verified.length||verified.some(c=>!c||typeof c!=='object'||Array.isArray(c)||!text(c.event_key||c.candidate_id)||!text(c.title)||!date(c.event_date)))blockers.push('VERIFIED_HANDOFF_CANDIDATES_REQUIRED');
+ else if(new Set(verified.map(c=>text(c.event_key||c.candidate_id).toLowerCase())).size!==verified.length)blockers.push('VERIFIED_HANDOFF_IDENTITY_DUPLICATE');
+ const auditRequired=discovery.audit_required===true||handoff.audit_discovery_leads!=null;
+ const auditInput={discovery,audit_discovery_leads:handoff.audit_discovery_leads,candidate_queue_readback:handoff.candidate_queue_readback,candidate_queue_readback_verified:options.executeWrites!==true&&handoff.candidate_queue_readback_verified===true};
+ const audit=Completion.auditQueueReconciliation(auditInput);
+ if(!audit.complete)blockers.push('AUDIT_LEAD_TO_CANDIDATE_RECONCILIATION_INCOMPLETE');
+ // The legacy handoff has no authenticated queue reader. A caller-supplied boolean is not native readback evidence.
+ if(auditRequired&&options.executeWrites===true)blockers.push('NATIVE_AUDIT_QUEUE_RECEIPT_REQUIRED');
+ return {blockers,auditInput,audit};
+}
 async function execute(handoff={},options={}){
+ const preflight=handoffPreflight(handoff,options);
+ if(preflight.blockers.length)return {version:VERSION,status:'BLOCKED_HANDOFF_PREFLIGHT',production_writes:0,blockers:preflight.blockers,audit_reconciliation:preflight.audit};
  const env=options.env||process.env,fetchImpl=options.fetchImpl||global.fetch;
  let snapshot=options.snapshot||await freshSnapshot(env,fetchImpl);
+ // Legacy scalar pricing cannot safely create or reprice the current multi-model catalogue.
+ if(options.executeWrites===true&&(snapshot.packages||[]).filter(p=>p&&p.active!==false).length>3)return {version:VERSION,status:'BLOCKED_LEGACY_MULTI_MODEL_WRITE',production_writes:0,blockers:['V2_PACKAGE_AWARE_WRITE_AUTHORITY_REQUIRED']};
  const quarantine=options.executeWrites===true
   ? await quarantineMalformedAutoPromotions(snapshot,{env,fetchImpl})
   : {status:'QUARANTINE_DRY_RUN',candidate_count:malformedAutoPromotionRows(snapshot).length,quarantined_verified:0,production_writes:0,results:[],blockers:[]};
@@ -313,7 +343,10 @@ async function execute(handoff={},options={}){
  const reconciled=reconcileCandidates(verified,snapshot);
  const input={
   month:text(handoff.month),
-  discovery:{full:true,status:'READY_FOR_VERIFIER',month:text(handoff.month)},
+  discovery:{...handoff.discovery,month:text(handoff.month)},
+   audit_discovery_leads:preflight.auditInput.audit_discovery_leads,
+   candidate_queue_readback:preflight.auditInput.candidate_queue_readback,
+   candidate_queue_readback_verified:preflight.auditInput.candidate_queue_readback_verified,
   candidates:reconciled.safe_candidates,
   terminal_dispositions:reconciled.dispositions,
   verified_candidate_count:verified.length,
@@ -353,5 +386,5 @@ module.exports={
  VERSION,DEFAULT_SITE,DEFAULT_SHEET_ID,AUTO_PROMOTION_MARKER,text,norm,date,tokens,titleOverlap,venueCompatible,sameKnownMiss,packageTemplateId,
  snapshotEvents,matchExisting,candidateCanonicalId,historyByCanonicalId,historicalConflict,candidatePoster,suppressedHistoryUpdate,phoneInventoryCapacity,bookingCountByDate,fullBookingDateSet,activeBookingDateSet,reconcileCandidates,storeBaselines,readbackForEvent,
  malformedAutoPromotionRows,quarantineMalformedAutoPromotions,
- postAdmin,freshSnapshot,storefrontReadback,existingEventWriter,execute
+ postAdmin,freshSnapshot,storefrontReadback,existingEventWriter,handoffPreflight,execute
 };

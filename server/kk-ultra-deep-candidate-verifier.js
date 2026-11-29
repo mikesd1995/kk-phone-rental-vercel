@@ -3,7 +3,7 @@
 const crypto=require('node:crypto');
 const PublicWeb=require('./kk-ultra-deep-public-web-adapters.js');
 
-const VERSION='KK_ULTRA_DEEP_CANDIDATE_VERIFIER_V3';
+const VERSION='KK_ULTRA_DEEP_CANDIDATE_VERIFIER_V5';
 const DEFAULT_CONCURRENCY=4;
 const MAX_CONCURRENCY=6;
 
@@ -24,11 +24,14 @@ const TRUSTED_EVENT_HOSTS=new Set([
  'www.livenationtero.co.th','livenationtero.co.th',
  'www.allticket.com','allticket.com',
  'www.zipeventapp.com','zipeventapp.com',
- 'www.songkick.com','songkick.com',
  'www.paragonhall.com','paragonhall.com',
  'www.impact.co.th','impact.co.th',
  'www.impactarena.asia','impactarena.asia'
 ]);
+// Exact domains already listed in the source registry; structured event evidence
+// is still required on these organizer/agency sites. Aggregators are leads only.
+const Registry=require('./kk-ultra-deep-source-registry.js');
+const OFFICIAL_STRUCTURED_HOSTS=new Set(Registry.allSources().filter(s=>['TICKETING','VENUE','ARTIST_AGENCY','BRAND_SPONSOR'].includes(s.source_tier)&&s.domain&&!SOCIAL_OR_SEARCH_HOST.test(s.domain)).flatMap(s=>[s.domain,'www.'+s.domain]));
 
 const KNOWN_VENUES=[
  'IMPACT Arena','IMPACT Challenger','Thunder Dome','Thunderdome',
@@ -39,12 +42,16 @@ const KNOWN_VENUES=[
 ];
 
 function text(v){return String(v==null?'':v).trim();}
-function https(v){try{const u=new URL(text(v));return u.protocol==='https:'?u.toString():'';}catch(_){return '';}}
+function https(v){try{const u=new URL(text(v));return u.protocol==='https:'&&!u.username&&!u.password&&!u.port?u.toString():'';}catch(_){return '';}}
 function isoDate(v){
  const raw=text(v);if(!raw)return '';
- const m=raw.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+'-'+m[2]+'-'+m[3];
+ const m=raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T|\s)/);
+ if(m){const value=m[1]+'-'+m[2]+'-'+m[3];const d=new Date(value+'T00:00:00Z');return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===value?value:'';}
+ // Reject malformed ISO-like values instead of letting Date roll them over.
+ if(/^\d{4}-/.test(raw))return '';
  const d=new Date(raw);return Number.isNaN(d.getTime())?'':d.toISOString().slice(0,10);
 }
+function identityTitle(v){return text(v).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').replace(/\s+/g,' ').trim();}
 function eventKey(row={}){
  const base=[text(row.title||row.event_name).toLowerCase().replace(/[^a-z0-9฀-๿]+/g,' ').replace(/\s+/g,' ').trim(),isoDate(row.event_date)].join('|');
  return 'UD-'+crypto.createHash('sha1').update(base).digest('hex').slice(0,16);
@@ -76,10 +83,12 @@ function titleQuality(title=''){
 function authoritativeEventSource(url='',picked=null,verified={}){
  const h=host(url);const trustedDetail=TRUSTED_EVENT_HOSTS.has(h)&&eventSpecificUrl(url);
  const socialOrSearch=SOCIAL_OR_SEARCH_HOST.test(h);
- const structuredExact=!!(picked&&picked.d===verified.date&&text(picked.e&&picked.e.name)&&verified.venue&&verified.poster);
- return {ok:trustedDetail||(!socialOrSearch&&structuredExact),trusted_detail:trustedDetail,structured_exact:structuredExact,social_or_search:socialOrSearch};
+ const structuredExact=!!(picked&&picked.d===verified.date&&text(picked.e&&picked.e.name)&&locationName(picked.e.location)&&imageUrl(picked.e.image));
+ const registeredOfficial=OFFICIAL_STRUCTURED_HOSTS.has(h)&&!socialOrSearch;
+ return {ok:trustedDetail||(registeredOfficial&&structuredExact),trusted_detail:trustedDetail,structured_exact:structuredExact,registered_official:registeredOfficial,social_or_search:socialOrSearch};
 }
 function prefilter(candidate={},month=''){
+ if(!candidate||typeof candidate!=='object'||Array.isArray(candidate))return {eligible:false,reasons:['CANDIDATE_MALFORMED'],event_date:'',event_specific_url:false};
  const title=text(candidate.title);
  const date=isoDate(candidate.event_date);
  const url=https(candidate.source_url);
@@ -156,18 +165,26 @@ function sourceTier(url){
  return 'PUBLIC_WEB';
 }
 function chooseJsonLdEvent(events=[],candidate={},month=''){
- const wanted=isoDate(candidate.event_date);
- const scored=(events||[]).map(e=>{
-  const d=isoDate(e.startDate||e.start_date);
-  let score=0;
-  if(wanted&&d===wanted)score+=5;
-  else if(month&&d.startsWith(month+'-'))score+=2;
-  if(locationName(e.location))score+=2;
-  if(imageUrl(e.image))score+=1;
-  if(text(e.name))score+=1;
-  return {e,d,score};
- }).filter(x=>x.d&&(!month||x.d.startsWith(month+'-'))).sort((a,b)=>b.score-a.score);
- return scored[0]||null;
+ const wanted=isoDate(candidate.event_date),name=identityTitle(candidate.title);
+ if(!wanted||!name||month&&!wanted.startsWith(month+'-'))return null;
+ const matches=(events||[]).filter(e=>e&&isoDate(e.startDate||e.start_date)===wanted&&identityTitle(e.name)===name);
+ const byIdentity=new Map();
+ for(const e of matches){
+  const key=JSON.stringify([text(e.startDate||e.start_date),text(e.endDate||e.end_date),locationName(e.location),imageUrl(e.image),text(e.eventStatus)]);
+  byIdentity.set(key,e);
+ }
+ return byIdentity.size===1?{e:[...byIdentity.values()][0],d:wanted,score:10}:null;
+}
+function exactUnstructuredIdentity(body,candidate={}){
+ const title=identityTitle(candidate.title),day=isoDate(candidate.event_date);
+ const sourceTitle=identityTitle(metaValue(body,'og:title')||PublicWeb.cleanHtml((String(body).match(/<title[^>]*>([\s\S]*?)<\/title>/i)||[])[1]||''));
+ const sourceDates=PublicWeb.inferSearchEventDates(PublicWeb.cleanHtml(String(body).slice(0,800000)));
+ return !!title&&sourceTitle===title&&sourceDates.length===1&&sourceDates[0]===day;
+}
+function sourceReadGuard(expected){
+ const original=https(expected);if(!original)return ()=>false;
+ const u=new URL(original),key=x=>x.pathname.replace(/\/$/,'')||'/';
+ return value=>{const safe=https(value);if(!safe)return false;const v=new URL(safe);return v.origin===u.origin&&key(v)===key(u)&&v.search===u.search;};
 }
 function verifyHtmlCandidate(candidate={},body='',context={}){
  const month=text(context.month);
@@ -175,12 +192,15 @@ function verifyHtmlCandidate(candidate={},body='',context={}){
  if(!pre.eligible)return {status:'HOLD_VERIFIER',verified:false,blockers:pre.reasons,candidate};
  const events=parseJsonLd(body);
  const picked=chooseJsonLdEvent(events,candidate,month);
+ const identityVerified=events.length>0?!!picked:exactUnstructuredIdentity(body,candidate);
  const title=text(picked&&picked.e&&picked.e.name)||text(candidate.title)||metaValue(body,'og:title');
  const date=isoDate(picked&&picked.d)||pre.event_date;
  const venue=locationName(picked&&picked.e&&picked.e.location)||findKnownVenue(body,title);
  const poster=imageUrl(picked&&picked.e&&picked.e.image)||https(metaValue(body,'og:image'));
  const url=https(candidate.source_url);
  const blockers=[];
+ if(!identityVerified)blockers.push(events.length?'VERIFIED_STRUCTURED_IDENTITY_MISMATCH':'VERIFIED_PAGE_IDENTITY_REQUIRED');
+ if(picked&&/(?:cancelled|canceled|postponed|rescheduled)$/i.test(text(picked.e.eventStatus)))blockers.push('EVENT_STATUS_REQUIRES_REVIEW');
  const quality=titleQuality(title);blockers.push(...quality.reasons);
  if(!date||!monthMatches(date,month))blockers.push('VERIFIED_TARGET_MONTH_DATE_REQUIRED');
  if(!venue)blockers.push('VERIFIED_VENUE_REQUIRED');
@@ -212,7 +232,7 @@ async function verifyCandidate(candidate={},context={},options={}){
  const pre=prefilter(candidate,context.month);
  if(!pre.eligible)return {status:'HOLD_VERIFIER',verified:false,blockers:pre.reasons,candidate};
  try{
-  const body=await PublicWeb.fetchPage(candidate.source_url,{fetchFn:options.fetchFn,timeout_ms:Number(options.timeout_ms||10000)});
+  const body=await PublicWeb.fetchPage(candidate.source_url,{fetchFn:options.fetchFn||options.fetchImpl,timeout_ms:Number(options.timeout_ms||10000),require_status:200,require_html:true,redirect_guard:sourceReadGuard(candidate.source_url),max_redirects:2});
   return verifyHtmlCandidate(candidate,body,context);
  }catch(err){
   return {status:'HOLD_VERIFIER',verified:false,blockers:['SOURCE_FETCH_FAILED'],candidate,error_class:text(err&&(err.code||err.name))||'ERROR'};
@@ -222,40 +242,56 @@ function concurrency(options={}){
  const raw=Number(options.concurrency||DEFAULT_CONCURRENCY);
  return Number.isFinite(raw)?Math.max(1,Math.min(Math.floor(raw),MAX_CONCURRENCY)):DEFAULT_CONCURRENCY;
 }
+// Preserve one disposition per input row; only byte-equivalent source keys may
+// share a fetch. Unknown authority, conflicts and failed fetches remain reviewable.
 async function verifyBatch(candidates=[],context={},options={}){
  const rows=Array.isArray(candidates)?candidates:[];
- const selected=[];const preHeld=[];const seen=new Set();
- for(const c of rows){
-  const pre=prefilter(c,context.month);
-  const k=[text(c.title).toLowerCase(),isoDate(c.event_date),https(c.source_url)].join('|');
-  if(seen.has(k))continue;seen.add(k);
-  if(pre.eligible)selected.push(c);else preHeld.push({status:'HOLD_VERIFIER',verified:false,blockers:pre.reasons,candidate:c});
+ const selected=[],results=[],seen=new Map(),ledger=new Array(rows.length);
+ for(let i=0;i<rows.length;i++){
+  const c=rows[i],pre=prefilter(c,context.month);
+  if(!pre.eligible){ledger[i]={input_index:i,disposition:'PREFILTER_HOLD',candidate:c,blockers:pre.reasons};continue;}
+  const key=[identityTitle(c.title),isoDate(c.event_date),https(c.source_url)].join('|');
+  if(seen.has(key)){ledger[i]={input_index:i,disposition:'DUPLICATE_SOURCE',duplicate_of:seen.get(key),candidate:c,blockers:[]};continue;}
+  seen.set(key,i);selected.push({index:i,c});
  }
- const results=new Array(selected.length);let next=0;
- async function worker(){while(true){const i=next++;if(i>=selected.length)return;results[i]=await verifyCandidate(selected[i],context,options);}}
+ let next=0;
+ async function worker(){while(true){const i=next++;if(i>=selected.length)return;const x=selected[i];results[i]=await verifyCandidate(x.c,context,options);ledger[x.index]={input_index:x.index,disposition:results[i].verified?'VERIFIED_SOURCE':'SOURCE_HOLD',candidate:x.c,blockers:results[i].blockers||[]};}}
  await Promise.all(Array.from({length:Math.min(concurrency(options),selected.length||1)},()=>worker()));
- const all=[...results,...preHeld];
- const verified=all.filter(x=>x&&x.verified);
- const holds=all.filter(x=>!x||!x.verified);
- const posters=verified.map(x=>x.poster).filter(Boolean);
+ const groups=new Map();
+ for(let i=0;i<results.length;i++){
+  const result=results[i];if(!result||!result.verified)continue;
+  const key=result.candidate.event_key;
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push({result,index:selected[i].index});
+ }
+ const verified=[],posters=[];
+ for(const group of groups.values()){
+  const sig=x=>JSON.stringify([identityTitle(x.result.candidate.title),x.result.candidate.event_date,identityTitle(x.result.candidate.venue),x.result.poster&&x.result.poster.image_url]);
+  if(new Set(group.map(sig)).size!==1){
+   for(const x of group){ledger[x.index].disposition='CONFLICTING_VERIFIED_SOURCES';ledger[x.index].blockers=['VERIFIED_SOURCE_METADATA_CONFLICT'];}
+   continue;
+  }
+  const first=group[0].result;
+  verified.push({...first.candidate,verified_source_urls:group.map(x=>x.result.candidate.source_url)});
+  if(first.poster)posters.push(first.poster);
+  for(const x of group.slice(1)){ledger[x.index].disposition='CORROBORATING_SOURCE';ledger[x.index].duplicate_of=group[0].index;}
+ }
+ const held=ledger.filter(x=>['PREFILTER_HOLD','SOURCE_HOLD','CONFLICTING_VERIFIED_SOURCES'].includes(x.disposition));
+ const unresolved=ledger.filter(x=>['SOURCE_HOLD','CONFLICTING_VERIFIED_SOURCES'].includes(x.disposition)||(x.disposition==='PREFILTER_HOLD'&&!x.blockers.some(b=>['OUTSIDE_TARGET_MONTH','GENERIC_OR_MISSING_TITLE','NON_RENTAL_EVENT_SIGNAL'].includes(b))));
+ const counts=ledger.reduce((acc,x)=>{acc[x.disposition]=(acc[x.disposition]||0)+1;return acc;},{});
+ const histogram={};for(const x of held)for(const reason of new Set(x.blockers))histogram[reason]=(histogram[reason]||0)+1;
+ const compact=x=>({input_index:x.input_index,disposition:x.disposition,duplicate_of:x.duplicate_of??null,title:text(x.candidate&&x.candidate.title)||null,event_date:isoDate(x.candidate&&x.candidate.event_date)||null,source_url:https(x.candidate&&x.candidate.source_url)||null,blockers:x.blockers});
  return {
-  version:VERSION,
-  status:verified.length?'VERIFIER_EVIDENCE_READY':'HOLD_NO_VERIFIED_CANDIDATES',
-  input_count:rows.length,
-  fetched_count:selected.length,
-  verified_count:verified.length,
-  hold_count:holds.length,
-  verified_candidates:verified.map(x=>x.candidate),
-  posters,
-  holds:holds.slice(0,200).map(x=>({title:text(x&&x.candidate&&x.candidate.title)||null,event_date:isoDate(x&&x.candidate&&x.candidate.event_date)||null,source_url:https(x&&x.candidate&&x.candidate.source_url)||null,blockers:x&&x.blockers||['UNKNOWN']})),
-  production_writes:0,
-  authoritative:false,
-  verifier_required:true
+  version:VERSION,status:verified.length?'VERIFIER_EVIDENCE_READY':'HOLD_NO_VERIFIED_CANDIDATES',
+  input_count:rows.length,fetched_count:selected.length,verified_count:verified.length,hold_count:held.length,
+  verification_coverage:{input_count:rows.length,accounted_count:ledger.length,complete:ledger.length===rows.length&&unresolved.length===0,unresolved_count:unresolved.length,dispositions:counts,blocker_histogram:histogram},
+  verified_candidates:verified,posters,holds:held.slice(0,200).map(compact),hold_sample_truncated:held.length>200,
+  dispositions:ledger.map(compact),production_writes:0,authoritative:false,verifier_required:true
  };
 }
 
 module.exports={
- VERSION,TRUSTED_EVENT_HOSTS,KNOWN_VENUES,EVENT_SIGNAL,HIGH_FIT_SIGNAL,CONCERT_SIGNAL,MID_FIT_SIGNAL,LOW_FIT_SIGNAL,AGGREGATED_RESULT_SIGNAL,SOCIAL_OR_SEARCH_HOST,MAX_VERIFIED_TITLE_LENGTH,
+ VERSION,TRUSTED_EVENT_HOSTS,OFFICIAL_STRUCTURED_HOSTS,KNOWN_VENUES,EVENT_SIGNAL,HIGH_FIT_SIGNAL,CONCERT_SIGNAL,MID_FIT_SIGNAL,LOW_FIT_SIGNAL,AGGREGATED_RESULT_SIGNAL,SOCIAL_OR_SEARCH_HOST,MAX_VERIFIED_TITLE_LENGTH,
  text,https,isoDate,eventKey,host,eventSpecificUrl,monthMatches,titleQuality,authoritativeEventSource,prefilter,flattenJsonLd,parseJsonLd,metaValue,locationName,imageUrl,
- findKnownVenue,rentalFitScore,sourceTier,chooseJsonLdEvent,verifyHtmlCandidate,verifyCandidate,verifyBatch,concurrency
+ findKnownVenue,rentalFitScore,sourceTier,identityTitle,chooseJsonLdEvent,exactUnstructuredIdentity,sourceReadGuard,verifyHtmlCandidate,verifyCandidate,verifyBatch,concurrency
 };

@@ -22,6 +22,7 @@ const UltraDeepOIDC = require('../server/kk-github-oidc.js');
 const UltraDeepRuntime = require('../server/kk-ultra-deep-production-runtime.js');
 const UltraDeepCompletionGate = require('../server/kk-ultra-deep-full-loop-completion-gate.js');
 const UltraDeepDirect = require('../server/kk-ultra-deep-direct-zero-cost.js');
+const AdminWriteControl = require('../server/admin-write-control-oidc.js');
 const { createPostgrestStore } = require('../server/kk-inbox-postgrest-store.js');
 const InboxContract = require('../server/kk-unified-inbox-contract.js');
 const LineMessaging = require('../server/kk-line-messaging-api.js');
@@ -54,6 +55,8 @@ const ULTRA_DEEP_WORKFLOW_REF = ULTRA_DEEP_REPOSITORY+'/.github/workflows/ultra-
 const AGENT_GATEWAY_MAX_BODY_BYTES = 64 * 1024;
 const EVENT_FEED_TIMEOUT_MS = 6500;
 const EVENT_FEED_MIN_ROWS = 10;
+
+function text(value){ return String(value==null?'':value).trim(); }
 
 function reply(res,status,body){
   res.statusCode=status;
@@ -715,14 +718,14 @@ module.exports=async function handler(req,res){
       if(!commit&&Number(result.production_writes||0)!==0){
         return reply(res,500,{ok:false,error_code:'READ_ONLY_WRITE_INVARIANT_BROKEN',production_writes:Number(result.production_writes||0)});
       }
-      const accepted=commit?result.status==='COMPLETE':result.status==='V2_READ_ONLY_READY';
+      const accepted=commit?result.status==='COMPLETE':result.status==='V2_READ_ONLY_READY'&&result.production_writes===0&&result.v2_read_only?.status==='READY';
       return reply(res,accepted?200:409,{
         ok:accepted,
         service:'kk-smart-loop',
         direct_runtime:UltraDeepDirect.VERSION,
         mode:commit?'SMART_OPERATIONAL_COMMIT':'SMART_OPERATIONAL_READ_ONLY',
         audit_required:true,
-        audit_blocking:false,
+        audit_blocking:commit,
         result
       });
     }catch(err){
@@ -734,7 +737,8 @@ module.exports=async function handler(req,res){
     const month=text(payload.month);
     if(!/^\d{4}-\d{2}$/.test(month)) return reply(res,400,{ok:false,error_code:'ULTRA_DEEP_MONTH_INVALID'});
     const commit=payload.commit===true;
-    const control=await AdminWriteControl.health();
+    let control;
+    try{control=await AdminWriteControl.health();}catch(_){return reply(res,503,{ok:false,error_code:'VERCEL_WRITE_CONTROL_HEALTH_UNAVAILABLE',production_writes:0});}
     if(!(control&&control.ok===true&&control.authenticated===true)){
       return reply(res,503,{ok:false,error_code:text(control&&control.error_code)||'VERCEL_PRODUCTION_IDENTITY_REJECTED',write_control:control||null,production_writes:0});
     }
@@ -748,7 +752,7 @@ module.exports=async function handler(req,res){
       if(!commit&&Number(result.production_writes||0)!==0){
         return reply(res,500,{ok:false,error_code:'READ_ONLY_WRITE_INVARIANT_BROKEN',production_writes:Number(result.production_writes||0)});
       }
-      const status=result.status==='COMPLETE'?200:409;
+      const status=(commit?result.status==='COMPLETE':result.status==='V2_READ_ONLY_READY'&&result.production_writes===0&&result.v2_read_only?.status==='READY')?200:409;
       return reply(res,status,{ok:status===200,direct_runtime:UltraDeepDirect.VERSION,execution_path:'VERCEL_PRODUCTION_OIDC',mode:commit?'COMMIT':'READ_ONLY_ACCEPTANCE',write_control:{ok:true,authenticated:true,version:control.version||null},result});
     }catch(err){
       return reply(res,500,{ok:false,error_code:text(err&&err.code)||'ULTRA_DEEP_VERCEL_NATIVE_FAILED',error:text(err&&err.message||err).slice(0,300),production_writes:0});
@@ -767,7 +771,7 @@ module.exports=async function handler(req,res){
         correlation_id:'admin-direct-'+Date.now()
       });
       if(!commit&&Number(result.production_writes||0)!==0) return reply(res,500,{ok:false,error_code:'READ_ONLY_WRITE_INVARIANT_BROKEN'});
-      const status=result.status==='COMPLETE'?200:409;
+      const status=(commit?result.status==='COMPLETE':result.status==='V2_READ_ONLY_READY'&&result.production_writes===0&&result.v2_read_only?.status==='READY')?200:409;
       return reply(res,status,{ok:status===200,direct_runtime:UltraDeepDirect.VERSION,mode:commit?'COMMIT':'READ_ONLY_ACCEPTANCE',result});
     }catch(err){
       return reply(res,500,{ok:false,error_code:String(err&&err.code||'ULTRA_DEEP_DIRECT_FAILED'),error:String(err&&err.message||err).slice(0,300)});

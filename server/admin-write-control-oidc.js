@@ -3,6 +3,8 @@
 const CONTROL_PROJECT_REF='mxjnjujqjybqughsnqbz';
 const CONTROL_FUNCTION='kk-admin-write-control';
 const CONTROL_TIMEOUT_MS=5000;
+const SHARD_ACTIONS=new Set(['shardCommandInspect','shardReceiptStore','shardReceiptList']);
+const Shards=require('./kk-ultra-deep-shard-checkpoint.js');
 
 function text(value){
   return String(value==null?'':value).trim();
@@ -84,7 +86,7 @@ async function call(action,payload={},{
         'Content-Type':'application/json',
         Accept:'application/json'
       },
-      body:JSON.stringify(Object.assign({version:'v1',action},payload||{})),
+      body:JSON.stringify(Object.assign({},payload||{},{version:'v1',action})),
       signal:AbortSignal.timeout(CONTROL_TIMEOUT_MS)
     });
   }catch(err){
@@ -98,16 +100,56 @@ async function call(action,payload={},{
   }
 
   const body=await parseJsonSafe(response);
-  if(!response.ok || !body || typeof body!=='object'){
-    return Object.assign({
-      attempted:true,
-      ok:false,
-      error_code:text(body&&body.error_code)||'WRITE_CONTROL_REMOTE_FAILED'
-    },safeRemote(body,response.status));
+  if(!response||response.ok!==true||!Number.isInteger(response.status)||response.status<200||response.status>=300||!body||typeof body!=='object'||Array.isArray(body)){
+    // Never let a remote body's success flags overwrite a failed HTTP transport.
+    return {attempted:true,ok:false,authenticated:false,remote_status:Number.isInteger(response&&response.status)?response.status:null,error_code:'WRITE_CONTROL_REMOTE_FAILED',business_writes:0,google_sheet_writes:0};
   }
+  if(SHARD_ACTIONS.has(action))return shardRemote(action,payload,body,response.status);
+  // Machine terminal/claim responses must prove explicit raw counters before
+  // the general legacy projection can normalize anything.
+  if(['commandClaim','commandComplete'].includes(action)&&(body.ok!==true||body.authenticated!==true||body.business_writes!==0||body.google_sheet_writes!==0||
+    (action==='commandClaim'&&(!body.command||body.command.command_id!==payload.command_id))||
+    (action==='commandComplete'&&body.completed!==true)))return {attempted:true,ok:false,authenticated:false,remote_status:response.status,error_code:'MACHINE_CONTROL_RECEIPT_INVALID',business_writes:0,google_sheet_writes:0};
   return Object.assign({attempted:true},safeRemote(body,response.status));
 }
 
+function shardFailure(code,status=null,attempted=false){return {ok:false,authenticated:false,error_code:code,remote_status:status,attempted,business_writes:0,google_sheet_writes:0};}
+function validCommandId(id){return typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);}
+function shardRemote(action,payload,body,status){
+ const fail=()=>shardFailure('SHARD_REMOTE_RECEIPT_INVALID',status,true);
+ if(body.ok!==true||body.authenticated!==true||body.business_writes!==0||body.google_sheet_writes!==0)return fail();
+ const common={ok:true,authenticated:true,attempted:true,remote_status:status,business_writes:0,google_sheet_writes:0};
+ if(action==='shardCommandInspect'){
+  const c=body.command;
+  if(!c||c.command_id!==payload.command_id||c.commit!==false||c.command_kind!=='SHARDED_READ_ONLY'||!['PENDING','RUNNING'].includes(c.state)||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(c.month))return fail();
+  return {...common,command:{command_id:c.command_id,month:c.month,commit:false,command_kind:c.command_kind,state:c.state}};
+ }
+ if(body.command_id!==payload.command_id)return fail();
+ if(action==='shardReceiptStore'){
+  const e=payload.receipt;
+  if(!e||!['STORED','IDEMPOTENT_MATCH'].includes(body.status)||body.month!==e.month||body.phase!==e.phase||body.start!==e.start||body.end!==e.end||body.receipt_hash!==e.receipt_hash)return fail();
+  return {...common,status:body.status,command_id:body.command_id,month:body.month,phase:body.phase,start:body.start,end:body.end,receipt_hash:body.receipt_hash};
+ }
+ if(body.read_only!==true||body.phase!==payload.phase||!Array.isArray(body.receipts)||body.receipts.length>20||body.receipts.some(e=>!Shards.validHash(e)||e.phase!==payload.phase||e.production_writes!==0||e.authoritative!==false))return fail();
+ // Live v2 lists a maximum of 20 without cursor metadata. Never certify a
+ // potentially truncated page as complete; caller must hold until paging is accepted.
+ return {...common,command_id:body.command_id,phase:body.phase,read_only:true,receipts:body.receipts,list_complete:body.receipts.length<20};
+}
+function shardCommandInspect(commandId,options={}){
+ if(!validCommandId(commandId))return Promise.resolve(shardFailure('SHARD_COMMAND_ID_INVALID'));
+ return call('shardCommandInspect',{request_id:'ultradeep-shard-inspect:'+commandId,command_id:commandId},options);
+}
+function shardReceiptStore(commandId,receipt,options={}){
+ if(!validCommandId(commandId)||!Shards.validHash(receipt)||receipt.version!==Shards.VERSION||receipt.authoritative!==false||receipt.production_writes!==0||!Array.isArray(receipt.records)||!receipt.records.length||receipt.records.some(r=>!r.result||r.result.completed!==true))return Promise.resolve(shardFailure('SHARD_STORE_INPUT_INVALID'));
+ // Submit sorted keys because the current live Edge hashes JSON.stringify(unsigned).
+ const unsigned=Shards.canonical(Shards.unsignedReceipt(receipt)),wire={...unsigned,receipt_hash:receipt.receipt_hash};
+ if(Buffer.byteLength(JSON.stringify(wire),'utf8')>Shards.MAX_BYTES)return Promise.resolve(shardFailure('SHARD_STORE_INPUT_INVALID'));
+ return call('shardReceiptStore',{request_id:'ultradeep-shard:'+commandId+':'+wire.phase+':'+wire.start,command_id:commandId,receipt:wire},options);
+}
+function shardReceiptList(commandId,phase,options={}){
+ if(!validCommandId(commandId)||!Shards.PHASES.includes(phase))return Promise.resolve(shardFailure('SHARD_LIST_INPUT_INVALID'));
+ return call('shardReceiptList',{request_id:'ultradeep-shards-list:'+commandId+':'+phase,command_id:commandId,phase},options);
+}
 async function health(options){
   return call('health',{},options);
 }
@@ -164,5 +206,8 @@ module.exports={
   receiptGet,
   receiptPrepare,
   receiptCommit,
-  receiptFail
+  receiptFail,
+  shardCommandInspect,
+  shardReceiptStore,
+  shardReceiptList
 };

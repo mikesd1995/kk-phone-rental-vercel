@@ -38,7 +38,10 @@ function isolate(t){
 // V2 plan construction, writer, executor and acceptance all execute real code.
 function scenario(t,options={}){
  isolate(t);
- const saved={snapshot:Snapshot.buildSnapshot,page:PublicWeb.fetchPage,search:PublicWeb.runDdgsSearch,plan:Adapter.buildReadOnlyPlan};
+ const saved={snapshot:Snapshot.buildSnapshot,page:PublicWeb.fetchPage,search:PublicWeb.runDdgsSearch,plan:Adapter.buildReadOnlyPlan,discovery:Runtime.runOperationalDiscovery};
+ // Writer transport fixtures deliberately isolate the native audit boundary;
+ // a separate test below runs the real audit-required discovery without override.
+ if(options.auditRequired!==true)Runtime.runOperationalDiscovery=async(...args)=>({...await saved.discovery(...args),audit_required:false});
  const updates=options.updates===undefined?1:options.updates,creates=options.creates===undefined?2:options.creates;
  const candidates=[];
  const rows=[];
@@ -48,23 +51,24 @@ function scenario(t,options={}){
  }
  for(let i=0;i<creates;i++)candidates.push({event_key:'create-'+i,title:'New Fanmeeting '+i,event_date:'2026-11-21',verified_venue:'Union Hall',exists_in_canonical:false,exact_event_verified:true,latest_official_poster_verified:true,latest_official_poster_url:'https://offline.invalid/new-'+i+'.jpg',governed_fallback_price:690});
  const plan=V2.buildPlan({month:'2026-11',candidates});
- const calls=[];let snapshots=0;
+ const calls=[],planningSnapshots=[];let snapshots=0;
  Snapshot.buildSnapshot=async()=>{
   snapshots++;
   if(options.snapshotFailureAt===snapshots){
    if(Object.hasOwn(options,'snapshotFailureValue'))throw options.snapshotFailureValue;
    throw Object.assign(new Error('opaque snapshot provider failure'),{code:'FIXTURE_SNAPSHOT_FAILED',body:{private:'must not escape'}});
   }
-  return {events:rows.map(x=>({...x})),web_ready:rows.map(x=>({...x})),web_packages:rows.flatMap(x=>(x.event_price_overrides||[]).map(p=>({event_id:x.event_id,template_id:p.template_id,package_id:p.template_id,price:options.createReadbackMismatch&&x.event_id.startsWith('NEW')?1:p.override_price,package_status:p.active_override?'available':'hidden'}))),packages:templates,assets:[{asset_type:'phone',status:'ready'}],bookings:[],visibility_locks:[]};
+  return {events:rows.map(x=>({...x})),web_ready:rows.map(x=>({...x,action_for_web:x.active_on_web===true?'show':x.active_on_web===false?'hide':''})),web_packages:rows.flatMap(x=>(x.event_price_overrides||[]).map(p=>({event_id:x.event_id,template_id:p.template_id,package_id:p.template_id,price:options.createReadbackMismatch&&x.event_id.startsWith('NEW')?1:p.override_price,package_status:p.active_override?'available':'hidden'}))),packages:options.packageTemplates||templates,assets:[{asset_type:'phone',status:'ready'}],bookings:options.bookingsAfterInitial&&snapshots>=2?options.bookingsAfterInitial:[],visibility_locks:[]};
  };
  PublicWeb.fetchPage=async address=>{assert.equal(address,discoveryCandidate.source_url);return html;};
  PublicWeb.runDdgsSearch=async()=>[];
- Adapter.buildReadOnlyPlan=()=>({status:'READY',plan,production_writes:0});
+ Adapter.buildReadOnlyPlan=({snapshot})=>{planningSnapshots.push(snapshot);return {status:'READY',plan,production_writes:0};};
  const providers=Object.fromEntries([...Runtime.UNKNOWN_SEARCH_PROVIDERS].map(key=>[key,async()=>[discoveryCandidate]]));
  const fetchImpl=async(address,init)=>{
   assert.equal(address,'https://offline.invalid/api/kk-admin-guard');
   const payload=JSON.parse(init.body);calls.push(payload);
   if(options.adminFailureAt===calls.length)throw Object.assign(new Error('opaque provider failure'),{code:'FIXTURE_ADMIN_FAILED',body:{private:'must not escape'}});
+  if(options.preDispatchRejectAt===calls.length)return {ok:false,status:409,json:async()=>({ok:false,error_code:'SCANNER_NATIVE_FENCE_NOT_ACCEPTED',mutation_outcome:'rejected-before-dispatch',mutation_may_have_committed:false})};
   if(payload.action==='updateEvent'){
    const row=rows.find(x=>x.event_id===payload.event_id);
    if(!options.updateReadbackMismatch)Object.assign(row,payload);
@@ -73,8 +77,8 @@ function scenario(t,options={}){
   if(options.malformedAdminReceiptAt===calls.length)return {ok:true,status:200,json:async()=>({})};
   return {ok:true,status:200,json:async()=>({ok:true,result:{event_id:rows.at(-1).event_id}})};
  };
- t.after(()=>{Snapshot.buildSnapshot=saved.snapshot;PublicWeb.fetchPage=saved.page;PublicWeb.runDdgsSearch=saved.search;Adapter.buildReadOnlyPlan=saved.plan;});
- return {calls,plan,fetchImpl,run:()=>Direct.run({month:'2026-11'},{operational:true,executeWrites:true,env,fetchImpl,providers})};
+ t.after(()=>{Snapshot.buildSnapshot=saved.snapshot;PublicWeb.fetchPage=saved.page;PublicWeb.runDdgsSearch=saved.search;Adapter.buildReadOnlyPlan=saved.plan;Runtime.runOperationalDiscovery=saved.discovery;});
+ return {calls,plan,planningSnapshots,fetchImpl,run:()=>Direct.run({month:'2026-11'},{operational:true,executeWrites:true,env,fetchImpl,providers})};
 }
 
 test('Direct stops before CREATE after an update exact-readback mismatch',async t=>{
@@ -111,7 +115,7 @@ test('Direct preserves earlier verified update when the next update transport is
 });
 
 test('Direct preserves accepted update when readback provider throws and performs no CREATE',async t=>{
- const s=scenario(t,{snapshotFailureAt:2});
+ const s=scenario(t,{snapshotFailureAt:3});
  const result=await s.run();
  assert.equal(s.calls.length,1);
  assert.equal(result.production_writes,1);
@@ -259,7 +263,7 @@ for(const [name,value] of [['string','RAW_READBACK_VALUE'],['null',null],['froze
   });
  });
  test('R2 Direct stops later CREATEs and preserves prior update plus accepted CREATE on '+name+' readback rejection',async t=>{
-  const s=scenario(t,{snapshotFailureAt:3,snapshotFailureValue:value});
+  const s=scenario(t,{snapshotFailureAt:4,snapshotFailureValue:value});
   const result=await s.run();
   assert.deepEqual(s.calls.map(x=>x.action),['updateEvent','createEvent']);
   assert.equal(result.status,'V2_COMMIT_INCOMPLETE');
@@ -323,14 +327,14 @@ for(const operation of ['update','create']){
  });
 }
 
-test('generic writer retains earlier accepted update footprint if a later CREATE requires its separate plan',async t=>{
+test('generic writer rejects a mixed UPDATE/CREATE batch before dispatching either action',async t=>{
  const s=scenario(t,{updates:1,creates:1});
  await assert.rejects(()=>Writer.execute(s.plan,{executeWrites:true,env,fetchImpl:s.fetchImpl}),error=>{
   assert.equal(error.code,'V2_CREATE_PLAN_REQUIRED');
-  assert.deepEqual(error.write_footprint,{production_writes:1,verified_writes:1,attempted_writes:1,unknown_write_outcomes:0});
+  assert.deepEqual(error.write_footprint,{production_writes:0,verified_writes:0,attempted_writes:0,unknown_write_outcomes:0});
   return true;
  });
- assert.equal(s.calls.length,1);
+ assert.deepEqual(s.calls,[]);
 });
 
 test('real adapter produces complete terminal and mutation counts for the Direct fixture contract',()=>{
@@ -367,4 +371,112 @@ test('actual Direct handler accepts YYYY-MM, blocks malformed months before prov
  const unauthenticated=await callGuard({action:'ultraDeepDirectRun',month:'2026-11',commit:true});
  assert.equal(unauthenticated.status,401);
  assert.equal(providerCalls,1);
+});
+
+test('V2 update readback requires the exact event ID and explicit visibility state',()=>{
+ const action={mutation:{type:'UPDATE_VISIBILITY'},admin:{event_id:'E1',active_on_web:false}};
+ for(const event of [{},{event_id:'E1'},{event_id:'OTHER',active_on_web:false},{event_id:'E1',active_on_web:'false'}])assert.equal(Writer.exactMatch(action,{event}),false);
+ assert.equal(Writer.exactMatch(action,{event:{event_id:'E1',active_on_web:false}}),true);
+ const venue={mutation:{type:'UPDATE_VENUE'},admin:{event_id:'E1',venue:'Hall'}};
+ assert.equal(Writer.exactMatch(venue,{event:{event_id:'OTHER',venue:'Hall'}}),false);
+});
+test('V2 price readback cannot substitute a same-type package of another model',()=>{
+ const action={mutation:{type:'UPDATE_PRICE',package_type:'phone_only'},admin:{event_id:'E1',template_id:'TPL-X500',override_price:1090}};
+ const row={event_id:'E1',package_id:'E1-TPL-X500',package_type:'phone_only',price:1090};
+ const other={...row,package_id:'E1-TPL-X300'};
+ for(const packages of [[other],[{...row,event_id:'OTHER'}],[row,row],[{...row,template_id:'TPL-X300'}],[{...row,package_type:'phone_lens_bundle'}]])assert.equal(Writer.exactMatch(action,{event:{event_id:'E1'},packages}),false);
+ assert.equal(Writer.exactMatch(action,{event:{event_id:'E1'},packages:[other,row]}),true);
+});
+test('V2 rejects invalid price and visibility mutations before transport',()=>{
+ const decision={canonical_event_id:'E1'};
+ for(const to of [null,0,-1,true,[],Infinity,''])assert.throws(()=>Writer.mapMutation({type:'UPDATE_PRICE',package_type:'phone_only',template_id:'TPL-X500',to},decision));
+ assert.throws(()=>Writer.mapMutation({type:'UPDATE_VISIBILITY',to:'false'},decision));
+});
+test('legacy create refuses ambiguous templates and absent approved lens price',()=>{
+ const decision={title:'Fixture',event_date:'2026-11-20',verified_venue:'Hall'};
+ const mutation={price:690,poster_url:'https://offline.invalid/p.jpg'};
+ for(const catalog of [[...templates,{template_id:'P2',package_type:'phone_only',standard_price:1090}],[...templates,{template_id:'L2',package_type:'lens_only',standard_price:400}],[templates[0],{...templates[1],standard_price:null},templates[2]],[templates[0],{...templates[1],template_id:'P'},templates[2]]])assert.throws(()=>Writer.createPlan(decision,mutation,catalog),e=>e.code==='V2_CREATE_PACKAGE_IDENTITY_REQUIRED');
+ assert.equal(Writer.createPlan(decision,mutation,templates).admin_payload.event_price_overrides.length,3);
+});
+test('Direct preflights an ambiguous create catalogue before any earlier update',async t=>{
+ const s=scenario(t,{updates:1,creates:1,packageTemplates:[...templates,{template_id:'P2',package_type:'phone_only',standard_price:1090}]});
+ const out=await s.run();
+ assert.equal(out.status,'BLOCKED_V2_CREATE_PREFLIGHT');
+ assert.equal(out.production_writes,0);assert.equal(s.calls.length,0);
+});
+
+test('commit uses a fresh post-discovery snapshot and blocks before dispatch if it cannot be read',async t=>{
+ const s=scenario(t,{snapshotFailureAt:2});
+ const result=await s.run();
+ assert.equal(result.status,'BLOCKED_COMMIT_SNAPSHOT_UNAVAILABLE');assert.equal(result.production_writes,0);assert.equal(s.calls.length,0);assert.equal(s.planningSnapshots.length,0);
+});
+test('new booking after discovery initial snapshot is visible to the commit planner',async t=>{
+ const s=scenario(t,{updates:0,creates:0,bookingsAfterInitial:[{booking_id:'NEW-BOOKING',event_date:'2026-11-21',booking_status:'confirmed'}]});
+ const result=await s.run();assert.equal(s.calls.length,0);assert.equal(s.planningSnapshots.length,1);
+ assert.equal(s.planningSnapshots[0].bookings[0].booking_id,'NEW-BOOKING');assert.deepEqual(result.preflight.commit_active_booking_dates,['2026-11-21']);
+});
+
+test('scanner writer cannot dispatch a price mutation without native owner approval, even after a valid metadata mutation',async t=>{
+ const s=scenario(t,{updates:1,creates:0});
+ const plan={...s.plan,mutations:[...s.plan.mutations,{type:'UPDATE_PRICE',event_key:'update-0',template_id:'TPL-X500',package_type:'PHONE_ONLY',to:1090}]};
+ await assert.rejects(()=>Writer.execute(plan,{executeWrites:true,env,fetchImpl:s.fetchImpl}),e=>{
+  assert.equal(e.code,'V2_OWNER_PRICE_APPROVAL_REQUIRED');assert.deepEqual(e.write_footprint,{production_writes:0,verified_writes:0,attempted_writes:0,unknown_write_outcomes:0});return true;
+ });
+ assert.deepEqual(s.calls,[]);
+});
+test('compile failure has exact zero dispatch footprint, not an invented unknown outcome',async t=>{
+ const s=scenario(t,{updates:1,creates:0});
+ const plan={...s.plan,mutations:[...s.plan.mutations,{type:'UPDATE_VENUE',event_key:'NOT-IN-PLAN',to:'Hall'}]};
+ await assert.rejects(()=>Writer.execute(plan,{executeWrites:true,env,fetchImpl:s.fetchImpl}),e=>{
+  assert.equal(e.code,'V2_DECISION_MISSING');assert.deepEqual(e.write_footprint,{production_writes:0,verified_writes:0,attempted_writes:0,unknown_write_outcomes:0});return true;
+ });
+ assert.deepEqual(s.calls,[]);
+});
+
+test('native fence pre-dispatch rejection is a proven zero business write, not an unknown outcome',async t=>{
+ const s=scenario(t,{updates:1,creates:1,preDispatchRejectAt:1});
+ const result=await s.run();assert.equal(result.status,'V2_COMMIT_INCOMPLETE');assert.equal(s.calls.length,1);
+ assert.equal(result.v2_write.attempted_writes,0);assert.equal(result.v2_write.unknown_write_outcomes,0);assert.equal(result.production_writes,0);
+ assert.equal(result.v2_write.receipts[0].mutation_outcome,'rejected-before-dispatch');
+});
+test('create blocked before dispatch preserves already accepted metadata and does not invent another attempt',async t=>{
+ const s=scenario(t,{updates:1,creates:2,preDispatchRejectAt:2});
+ const result=await s.run();assert.equal(result.status,'V2_COMMIT_INCOMPLETE');assert.deepEqual(s.calls.map(x=>x.action),['updateEvent','createEvent']);
+ assert.equal(result.v2_write.attempted_writes,1);assert.equal(result.v2_write.unknown_write_outcomes,0);assert.equal(result.production_writes,1);
+});
+
+test('real operational discovery requires native audit queue proof before any writer dispatch',async t=>{
+ const s=scenario(t,{auditRequired:true,updates:1,creates:1});
+ const result=await s.run();
+ assert.equal(result.status,'BLOCKED_NATIVE_AUDIT_QUEUE_RECEIPT');assert.equal(result.production_writes,0);assert.deepEqual(s.calls,[]);assert.equal(s.planningSnapshots.length,0);
+});
+
+test('authenticated direct and smart read-only responses succeed only with explicit zero-write ready result',async t=>{
+ isolate(t);process.env.KK_ADMIN_PIN=env.KK_ADMIN_PIN;
+ const original=Direct.run;let response={status:'V2_READ_ONLY_READY',v2_read_only:{status:'READY'},production_writes:0};
+ Direct.run=async()=>response;t.after(()=>{Direct.run=original;});
+ for(const action of ['ultraDeepDirectRun','smartLoopRun']){
+  const good=await callGuard({action,month:'2026-11'},env.KK_ADMIN_PIN);assert.equal(good.status,200);assert.equal(good.body.ok,true);
+  const commit=await callGuard({action,month:'2026-11',commit:true},env.KK_ADMIN_PIN);assert.equal(commit.status,409);assert.equal(commit.body.ok,false);
+ }
+ for(const bad of [{status:'V2_READ_ONLY_READY',v2_read_only:{status:'READY'}},{status:'V2_READ_ONLY_READY',v2_read_only:{status:'HOLD'},production_writes:0},{status:'COMPLETE',v2_read_only:{status:'READY'},production_writes:0}]){
+  response=bad;const out=await callGuard({action:'ultraDeepDirectRun',month:'2026-11'},env.KK_ADMIN_PIN);assert.equal(out.status,409);
+ }
+ response={status:'V2_READ_ONLY_READY',v2_read_only:{status:'READY'},production_writes:1};
+ const bad=await callGuard({action:'ultraDeepDirectRun',month:'2026-11'},env.KK_ADMIN_PIN);assert.equal(bad.status,500);assert.equal(bad.body.error_code,'READ_ONLY_WRITE_INVARIANT_BROKEN');
+});
+
+test('actual Vercel native handler requires authenticated control health and never calls runtime on a failed or thrown health',async t=>{
+ isolate(t);process.env.KK_ADMIN_PIN=env.KK_ADMIN_PIN;
+ const Control=require('../server/admin-write-control-oidc.js'),oldHealth=Control.health,oldRun=Direct.run;
+ let health={ok:false,authenticated:true},calls=0,throwHealth=false;
+ Control.health=async()=>{if(throwHealth)throw new Error('private transport error');return health;};
+ Direct.run=async()=>{calls++;return {status:'V2_READ_ONLY_READY',v2_read_only:{status:'READY'},production_writes:0};};
+ t.after(()=>{Control.health=oldHealth;Direct.run=oldRun;});
+ const payload={action:'ultraDeepVercelNativeRun',month:'2026-11'};
+ assert.equal((await callGuard(payload,env.KK_ADMIN_PIN)).status,503);assert.equal(calls,0);
+ health={ok:true,authenticated:false};assert.equal((await callGuard(payload,env.KK_ADMIN_PIN)).status,503);assert.equal(calls,0);
+ throwHealth=true;const thrown=await callGuard(payload,env.KK_ADMIN_PIN);assert.equal(thrown.status,503);assert.equal(thrown.body.error_code,'VERCEL_WRITE_CONTROL_HEALTH_UNAVAILABLE');assert.doesNotMatch(JSON.stringify(thrown.body),/private transport error/);
+ throwHealth=false;health={ok:true,authenticated:true,version:'fixture'};
+ const good=await callGuard(payload,env.KK_ADMIN_PIN);assert.equal(good.status,200);assert.equal(good.body.execution_path,'VERCEL_PRODUCTION_OIDC');assert.equal(calls,1);
 });

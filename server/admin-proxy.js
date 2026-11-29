@@ -5,6 +5,7 @@
 const SnapshotHealth = require("../admin/snapshot-health.js");
 const UpstreamResponse = require("../server/upstream-response.js");
 const DirectWriterPhase1 = require("./admin-direct-writer-phase1.js");
+const ScannerFence = require("./kk-scanner-native-fence.js");
 const CorePrivacy = require("./core-sheet-private-reader.js");
 const KK_APP_VERSION = SnapshotHealth.VERSION;
 const DEFAULT_SHEET_ID = "12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU";
@@ -355,7 +356,22 @@ module.exports = async function handler(req, res) {
       return json(res, health.ok ? 200 : 200, health);
     }
 
-    if (req.method === "POST" && DirectWriterPhase1.SUPPORTED_ACTIONS.includes(String(payload.action || ""))) {
+    const scannerAdmission = ScannerFence.localAdmission(payload, req.headers, process.env, ScannerFence.marked(payload,req.headers)?DirectWriterPhase1.configuredActions(process.env):[]);
+    if (!scannerAdmission.ok) return json(res, 409, {ok:false,error_code:scannerAdmission.code,mutation_outcome:'rejected-before-dispatch',mutation_may_have_committed:false});
+    if (scannerAdmission.scanner) {
+      // Read-only handshake with the exact authenticated native destination.
+      // Do not trust a browser-supplied readiness flag or an old deployment.
+      if (!scriptUrl || !apiKey || !looksLikeAppsScriptUrl(scriptUrl)) return json(res,503,{ok:false,error_code:'SCANNER_NATIVE_FENCE_UNAVAILABLE',mutation_outcome:'rejected-before-dispatch',mutation_may_have_committed:false});
+      let ready=false;
+      try {
+        const health=await fetchWithTimeout(scriptUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'phase1Health',apiKey,frontendSheetId})},timeoutForAction('phase1Health'));
+        ready=health.ok&&ScannerFence.nativeReady(JSON.parse(await health.text()),frontendSheetId);
+      } catch (_) {}
+      if (!ready) return json(res,503,{ok:false,error_code:'SCANNER_NATIVE_FENCE_UNAVAILABLE',mutation_outcome:'rejected-before-dispatch',mutation_may_have_committed:false});
+      res.setHeader("X-KK-Scanner-Write-Fence",ScannerFence.VERSION);
+    }
+
+    if (!scannerAdmission.scanner && req.method === "POST" && DirectWriterPhase1.SUPPORTED_ACTIONS.includes(String(payload.action || ""))) {
       let directResult;
       try {
         directResult = await DirectWriterPhase1.tryExecute(payload, { env: process.env, fetchImpl: global.fetch });
@@ -364,7 +380,8 @@ module.exports = async function handler(req, res) {
         res.setHeader("X-KK-Admin-Direct-No-Fallback", "TRUE");
         const code = String(err && err.code || "DIRECT_PHASE1_WRITE_FAILED");
         const status =
-          code === "DIRECT_PHASE1_VALIDATION_FAILED" ? 422 :
+          code === "DIRECT_PHASE1_VALIDATION_FAILED" || code === "DIRECT_PHASE1_REQUEST_ID_INVALID" ? 422 :
+          code === "DIRECT_PHASE1_REQUEST_ID_CONFLICT" || code === "EVENT_DATE_ID_MIGRATION_REQUIRED" ? 409 :
           code.endsWith("_NOT_FOUND") ? 404 :
           502;
         return json(res, status, {

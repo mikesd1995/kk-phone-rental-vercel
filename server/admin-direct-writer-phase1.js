@@ -17,6 +17,7 @@
 const crypto=require('node:crypto');
 const DirectWriter=require('./admin-direct-writer.js');
 const VisibilityGuard=require('./event-visibility-owner-guard.js');
+const ScannerFence=require('./kk-scanner-native-fence.js');
 
 const VERSION='admin-direct-google-writer-phase1-v1';
 const ADMIN_SOURCE='direct-google-sheets-v1';
@@ -267,7 +268,7 @@ function webPackagePriceFormula(rowNumber,templateId){
   const tid=String(templateId||'').replace(/"/g,'""');
   const tplExpr='"'+tid+'"';
   const standardExpr=`IFERROR(VLOOKUP(${tplExpr},'03_Packages'!$A$5:$E,5,FALSE),0)`;
-  return `=IF(B${r}="","",IFERROR(INDEX(FILTER('04_Event_Overrides'!$C$5:$C$1000,'04_Event_Overrides'!$A$5:$A$1000=B${r},'04_Event_Overrides'!$B$5:$B$1000=${tplExpr},'04_Event_Overrides'!$C$5:$C$1000<>""),COUNTIFS('04_Event_Overrides'!$A$5:$A$1000,B${r},'04_Event_Overrides'!$B$5:$B$1000,${tplExpr},'04_Event_Overrides'!$C$5:$C$1000,"<>")),${standardExpr}))`;
+  return `=IF(B${r}="","",IFERROR(INDEX(FILTER('04_Event_Overrides'!$C$5:$C,'04_Event_Overrides'!$A$5:$A=B${r},'04_Event_Overrides'!$B$5:$B=${tplExpr},'04_Event_Overrides'!$C$5:$C<>""),COUNTIFS('04_Event_Overrides'!$A$5:$A,B${r},'04_Event_Overrides'!$B$5:$B,${tplExpr},'04_Event_Overrides'!$C$5:$C,"<>")),${standardExpr}))`;
 }
 
 function mutation(sheet,row,column,values){
@@ -304,6 +305,7 @@ function buildUpdateEventPlan(payload,data){
   if(payload.event_name) next[1]=text(payload.event_name);
   if(payload.event_date){
     assertEventDateMoveSafe(eventId,payload.event_date,data||{});
+    if(eventDateKey(current[2])!==eventDateKey(payload.event_date))throw Object.assign(new Error('event date requires coordinated identity migration'),{code:'EVENT_DATE_ID_MIGRATION_REQUIRED'});
     next[2]=dateSerial(payload.event_date);
   }
   if(payload.venue) next[3]=text(payload.venue);
@@ -476,8 +478,18 @@ function updateCellsRequest(sheetId,row,column,values){
   };
 }
 
-function auditRow(action,result,requestId,now=new Date()){
-  const summary=JSON.stringify(Object.assign({},result||{},{request_id:String(requestId||'')})).slice(0,800);
+function stableRequestValue(value){
+  if(Array.isArray(value))return value.map(stableRequestValue);
+  if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,stableRequestValue(value[k])]));
+  return value;
+}
+function requestDigest(payload={}){
+  const {request_id,...body}=payload;
+  return crypto.createHash('sha256').update(JSON.stringify(stableRequestValue(body))).digest('hex');
+}
+function auditRow(action,result,requestId,now=new Date(),digest=''){
+  const summary=JSON.stringify(Object.assign({},result||{},{request_id:String(requestId||''),request_digest:String(digest||'')}));
+  if(summary.length>800)throw Object.assign(new Error('audit receipt exceeds bounded storage'),{code:'DIRECT_PHASE1_AUDIT_RECEIPT_TOO_LARGE',no_legacy_fallback:true});
   return [
     dateTimeSerial(now),VERSION,String(action||''),'OK',0,summary,
     result&&result.event_id||'',result&&result.booking_id||'',
@@ -495,7 +507,7 @@ function appendAuditRequest(sheetId,row){
   };
 }
 
-function requestsForPlan(plan,sheetMap,requestId,now=new Date()){
+function requestsForPlan(plan,sheetMap,requestId,now=new Date(),digest=''){
   if(!plan||!Array.isArray(plan.mutations)||!plan.action) throw Object.assign(new Error('Direct writer plan is invalid'),{code:'DIRECT_PHASE1_PLAN_INVALID'});
   const requests=[];
   for(const m of plan.mutations){
@@ -508,7 +520,7 @@ function requestsForPlan(plan,sheetMap,requestId,now=new Date()){
   }
   const auditId=sheetMap['15_Admin_Audit_Log'];
   if(!Number.isInteger(Number(auditId))) throw Object.assign(new Error('Missing audit sheet metadata'),{code:'DIRECT_PHASE1_SHEET_METADATA_MISSING'});
-  requests.push(appendAuditRequest(auditId,auditRow(plan.action,plan.result,requestId,now)));
+  requests.push(appendAuditRequest(auditId,auditRow(plan.action,plan.result,requestId,now,digest)));
   return requests;
 }
 
@@ -607,41 +619,30 @@ async function verifyReadbacks(plan,{token,fetchImpl=global.fetch}={}){
   return true;
 }
 
-async function verifyAudit(requestId,{token,fetchImpl=global.fetch}={}){
-  const rows=await readValues('15_Admin_Audit_Log!A:J',{token,fetchImpl});
-  for(let i=rows.length-1;i>=Math.max(0,rows.length-250);i--){
-    const summary=rows[i]&&rows[i][5];
-    if(typeof summary!=='string'||!summary.includes(String(requestId))) continue;
-    try{
-      const parsed=JSON.parse(summary);
-      if(String(parsed.request_id||'')===String(requestId)) return {ok:true,row_number:i+1};
-    }catch(_){}
+function auditReceiptFromRows(rows,requestId){
+  const wanted=String(requestId||'');if(!wanted)return null;
+  const hits=[];
+  for(let i=0;i<rows.length;i++){
+    const row=rows[i]||[],summary=row[5];
+    if(typeof summary!=='string'||!summary.includes(wanted))continue;
+    let parsed;try{parsed=JSON.parse(summary);}catch(_){
+      throw Object.assign(new Error('matching audit receipt cannot be parsed'),{code:'DIRECT_PHASE1_AUDIT_RECEIPT_UNCERTAIN',no_legacy_fallback:true});
+    }
+    if(String(parsed&&parsed.request_id||'')!==wanted)continue;
+    hits.push({row_number:i+1,action:String(row[2]||''),status:String(row[3]||''),result:parsed});
   }
-  const err=new Error('Direct writer audit readback missing');
-  err.code='DIRECT_PHASE1_AUDIT_READBACK_MISSING';
-  throw err;
+  if(hits.length>1)throw Object.assign(new Error('duplicate audit receipt identity'),{code:'DIRECT_PHASE1_AUDIT_RECEIPT_AMBIGUOUS',no_legacy_fallback:true});
+  return hits[0]||null;
 }
-
 async function findAuditRequest(requestId,{token,fetchImpl=global.fetch}={}){
-  const wanted=String(requestId||'');
-  if(!wanted) return null;
   const rows=await readValues('15_Admin_Audit_Log!A:J',{token,fetchImpl});
-  for(let i=rows.length-1;i>=Math.max(0,rows.length-500);i--){
-    const row=rows[i]||[];
-    const summary=row[5];
-    if(typeof summary!=='string'||!summary.includes(wanted)) continue;
-    try{
-      const parsed=JSON.parse(summary);
-      if(String(parsed.request_id||'')!==wanted) continue;
-      return {
-        row_number:i+1,
-        action:String(row[2]||''),
-        status:String(row[3]||''),
-        result:parsed
-      };
-    }catch(_){}
-  }
-  return null;
+  return auditReceiptFromRows(rows,requestId);
+}
+async function verifyAudit(requestId,{token,fetchImpl=global.fetch,requestDigest:expectedDigest,action}={}){
+  const receipt=await findAuditRequest(requestId,{token,fetchImpl});
+  if(!receipt||receipt.status!=='OK'||receipt.action!==action||!expectedDigest||receipt.result.request_digest!==expectedDigest)
+    throw Object.assign(new Error('Direct writer audit readback missing or mismatched'),{code:'DIRECT_PHASE1_AUDIT_READBACK_MISSING'});
+  return {ok:true,row_number:receipt.row_number};
 }
 
 function validRequestId(value){
@@ -653,12 +654,15 @@ async function tryExecute(payload,options={}){
   const env=options.env||process.env;
   const action=text(payload&&payload.action);
   const state=routingState(env);
+  if(ScannerFence.marked(payload||{})) return {handled:false,reason:'SCANNER_NATIVE_LOCK_REQUIRED',state};
   if(!SUPPORTED_ACTIONS.includes(action)) return {handled:false,reason:'ACTION_NOT_SUPPORTED',state};
   if(!state.configured_actions.includes(action)) return {handled:false,reason:'ACTION_NOT_ROUTED',state};
   if(!state.writer_ready) return {handled:false,reason:'WRITER_NOT_READY',state};
 
   const suppliedRequestId=validRequestId(payload&&payload.request_id);
+  if(payload&&Object.hasOwn(payload,'request_id')&&!suppliedRequestId)throw Object.assign(new Error('invalid request_id'),{code:'DIRECT_PHASE1_REQUEST_ID_INVALID',no_legacy_fallback:true});
   const requestId=suppliedRequestId||crypto.randomUUID();
+  const digest=requestDigest(payload||{});
   const fetchImpl=options.fetchImpl||global.fetch;
   const tokenProvider=options.tokenProvider||DirectWriter.getAccessToken;
   const load=options.loadModel||loadModel;
@@ -671,7 +675,8 @@ async function tryExecute(payload,options={}){
   const token=await tokenProvider({env,fetchImpl});
   if(suppliedRequestId){
     const prior=await findAudit(requestId,{token,fetchImpl,env});
-    if(prior && prior.status==='OK' && prior.action===action){
+    if(prior){
+      if(prior.status!=='OK'||prior.action!==action||!prior.result||prior.result.request_digest!==digest)throw Object.assign(new Error('request_id exists without exact matching payload receipt'),{code:'DIRECT_PHASE1_REQUEST_ID_CONFLICT',no_legacy_fallback:true});
       return {
         handled:true,status:200,request_id:requestId,
         body:{
@@ -691,13 +696,13 @@ async function tryExecute(payload,options={}){
   if(plan.legacy_required) return {handled:false,reason:plan.reason||'LEGACY_REQUIRED',state,request_id:requestId};
 
   const map=await metadata({token,fetchImpl,env});
-  const requests=requestsForPlan(plan,map,requestId,options.now||new Date());
+  const requests=requestsForPlan(plan,map,requestId,options.now||new Date(),digest);
   let mutationCommitted=false;
   try{
     await batch(requests,{token,fetchImpl,env});
     mutationCommitted=true;
     await verify(plan,{token,fetchImpl,env});
-    const audit=await verifyAuditFn(requestId,{token,fetchImpl,env});
+    const audit=await verifyAuditFn(requestId,{token,fetchImpl,env,requestDigest:digest,action});
     return {
       handled:true,status:200,request_id:requestId,
       body:{
@@ -721,6 +726,6 @@ module.exports={
   configuredActions,routingState,normalizeTemplateId,boolOrBlank,nonNegativeNumber,
   normalizeEventDate,dateSerial,dateTimeSerial,eventDateKey,activeBookingHold,assertEventDateMoveSafe,visibilityLockObjects,lockRowValues,priceLensCanonical,webRowMatchesTemplate,
   webPackagePriceFormula,buildUpdateEventPlan,buildUpdatePackagePlan,buildOverridePlan,buildPlan,
-  extendedValue,cellData,updateCellsRequest,auditRow,appendAuditRequest,requestsForPlan,
+  extendedValue,cellData,updateCellsRequest,requestDigest,auditRow,appendAuditRequest,requestsForPlan,auditReceiptFromRows,
   readValues,loadModel,sheetMap,executeBatch,rowsEqual,verifyReadbacks,verifyAudit,findAuditRequest,validRequestId,tryExecute
 };

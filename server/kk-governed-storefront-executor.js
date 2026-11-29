@@ -1,6 +1,7 @@
 'use strict';
 
 const Promotion=require('./kk-verifier-storefront-promotion.js');
+const ScannerFence=require('./kk-scanner-native-fence.js');
 
 const VERSION='KK_GOVERNED_STOREFRONT_EXECUTOR_V1';
 const DEFAULT_SITE='https://kk-phone-rental.vercel.app';
@@ -55,7 +56,8 @@ async function adminCreate(plan,{env=process.env,fetchImpl=global.fetch,correlat
     }
     return body;
   }catch(err){
-    throw errorWithFootprint(err,{production_writes:0,verified_writes:0,attempted_writes:1,unknown_write_outcomes:1},'PROMOTION_ADMIN_FAILED');
+    const attempts=ScannerFence.definitelyRejected(err&&err.body,err&&err.httpStatus)?0:1;
+    throw errorWithFootprint(err,{production_writes:0,verified_writes:0,attempted_writes:attempts,unknown_write_outcomes:attempts},'PROMOTION_ADMIN_FAILED');
   }
 }
 
@@ -80,6 +82,10 @@ async function execute(plan,{env=process.env,fetchImpl=global.fetch,readbackFn,c
   try{
     const readback=await readbackFn({plan,created,env,fetchImpl});
     verified=Promotion.verifyStorefrontReadback(plan,readback||{});
+    const ids=[created.event_id,created.result&&created.result.event_id,created.data&&created.data.event_id].filter(v=>v!==undefined&&v!==null);
+    if(ids.some(v=>typeof v!=='string'||!text(v)||text(v)!==verified.event_id)){
+      verified={...verified,status:'PROMOTION_READBACK_FAILED',verified:false,blockers:[...verified.blockers,'CREATE_EVENT_ID_READBACK_MISMATCH']};
+    }
   }catch(err){throw errorWithFootprint(err,footprint,'PROMOTION_READBACK_FAILED');}
   if(!verified.verified){
     const err=new Error('storefront readback failed');

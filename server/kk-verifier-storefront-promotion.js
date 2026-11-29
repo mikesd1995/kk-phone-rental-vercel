@@ -5,7 +5,7 @@ const VERSION='KK_VERIFIER_STOREFRONT_PROMOTION_V6_EXACT_MARKET';
 const OWNER_REOPEN_INTENT='explicit_owner_reopen';
 
 function text(v){return String(v==null?'':v).trim();}
-function isIsoDate(v){return /^\d{4}-\d{2}-\d{2}$/.test(text(v));}
+function isIsoDate(v){const s=text(v);return /^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;}
 function https(v){try{const u=new URL(text(v));return u.protocol==='https:'?u.toString():'';}catch(_){return '';}}
 function isLensOnlyPriceRow(p={}){
   const type=text(p.package_type).toLowerCase();
@@ -83,7 +83,7 @@ function preparePromotion(input={}){
       override_note:note
     };
   });
-  if(cleanPrices.some(p=>!p.template_id||!Number.isFinite(p.override_price)||p.override_price<=0)) blockers.push('FINAL_KK_PRICE_INVALID');
+  if(cleanPrices.some(p=>!p.template_id||!Number.isFinite(p.override_price)||p.override_price<=0)||new Set(cleanPrices.map(p=>p.template_id)).size!==cleanPrices.length) blockers.push('FINAL_KK_PRICE_INVALID');
 
   if(input.verifier_approved!==true) blockers.push('FINAL_VERIFIER_APPROVAL_REQUIRED');
   const ownerPublishAllowed=input.owner_publish_allowed===true||policyApproved;
@@ -147,18 +147,33 @@ function verifyStorefrontReadback(plan={},readback={}){
   const packages=Array.isArray(readback.packages)?readback.packages:[];
   const expected=Array.isArray(payload.event_price_overrides)?payload.event_price_overrides:[];
   const blockers=[];
-  if(!text(event.event_id)) blockers.push('EVENT_ID_MISSING');
-  if(text(event.event_name)!==text(payload.event_name)) blockers.push('EVENT_NAME_MISMATCH');
-  if(text(event.venue)!==text(payload.venue)) blockers.push('EVENT_VENUE_MISMATCH');
+  const eventId=text(event.event_id);
+  if(!eventId) blockers.push('EVENT_ID_MISSING');
+  if(!text(payload.event_name)||text(event.event_name)!==text(payload.event_name)) blockers.push('EVENT_NAME_MISMATCH');
+  if(!isIsoDate(payload.event_date)||text(event.event_date)!==text(payload.event_date)) blockers.push('EVENT_DATE_MISMATCH');
+  if(!text(payload.venue)||text(event.venue)!==text(payload.venue)) blockers.push('EVENT_VENUE_MISMATCH');
   if(event.active_on_web!==true) blockers.push('EVENT_NOT_ACTIVE_ON_WEB');
-  if(!https(event.poster_image_url||event.poster_url)) blockers.push('POSTER_READBACK_MISSING');
-
+  const actualPoster=https(event.poster_image_url||event.poster_url);
+  if(!actualPoster) blockers.push('POSTER_READBACK_MISSING');
+  else if(!https(payload.poster_url)||actualPoster!==https(payload.poster_url))blockers.push('POSTER_READBACK_MISMATCH');
+  const ids=expected.map(p=>text(p&&p.template_id));
+  if(!ids.length||ids.some(id=>!id)||new Set(ids).size!==ids.length)blockers.push('EXPECTED_PACKAGE_IDENTITY_INVALID');
   for(const p of expected){
-    const row=packages.find(x=>text(x.template_id||x.package_id).includes(text(p.template_id)));
-    if(!row||Number(row.price)!==Number(p.override_price)) blockers.push('PACKAGE_PRICE_READBACK_MISMATCH:'+text(p.template_id));
-    if(row&&isLensOnlyPriceRow(p)){
+    if(!p)continue;
+    const id=text(p.template_id);
+    const rows=packages.filter(x=>x&&text(x.event_id)===eventId&&
+      (text(x.package_id)===eventId+'-'+id||(!text(x.package_id)&&text(x.template_id)===id))&&
+      (!text(x.template_id)||text(x.template_id)===id));
+    // Some native readers return template_id and package_id as the same explicit template ID.
+    const direct=packages.filter(x=>x&&text(x.event_id)===eventId&&text(x.template_id)===id&&text(x.package_id)===id);
+    const matches=[...rows,...direct];
+    const row=matches.length===1?matches[0]:null;
+    if(!row||!Number.isFinite(Number(p.override_price))||Number(p.override_price)<=0||Number(row.price)!==Number(p.override_price)) blockers.push('PACKAGE_PRICE_READBACK_MISMATCH:'+id);
+    if(row){
       const status=text(row.package_status||row.status).toLowerCase();
-      if(status==='available'||status==='open') blockers.push('LENS_ONLY_VISIBLE_ON_CREATE:'+text(p.template_id));
+      if(isLensOnlyPriceRow(p)&&status!=='hidden') blockers.push('LENS_ONLY_VISIBLE_ON_CREATE:'+id);
+      else if(p.active_override===false&&status!=='hidden')blockers.push('PACKAGE_VISIBILITY_READBACK_MISMATCH:'+id);
+      else if(!isLensOnlyPriceRow(p)&&p.active_override!==false&&!['available','full'].includes(status))blockers.push('PACKAGE_VISIBILITY_READBACK_MISMATCH:'+id);
     }
   }
 
