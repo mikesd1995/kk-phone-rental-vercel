@@ -230,6 +230,7 @@ function proxy(fetchImpl){
   const context={module:{exports:{}},require:(id)=>{
     const key=String(id);
     if(key.includes('admin-direct-writer-phase1')) return directPhase1Stub;
+    if(key.includes('kk-scanner-native-fence')) return require('../server/kk-scanner-native-fence.js');
     if(key.includes('upstream-response')) return U;
     return H;
   },process:{env:{KK_ADMIN_PIN:'test',KK_ADMIN_SCRIPT_URL:'https://script.google.com/macros/s/test/exec',KK_ADMIN_API_KEY:'test',GOOGLE_SHEET_ID:'test-sheet'}},URL,URLSearchParams,AbortController,setTimeout,clearTimeout,fetch:fetchImpl};

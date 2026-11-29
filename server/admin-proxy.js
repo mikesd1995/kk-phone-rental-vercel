@@ -356,7 +356,7 @@ module.exports = async function handler(req, res) {
       return json(res, health.ok ? 200 : 200, health);
     }
 
-    const scannerAdmission = ScannerFence.localAdmission(payload, req.headers, process.env, DirectWriterPhase1.configuredActions(process.env));
+    const scannerAdmission = ScannerFence.localAdmission(payload, req.headers, process.env, ScannerFence.marked(payload,req.headers)?DirectWriterPhase1.configuredActions(process.env):[]);
     if (!scannerAdmission.ok) return json(res, 409, {ok:false,error_code:scannerAdmission.code,mutation_outcome:'rejected-before-dispatch',mutation_may_have_committed:false});
     if (scannerAdmission.scanner) {
       // Read-only handshake with the exact authenticated native destination.
@@ -380,7 +380,8 @@ module.exports = async function handler(req, res) {
         res.setHeader("X-KK-Admin-Direct-No-Fallback", "TRUE");
         const code = String(err && err.code || "DIRECT_PHASE1_WRITE_FAILED");
         const status =
-          code === "DIRECT_PHASE1_VALIDATION_FAILED" ? 422 :
+          code === "DIRECT_PHASE1_VALIDATION_FAILED" || code === "DIRECT_PHASE1_REQUEST_ID_INVALID" ? 422 :
+          code === "DIRECT_PHASE1_REQUEST_ID_CONFLICT" || code === "EVENT_DATE_ID_MIGRATION_REQUIRED" ? 409 :
           code.endsWith("_NOT_FOUND") ? 404 :
           502;
         return json(res, status, {

@@ -46,7 +46,7 @@ test('updateEvent planner is update-in-place, preserves web price cells, and ref
     action:'updateEvent',
     event_id:'EVT-1',
     event_name:'New Event',
-    event_date:'2026-09-09',
+    event_date:Phase1.eventDateKey(eventData().events[0][2]),
     venue:'New Venue',
     status:'closed',
     active_on_web:false,
@@ -352,7 +352,7 @@ test('request_id replay returns prior accepted result without a second business 
       row_number:1201,
       action:'updatePackage',
       status:'OK',
-      result:{template_id:'TPL-PHONE',row_number:5,request_id:id}
+      result:{template_id:'TPL-PHONE',row_number:5,request_id:id,request_digest:Phase1.requestDigest({action:'updatePackage',template_id:'TPL-PHONE',standard_price:790,request_id:id})}
     }),
     loadModel:async()=>{loadCalls++;return {};},
     executeBatch:async()=>{batchCalls++;return {};}
@@ -478,4 +478,26 @@ test('proxy scanner admission makes no transport call without acceptance and rej
  out=res();await Proxy(req(scannerPayload),out);assert.equal(JSON.parse(out.body).error_code,'SCANNER_NATIVE_FENCE_UNAVAILABLE');assert.deepEqual(calls.map(x=>x.action),['phase1Health']);
  health={ok:true,data:{scanner_native_metadata_fence_version:'OLD',scanner_native_metadata_fence_enabled:true,frontend_backend_same_sheet:true,spreadsheet_id:'fixture-sheet'}};
  out=res();await Proxy(req(scannerPayload),out);assert.equal(JSON.parse(out.body).error_code,'SCANNER_NATIVE_FENCE_UNAVAILABLE');assert.deepEqual(calls.map(x=>x.action),['phase1Health','phase1Health']);
+});
+
+test('same request ID cannot replay a different price, target, or missing legacy payload digest',async()=>{
+ const input={action:'updatePackage',template_id:'TPL-PHONE',standard_price:790,request_id:'req-replay-conflict'};
+ const receipt={action:'updatePackage',status:'OK',result:{request_id:input.request_id,request_digest:Phase1.requestDigest(input)}};
+ for(const [payload,prior] of [[{...input,standard_price:990},receipt],[{...input,template_id:'TPL-OTHER'},receipt],[input,{...receipt,result:{request_id:input.request_id}}],[input,{...receipt,action:'updateEvent'}]]){
+   await assert.rejects(()=>Phase1.tryExecute(payload,{env:activeEnv(),tokenProvider:async()=> 'token',findAuditRequest:async()=>prior,loadModel:async()=>assert.fail('conflicting request must not load or write')}),e=>e.code==='DIRECT_PHASE1_REQUEST_ID_CONFLICT'&&e.no_legacy_fallback===true);
+ }
+ assert.equal(Phase1.requestDigest(input),Phase1.requestDigest({request_id:input.request_id,standard_price:790,template_id:'TPL-PHONE',action:'updatePackage'}));
+});
+test('audit receipt lookup checks old rows, rejects duplicate identities and corrupted receipts',()=>{
+ const id='request-older-12345',payload={action:'updatePackage',template_id:'P',standard_price:790,request_id:id};
+ const row=Phase1.auditRow(payload.action,{template_id:'P'},id,new Date('2026-11-29T00:00:00Z'),Phase1.requestDigest(payload));
+ const rows=[row,...Array.from({length:600},()=>[])];
+ assert.equal(Phase1.auditReceiptFromRows(rows,id).row_number,1);
+ assert.throws(()=>Phase1.auditReceiptFromRows([...rows,row],id),e=>e.code==='DIRECT_PHASE1_AUDIT_RECEIPT_AMBIGUOUS');
+ assert.throws(()=>Phase1.auditReceiptFromRows([[0,'','updatePackage','OK',0,'{"request_id":"'+id]],id),e=>e.code==='DIRECT_PHASE1_AUDIT_RECEIPT_UNCERTAIN');
+ assert.throws(()=>Phase1.auditRow(payload.action,{note:'x'.repeat(900)},id),e=>e.code==='DIRECT_PHASE1_AUDIT_RECEIPT_TOO_LARGE');
+});
+test('direct event writer cannot bypass immutable stock-day identity or silently replace invalid request IDs',async()=>{
+ assert.throws(()=>Phase1.buildUpdateEventPlan({action:'updateEvent',event_id:'EVT-1',event_date:'2026-12-07'},eventData()),e=>e.code==='EVENT_DATE_ID_MIGRATION_REQUIRED');
+ await assert.rejects(()=>Phase1.tryExecute({action:'updatePackage',template_id:'P',request_id:'x'},{env:activeEnv(),tokenProvider:async()=>assert.fail('invalid identity must not request token')}),e=>e.code==='DIRECT_PHASE1_REQUEST_ID_INVALID');
 });
