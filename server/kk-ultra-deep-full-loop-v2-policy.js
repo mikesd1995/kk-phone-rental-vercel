@@ -2,7 +2,7 @@
 
 const VERSION='KK_ULTRA_DEEP_FULL_LOOP_V2_POLICY_V2';
 function text(v){return String(v==null?'':v).trim();}
-function money(v){const n=Number(v);return Number.isFinite(n)&&n>0?n:null;}
+function money(v){if(typeof v!=='number'&&!(typeof v==='string'&&v.trim()))return null;const n=Number(v);return Number.isFinite(n)&&n>0?n:null;}
 function bool(v){return v===true;}
 function median(values=[]){const xs=values.map(Number).filter(Number.isFinite).sort((a,b)=>a-b);if(!xs.length)return null;const i=Math.floor(xs.length/2);return xs.length%2?xs[i]:(xs[i-1]+xs[i])/2;}
 function hidden(input={}){return bool(input.owner_hidden)||bool(input.tombstone_locked)||text(input.history_state).toUpperCase()==='LOCKED';}
@@ -22,7 +22,7 @@ function planExisting(input={}){
  const mutations=nonPriceMutations(input);
  const rq=input.storefront_requalification||{};
  if(rq.apply_visibility_change===true&&rq.visibility_mutation)mutations.push(rq.visibility_mutation);
- const booked=bookingCount(input)>0;
+ const booked=bookingCount(input)>0||input.price_locked_by_date===true;
  const currentPrice=money(input.current_price);
  const prices=(input.competitor_prices||[]).map(x=>money(x&&x.price!==undefined?x.price:x)).filter(Boolean);
  const marketMedian=median(prices);
@@ -48,12 +48,16 @@ function planNew(input={}){
  const holds=[];
  if(!exactEvidence) holds.push('EXACT_EVENT_EVIDENCE_REQUIRED');
  if(!posterVerified) holds.push('VERIFIED_POSTER_REQUIRED');
- if(!targetPrice) holds.push('SAFE_PRICE_REQUIRED');
+ const quotes=input.approved_package_quotes;
+ const scoped=quotes&&quotes.approved===true&&text(quotes.event_key)===text(input.event_key)&&!!text(input.event_key)&&text(quotes.event_date)===text(input.event_date)&&Array.isArray(quotes.prices)&&quotes.prices.length>0;
+ if(input.requires_package_quotes===true&&!scoped)holds.push('APPROVED_PACKAGE_QUOTES_REQUIRED');
+ if(input.requires_package_quotes!==true&&!targetPrice) holds.push('SAFE_PRICE_REQUIRED');
  if(holds.length) return {decision:'HOLD',mutations:[],holds,poster_leads:Array.isArray(input.competitor_poster_leads)?input.competitor_poster_leads:[]};
+ if(input.requires_package_quotes===true)return {decision:'CREATE',mutations:[{type:'CREATE_EVENT',package_quotes:quotes,poster_url:poster,price_basis:'OWNER_APPROVED_PACKAGE_QUOTES'}],market_median:null};
  return {decision:'CREATE',mutations:[{type:'CREATE_EVENT',price:targetPrice,poster_url:poster,price_basis:marketMedian?'FRESH_EXACT_EVENT_COMPETITOR_MEDIAN':'GOVERNED_FALLBACK'}],market_median:marketMedian};
 }
 function plan(input={}){
- const out=bool(input.exists_in_canonical)?planExisting(input):planNew(input);
+ const out=input.identity_hold===true?{decision:'HOLD',mutations:[],holds:[text(input.identity_hold_reason)||'AMBIGUOUS_CANONICAL_IDENTITY']}:bool(input.exists_in_canonical)?planExisting(input):planNew(input);
  return {schema_version:VERSION,...out,authority:{scanner_production_writes:0,writer:'GOVERNED_ADMIN_ONLY',exact_readback_required:true}};
 }
 module.exports={VERSION,median,nonPriceMutations,planExisting,planNew,plan};

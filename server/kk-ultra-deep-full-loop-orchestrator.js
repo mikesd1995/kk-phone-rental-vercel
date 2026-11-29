@@ -9,7 +9,7 @@ const Completion=require('./kk-ultra-deep-full-loop-completion-gate.js');
 
 const VERSION='KK_ULTRA_DEEP_FULL_LOOP_ORCHESTRATOR_V1';
 function text(v){return String(v==null?'':v).trim();}
-function num(v){const n=Number(v);return Number.isFinite(n)?n:null;}
+function num(v){if(typeof v!=='number'&&!(typeof v==='string'&&v.trim()))return null;const n=Number(v);return Number.isFinite(n)?n:null;}
 function eventKey(v={}){return text(v.event_key||v.candidate_id||v.event_id||v.title);}
 function sameEvent(a={},b={}){
  const ad=text(a.event_date),bd=text(b.event_date);
@@ -94,6 +94,8 @@ function completionCandidate(candidate,meta={}){
 }
 async function run(input={},options={}){
  const discovery=input.discovery||{};
+ const auditPreflight=Completion.auditQueueReconciliation(input);
+ if(!auditPreflight.complete) return {version:VERSION,status:'BLOCKED_AUDIT_RECONCILIATION',month:text(discovery.month||input.month),rows:[],acceptance:{complete:false,blockers:['AUDIT_LEAD_TO_CANDIDATE_RECONCILIATION_INCOMPLETE'],audit_reconciliation:auditPreflight,production_completion_claim_allowed:false},production_writes:0,production_completion_claim_allowed:false};
  const candidates=Array.isArray(input.candidates)&&input.candidates.length?input.candidates:(Array.isArray(discovery.candidates)?discovery.candidates:[]);
  const rows=[];let writes=0;
  for(const candidate of candidates){
@@ -105,7 +107,7 @@ async function run(input={},options={}){
   if(text(ctx.existing.event_id)){
    const plan=updatePlan(candidate,input,ctx,policy);
    let receipt=null;
-   if(plan.actions.length&&typeof options.existingEventWriterFn==='function'){
+   if(plan.actions.length&&options.executeWrites===true&&typeof options.existingEventWriterFn==='function'){
     receipt=await options.existingEventWriterFn({candidate,existing:ctx.existing,plan,policy});
     if(receipt&&receipt.readback_verified===true) writes+=plan.actions.length;
    }
@@ -125,7 +127,7 @@ async function run(input={},options={}){
   rows.push({event_key:eventKey(candidate),status:receipt&&receipt.readback_verified?'CREATED_VERIFIED':promotion.status,policy,commercial,final_pricing:finalPricing,promotion,receipt,
    completion:completionCandidate(candidate,{verified:commercial.status==='READY_FOR_FINAL_VERIFIER',competitor_evidence:commercial.pricing.evidence||[],fallback_applied:commercial.pricing.proposal&&commercial.pricing.proposal.proposal_available===true,proposal_source:commercial.pricing.proposal&&commercial.pricing.proposal.proposal_source,final_price:finalPricing.final_prices&&finalPricing.final_prices[0]&&finalPricing.final_prices[0].override_price,poster_verified:!!p.verified,poster_url:p.image_url,publish_required:promotion.status==='READY_FOR_GOVERNED_ADMIN_CREATE',governed_publish:!!(receipt&&receipt.readback_verified),production_readback:!!(receipt&&receipt.readback_verified)})});
  }
- const acceptance=Completion.evaluate({discovery,candidates:rows.map(r=>r.completion),terminal_dispositions:input.terminal_dispositions||[],verified_candidate_count:input.verified_candidate_count,final_report_ready:true});
+ const acceptance=Completion.evaluate({discovery,candidates:rows.map(r=>r.completion),terminal_dispositions:input.terminal_dispositions||[],verified_candidate_count:input.verified_candidate_count,final_report_ready:true,audit_discovery_leads:input.audit_discovery_leads,candidate_queue_readback:input.candidate_queue_readback,candidate_queue_readback_verified:input.candidate_queue_readback_verified,terminal_dispositions_verified:input.terminal_dispositions_verified});
  return {version:VERSION,status:acceptance.complete?'COMPLETE':'INCOMPLETE',month:text(discovery.month||input.month),rows,acceptance,production_writes:writes,production_completion_claim_allowed:acceptance.production_completion_claim_allowed===true};
 }
 module.exports={VERSION,eventKey,sameEvent,contextFor,competitorRowsFor,posterRowsFor,currentPrice,policyInput,updatePlan,completionCandidate,run};

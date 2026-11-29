@@ -55,7 +55,7 @@ function scenario(t,options={}){
    if(Object.hasOwn(options,'snapshotFailureValue'))throw options.snapshotFailureValue;
    throw Object.assign(new Error('opaque snapshot provider failure'),{code:'FIXTURE_SNAPSHOT_FAILED',body:{private:'must not escape'}});
   }
-  return {events:rows.map(x=>({...x})),web_ready:rows.map(x=>({...x})),web_packages:rows.flatMap(x=>(x.event_price_overrides||[]).map(p=>({event_id:x.event_id,template_id:p.template_id,package_id:p.template_id,price:options.createReadbackMismatch&&x.event_id.startsWith('NEW')?1:p.override_price,package_status:p.active_override?'available':'hidden'}))),packages:templates,assets:[{asset_type:'phone',status:'ready'}],bookings:[],visibility_locks:[]};
+  return {events:rows.map(x=>({...x})),web_ready:rows.map(x=>({...x})),web_packages:rows.flatMap(x=>(x.event_price_overrides||[]).map(p=>({event_id:x.event_id,template_id:p.template_id,package_id:p.template_id,price:options.createReadbackMismatch&&x.event_id.startsWith('NEW')?1:p.override_price,package_status:p.active_override?'available':'hidden'}))),packages:options.packageTemplates||templates,assets:[{asset_type:'phone',status:'ready'}],bookings:[],visibility_locks:[]};
  };
  PublicWeb.fetchPage=async address=>{assert.equal(address,discoveryCandidate.source_url);return html;};
  PublicWeb.runDdgsSearch=async()=>[];
@@ -367,4 +367,36 @@ test('actual Direct handler accepts YYYY-MM, blocks malformed months before prov
  const unauthenticated=await callGuard({action:'ultraDeepDirectRun',month:'2026-11',commit:true});
  assert.equal(unauthenticated.status,401);
  assert.equal(providerCalls,1);
+});
+
+test('V2 update readback requires the exact event ID and explicit visibility state',()=>{
+ const action={mutation:{type:'UPDATE_VISIBILITY'},admin:{event_id:'E1',active_on_web:false}};
+ for(const event of [{},{event_id:'E1'},{event_id:'OTHER',active_on_web:false},{event_id:'E1',active_on_web:'false'}])assert.equal(Writer.exactMatch(action,{event}),false);
+ assert.equal(Writer.exactMatch(action,{event:{event_id:'E1',active_on_web:false}}),true);
+ const venue={mutation:{type:'UPDATE_VENUE'},admin:{event_id:'E1',venue:'Hall'}};
+ assert.equal(Writer.exactMatch(venue,{event:{event_id:'OTHER',venue:'Hall'}}),false);
+});
+test('V2 price readback cannot substitute a same-type package of another model',()=>{
+ const action={mutation:{type:'UPDATE_PRICE',package_type:'phone_only'},admin:{event_id:'E1',template_id:'TPL-X500',override_price:1090}};
+ const row={event_id:'E1',package_id:'E1-TPL-X500',package_type:'phone_only',price:1090};
+ const other={...row,package_id:'E1-TPL-X300'};
+ for(const packages of [[other],[{...row,event_id:'OTHER'}],[row,row],[{...row,template_id:'TPL-X300'}],[{...row,package_type:'phone_lens_bundle'}]])assert.equal(Writer.exactMatch(action,{event:{event_id:'E1'},packages}),false);
+ assert.equal(Writer.exactMatch(action,{event:{event_id:'E1'},packages:[other,row]}),true);
+});
+test('V2 rejects invalid price and visibility mutations before transport',()=>{
+ const decision={canonical_event_id:'E1'};
+ for(const to of [null,0,-1,true,[],Infinity,''])assert.throws(()=>Writer.mapMutation({type:'UPDATE_PRICE',package_type:'phone_only',template_id:'TPL-X500',to},decision));
+ assert.throws(()=>Writer.mapMutation({type:'UPDATE_VISIBILITY',to:'false'},decision));
+});
+test('legacy create refuses ambiguous templates and absent approved lens price',()=>{
+ const decision={title:'Fixture',event_date:'2026-11-20',verified_venue:'Hall'};
+ const mutation={price:690,poster_url:'https://offline.invalid/p.jpg'};
+ for(const catalog of [[...templates,{template_id:'P2',package_type:'phone_only',standard_price:1090}],[...templates,{template_id:'L2',package_type:'lens_only',standard_price:400}],[templates[0],{...templates[1],standard_price:null},templates[2]],[templates[0],{...templates[1],template_id:'P'},templates[2]]])assert.throws(()=>Writer.createPlan(decision,mutation,catalog),e=>e.code==='V2_CREATE_PACKAGE_IDENTITY_REQUIRED');
+ assert.equal(Writer.createPlan(decision,mutation,templates).admin_payload.event_price_overrides.length,3);
+});
+test('Direct preflights an ambiguous create catalogue before any earlier update',async t=>{
+ const s=scenario(t,{updates:1,creates:1,packageTemplates:[...templates,{template_id:'P2',package_type:'phone_only',standard_price:1090}]});
+ const out=await s.run();
+ assert.equal(out.status,'BLOCKED_V2_CREATE_PREFLIGHT');
+ assert.equal(out.production_writes,0);assert.equal(s.calls.length,0);
 });
