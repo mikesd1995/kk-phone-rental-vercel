@@ -450,3 +450,18 @@ test('real operational discovery requires native audit queue proof before any wr
  const result=await s.run();
  assert.equal(result.status,'BLOCKED_NATIVE_AUDIT_QUEUE_RECEIPT');assert.equal(result.production_writes,0);assert.deepEqual(s.calls,[]);assert.equal(s.planningSnapshots.length,0);
 });
+
+test('authenticated direct and smart read-only responses succeed only with explicit zero-write ready result',async t=>{
+ isolate(t);process.env.KK_ADMIN_PIN=env.KK_ADMIN_PIN;
+ const original=Direct.run;let response={status:'V2_READ_ONLY_READY',v2_read_only:{status:'READY'},production_writes:0};
+ Direct.run=async()=>response;t.after(()=>{Direct.run=original;});
+ for(const action of ['ultraDeepDirectRun','smartLoopRun']){
+  const good=await callGuard({action,month:'2026-11'},env.KK_ADMIN_PIN);assert.equal(good.status,200);assert.equal(good.body.ok,true);
+  const commit=await callGuard({action,month:'2026-11',commit:true},env.KK_ADMIN_PIN);assert.equal(commit.status,409);assert.equal(commit.body.ok,false);
+ }
+ for(const bad of [{status:'V2_READ_ONLY_READY',v2_read_only:{status:'READY'}},{status:'V2_READ_ONLY_READY',v2_read_only:{status:'HOLD'},production_writes:0},{status:'COMPLETE',v2_read_only:{status:'READY'},production_writes:0}]){
+  response=bad;const out=await callGuard({action:'ultraDeepDirectRun',month:'2026-11'},env.KK_ADMIN_PIN);assert.equal(out.status,409);
+ }
+ response={status:'V2_READ_ONLY_READY',v2_read_only:{status:'READY'},production_writes:1};
+ const bad=await callGuard({action:'ultraDeepDirectRun',month:'2026-11'},env.KK_ADMIN_PIN);assert.equal(bad.status,500);assert.equal(bad.body.error_code,'READ_ONLY_WRITE_INVARIANT_BROKEN');
+});

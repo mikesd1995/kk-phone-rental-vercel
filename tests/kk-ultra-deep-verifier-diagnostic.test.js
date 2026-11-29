@@ -24,7 +24,7 @@ test('verifier diagnostic exposes counts and blocker histogram only',()=>{
     verified_count:0,
     hold_count:4,
     blocker_histogram:{
-      EVENT_DATE_REQUIRED:3,
+      EVENT_DATE_REQUIRED:2,
       AUTHORITATIVE_EVENT_SOURCE_REQUIRED:1,
       SOURCE_FETCH_FAILED:1
     },

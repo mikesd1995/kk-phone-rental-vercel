@@ -189,8 +189,8 @@ test('owner approval draft is event-scoped, source-bound and review-only; protec
  const Review=require('../server/kk-ultra-deep-owner-price-review.js');
  const id='TPL-VIVO-X500-PRO-MAX-PHONE',candidate={event_key:'E1',event_date:'2026-12-07',title:'Fixture Fanmeet',venue:'Hall'};
  const now=Date.parse('2026-11-29T12:00:00Z'),observed_at=new Date(now-1000).toISOString();
- const quotes=['minibestt','fundaybuddy','thisisyour3'].map((shop,i)=>({competitor_id:shop,event_key:'E1',event_date:candidate.event_date,template_id:id,price:990+i*100,source_url:'https://x.com/'+shop+'/status/'+(123+i),source_post_id:String(123+i),source_body_sha256:'a'.repeat(64),source_verified:true,source_kind:'X_POST_METADATA',observed_at,exact_event:true}));
- const existing={event_id:'EVT1',event_date:candidate.event_date,packages:[{template_id:id,price:890,package_status:'available',active_override:true}]};
+ const quotes=['minibestt','fundaybuddy','thisisyour3'].map((shop,i)=>({competitor_id:shop,event_key:'E1',event_date:candidate.event_date,template_id:id,package_type:'PHONE_ONLY',price:990+i*100,source_url:'https://x.com/'+shop+'/status/'+(123+i),source_post_id:String(123+i),source_body_sha256:'a'.repeat(64),source_verified:true,source_kind:'X_POST_METADATA',observed_at,exact_event:true}));
+ const existing={event_id:'EVT1',event_date:candidate.event_date,packages:[{template_id:id,package_id:'EVT1-'+id,price:890,package_status:'available',active_override:true}]};
  const input={candidate,snapshot:{packages:sixCatalog},existing,verifiedRowsByTemplate:{[id]:quotes},now};
  const out=Review.buildReview(input),draft=out.approval_draft;
  assert.equal(draft.status,'PENDING_OWNER_REVIEW');assert.equal(draft.native_approval_verified,false);assert.equal(draft.write_allowed,false);
@@ -198,7 +198,7 @@ test('owner approval draft is event-scoped, source-bound and review-only; protec
  assert.equal(draft.prices[0].evidence[0].source_body_sha256,'a'.repeat(64));assert.equal(draft.request_digest.length,64);
  assert.equal(Review.buildReview({...input,verifiedRowsByTemplate:{[id]:[...quotes].reverse()}}).approval_draft.request_digest,draft.request_digest);
  assert.notEqual(Review.buildReview({...input,existing:{...existing,packages:[{...existing.packages[0],price:990}]}}).approval_draft.request_digest,draft.request_digest);
- for(const patch of [{priceLocked:true},{hidden:true},{identityHold:true},{now:now+86400001},{snapshot:{packages:sixCatalog.map(x=>x.template_id===id?{...x,lens_group:'WRONG'}:x)}},{verifiedRowsByTemplate:{[id]:[quotes[0],quotes[0],quotes[0]]}}]){
+ for(const patch of [{priceLocked:true},{hidden:true},{identityHold:true},{now:now+86400001},{snapshot:{packages:sixCatalog.map(x=>x.template_id===id?{...x,lens_group:'WRONG'}:x)}},{verifiedRowsByTemplate:{[id]:[quotes[0],quotes[0],quotes[0]]}},{verifiedRowsByTemplate:{[id]:quotes.map(q=>({...q,package_type:'PHONE_LENS_BUNDLE'}))}},{existing:{...existing,packages:[{...existing.packages[0],package_id:'OTHER-'+id}]}}]){
   const blocked=Review.buildReview({...input,...patch});assert.equal(blocked.approval_draft,null);assert.equal(blocked.rows.find(x=>x.template_id===id).recommendation,null);
  }
  assert.equal(Review.buildReview({...input,existing:null}).approval_draft,null,'new event requires all five verified package quotes');

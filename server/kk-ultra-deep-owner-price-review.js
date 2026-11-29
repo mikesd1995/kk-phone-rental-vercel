@@ -39,6 +39,8 @@ function scopedEvidence(rows,candidate,id,now){
  for(const row of Array.isArray(rows)?rows:[]){
   if(!row||!money(row.price)||row.source_verified!==true||row.source_kind!=='X_POST_METADATA'||row.exact_event!==true||
     text(row.event_key)!==text(candidate.event_key||candidate.candidate_id)||text(row.event_date)!==text(candidate.event_date)||text(row.template_id)!==id)continue;
+  const type=text(row.package_type).toUpperCase();
+  if(id.endsWith('-PHONE')?!['PHONE_ONLY','PHONE'].includes(type):!['PHONE_LENS','PHONE_LENS_BUNDLE','BUNDLE'].includes(type))continue;
   const post=Pricing.postIdentity(row.source_url),age=now-Date.parse(row.observed_at);
   if(!post||post.shop!==text(row.competitor_id).toLowerCase()||post.id!==text(row.source_post_id)||!(/^[a-f0-9]{64}$/).test(text(row.source_body_sha256))||!Number.isFinite(age)||age<0||age>PRICE_EVIDENCE_AGE)continue;
   if(sellers.has(post.shop)&&Number(sellers.get(post.shop).price)!==Number(row.price))conflict.add(post.shop);
@@ -71,7 +73,7 @@ function buildReview({candidate={},snapshot={},existing=null,verifiedRowsByTempl
  const rows=VISIBLE_TEMPLATES.map((template_id,i)=>{
   const catalogue=templates.filter(p=>p&&p.active===true&&text(p.template_id)===template_id);
   const matches=current.filter(p=>p&&text(p.template_id)===template_id);
-  const currentRow=matches.length===1?matches[0]:null;
+  const currentRow=matches.length===1&&text(matches[0].package_id)===text(existing&&existing.event_id)+'-'+template_id?matches[0]:null;
   const allowedCatalogue=catalogue.length===1&&exactTemplate(catalogue[0],template_id);
   const market=scopedEvidence(verifiedRowsByTemplate[template_id],candidate,template_id,now);
   const prices=market.map(p=>Number(p.price)).sort((a,b)=>a-b);
