@@ -64,3 +64,46 @@ test('distinct operational subevent remains separate candidate',()=>{const x=Sub
 test('child external evidence may strengthen parent external score but never internal outcomes',()=>{const x=Subevent.aggregate({social_engagement:55},[{external_scoring:{social_engagement:90,fandom_photo_intent:95,kk_booking_count:99}}]);assert.equal(x.external_scoring.social_engagement,90);assert.equal(x.external_scoring.fandom_photo_intent,95);assert.equal(x.external_scoring.kk_booking_count,undefined);assert.equal(x.internal_business_signals_affect_score,false);});
 
 test('durable OWNER_KEEP history reason protects monthly requalification',()=>{const r=Requal.requalify({external_scoring:{competitor_rental_activity:5,social_engagement:5,ticket_demand:5,fandom_photo_intent:5,venue_capture_value:5,historical_market_rental:5},owner_keep:true,active_on_web:true,owner_monthly_reconciliation_apply:true});assert.equal(r.decision,'OWNER_KEEP');assert.equal(r.apply_visibility_change,false);});
+
+const sixCatalog=[
+ ['TPL-VIVO-X300-PRO-PHONE','VIVO_X300_PRO','phone_only','NONE',590],
+ ['TPL-ZEISS-2-35X-LENS','NONE','lens_only','ZEISS_2_35X',390],
+ ['TPL-VIVO-X300-PRO-BUNDLE','VIVO_X300_PRO','phone_lens_bundle','ZEISS_2_35X',690],
+ ['TPL-VIVO-X500-PRO-MAX-PHONE','VIVO_X500_PRO_MAX','phone_only','NONE',890],
+ ['TPL-VIVO-X500-PRO-MAX-BUNDLE-200MM','VIVO_X500_PRO_MAX','phone_lens_bundle','ZEISS_2_35X',1090],
+ ['TPL-VIVO-X500-PRO-MAX-BUNDLE-400MM','VIVO_X500_PRO_MAX','phone_lens_bundle','ZEISS_400MM',1390]
+].map(([template_id,model_group,package_type,lens_group,standard_price])=>({template_id,model_group,package_type,lens_group,standard_price,active:true}));
+test('scoped price evidence requires exact day and template, three distinct consistent shops',()=>{
+ const c={event_key:'E1',event_date:'2026-12-07'},p={template_id:'TPL-X500',package_type:'phone_only'};
+ const row=(shop,price,extra={})=>({competitor_id:shop,event_key:'E1',event_date:'2026-12-07',template_id:'TPL-X500',package_type:'PHONE_ONLY',price,source_url:'https://example.test/'+shop,exact_event:true,...extra});
+ const rows=[row('a',990),row('b',1090),row('c',1190),row('a',990),row('other',490,{template_id:'TPL-X300'}),row('old',490,{event_date:'2026-12-06'}),row('unscoped',490,{template_id:''})];
+ assert.equal(Adapter.scopedPriceEvidence(c,p,rows).length,3);
+ assert.deepEqual(Adapter.scopedPriceEvidence(c,p,[...rows,row('a',790)]),[]);
+ assert.deepEqual(Adapter.scopedPriceEvidence(c,p,rows.slice(0,2)),[]);
+});
+test('commercial normalization preserves scoped per-template quotes and conflicting seller evidence',()=>{
+ const Prep=require('../server/kk-discovery-commercial-prep.js');
+ const c={event_key:'E1',event_date:'2026-12-07'};
+ const q={competitor_id:'shop',event_key:'E1',event_date:c.event_date,template_id:'TPL-X500',package_type:'PHONE_ONLY',price:1090,source_url:'https://example.test/quote',exact_event:true};
+ const ev=Prep.priceEvidence(c,[q,{...q,template_id:'TPL-X300',price:590},{...q,price:1190}]).evidence;
+ assert.equal(ev.length,3);assert.equal(ev[0].event_date,c.event_date);assert.equal(ev[0].template_id,'TPL-X500');
+});
+test('six-template create requires event-bound approved prices for all five visible packages and hides lens only',()=>{
+ const d={event_key:'E1',event_date:'2026-12-07',title:'Fixture',verified_venue:'Hall'};
+ const q={approved:true,event_key:d.event_key,event_date:d.event_date,prices:sixCatalog.filter(x=>x.package_type!=='lens_only').map((x,i)=>({template_id:x.template_id,price:600+i*200}))};
+ const m={type:'CREATE_EVENT',price_basis:'OWNER_APPROVED_PACKAGE_QUOTES',package_quotes:q,poster_url:'https://example.test/p.jpg'};
+ const result=Writer.createPlan(d,m,sixCatalog).admin_payload.event_price_overrides;
+ assert.equal(result.length,6);assert.equal(result.filter(x=>x.active_override).length,5);
+ for(const row of q.prices)assert.equal(result.find(x=>x.template_id===row.template_id).override_price,row.price);
+ assert.deepEqual(result.find(x=>x.template_id==='TPL-ZEISS-2-35X-LENS'),{template_id:'TPL-ZEISS-2-35X-LENS',override_price:390,active_override:false,override_note:'LENS_ONLY_HIDDEN_STORE_BASELINE'});
+ for(const bad of [{...q,approved:false},{...q,event_date:'2026-12-06'},{...q,prices:q.prices.slice(1)},{...q,prices:[q.prices[0],...q.prices.slice(0,4)]}]){
+  assert.throws(()=>Writer.createPlan(d,{...m,package_quotes:bad},sixCatalog),e=>e.code==='V2_CREATE_PACKAGE_IDENTITY_REQUIRED');
+ }
+ assert.throws(()=>Writer.createPlan(d,m,sixCatalog.map((x,i)=>i===4?{...x,lens_group:'WRONG'}:x)),e=>e.code==='V2_CREATE_PACKAGE_IDENTITY_REQUIRED');
+});
+test('multi-template policy never converts pooled scalar price into five approved package quotes',()=>{
+ const base={event_key:'E1',event_date:'2026-12-07',exact_event_verified:true,latest_official_poster_verified:true,latest_official_poster_url:'https://example.test/p.jpg',requires_package_quotes:true,competitor_prices:[690,890],governed_fallback_price:890};
+ const blocked=P.plan(base);assert.equal(blocked.decision,'HOLD');assert.ok(blocked.holds.includes('APPROVED_PACKAGE_QUOTES_REQUIRED'));
+ const q={approved:true,event_key:'E1',event_date:'2026-12-07',prices:sixCatalog.filter(x=>x.package_type!=='lens_only').map(x=>({template_id:x.template_id,price:x.standard_price}))};
+ const good=P.plan({...base,approved_package_quotes:q});assert.equal(good.decision,'CREATE');assert.deepEqual(good.mutations[0].package_quotes,q);assert.equal(good.mutations[0].price_basis,'OWNER_APPROVED_PACKAGE_QUOTES');
+});

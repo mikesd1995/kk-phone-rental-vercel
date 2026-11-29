@@ -23,7 +23,28 @@ function competitorPrices(row={}){return row.pricing&&Array.isArray(row.pricing.
 function signalValue(candidate,key,fallback=null){const n=Number(candidate&&candidate[key]);return Number.isFinite(n)?n:fallback;}
 function averagePresent(values=[]){const xs=values.filter(v=>v!==null&&v!==undefined&&Number.isFinite(Number(v))).map(Number);return xs.length?xs.reduce((a,b)=>a+b,0)/xs.length:null;}
 function competitorActivity(count){const n=Math.max(0,Number(count)||0);return n>=4?100:n===3?90:n===2?75:n===1?45:null;}
-function normalizeCandidate(candidate,snapshot,commercialRow={}){
+function canonicalPackageType(v){
+ const t=text(v).toUpperCase();
+ return ['PHONE_LENS','PHONE_LENS_BUNDLE','BUNDLE'].includes(t)?'PHONE_LENS_BUNDLE':t==='PHONE'?'PHONE_ONLY':t;
+}
+function scopedPriceEvidence(candidate={},target={},rows=[]){
+ const key=text(candidate.event_key||candidate.candidate_id),day=text(candidate.event_date),id=text(target.template_id||Production.packageTemplateId(target.package_id));
+ const type=canonicalPackageType(target.package_type);
+ if(!key||!day||!id||!['PHONE_ONLY','PHONE_LENS_BUNDLE'].includes(type))return [];
+ const shops=new Map();
+ for(const row of rows){
+  if(!row||row.exact_event!==true||text(row.event_key)!==key||text(row.event_date)!==day||text(row.template_id)!==id||canonicalPackageType(row.package_type)!==type)continue;
+  const shop=text(row.competitor_id).toLowerCase();
+  const price=(typeof row.price==='number'||(typeof row.price==='string'&&row.price.trim()))?Number(row.price):NaN;
+  let url;try{url=new URL(text(row.source_url));}catch(_){continue;}
+  if(!shop||!Number.isFinite(price)||price<=0||url.protocol!=='https:'||url.username||url.password)continue;
+  if(!shops.has(shop))shops.set(shop,{row,price,conflict:false});
+  else if(shops.get(shop).price!==price)shops.get(shop).conflict=true;
+ }
+ const valid=[...shops.values()].filter(x=>!x.conflict).map(x=>x.row);
+ return valid.length>=3?valid:[];
+}
+function normalizeCandidate(candidate,snapshot,commercialRow={},approvedPriceQuote=null){
  const events=Production.snapshotEvents(snapshot),match=matchForV2(candidate,events),existing=match.match&&match.match.event||null;
  const available=availableOnDate(snapshot,candidate.event_date);
  const exact=competitorPrices(commercialRow);
@@ -64,22 +85,26 @@ function normalizeCandidate(candidate,snapshot,commercialRow={}){
  }):null;
  const poster=posterFor(commercialRow);
  const proposal=commercialRow.pricing&&commercialRow.pricing.proposal||{};
- const priceTargets=existing?(existing.packages||[]).map(p=>({package_type:text(p.package_type).toUpperCase(),template_id:text(p.template_id||Production.packageTemplateId(p.package_id)),current_price:Number(p.price)||null,competitor_prices:exact.filter(x=>!text(x.package_type)||text(x.package_type).toUpperCase()===text(p.package_type).toUpperCase())})):[];
+ const priceTargets=existing?(existing.packages||[]).map(p=>({package_type:text(p.package_type).toUpperCase(),template_id:text(p.template_id||Production.packageTemplateId(p.package_id)),current_price:Number(p.price)||null,competitor_prices:scopedPriceEvidence(candidate,p,exact)})):[];
  return {
   event_key:text(candidate.event_key||candidate.candidate_id),title:text(candidate.title),event_date:text(candidate.event_date),verified_venue:text(candidate.venue),
   exists_in_canonical:!!existing,canonical_event_id:existing&&text(existing.event_id)||null,
   owner_hidden:existing?existing.active_on_web===false:false,tombstone_locked:existing&&existing.tombstone_locked===true,history_state:existing&&text(existing.history_state)||'',
   booking_count:existing?bookingCountForEvent(snapshot,existing.event_id):0,
   current_price:existing&&existing.packages&&existing.packages.length===1?Number(existing.packages[0].price)||null:null,
-  price_targets:priceTargets,competitor_prices:exact,current_date:existing&&text(existing.event_date)||'',verified_date:text(candidate.event_date),date_change_verified:!!existing&&text(existing.event_date)!==text(candidate.event_date),
+  price_targets:priceTargets,competitor_prices:existing?[]:exact,requires_package_quotes:(snapshot.packages||[]).filter(p=>p&&p.active!==false).length>3,approved_package_quotes:approvedPriceQuote,current_date:existing&&text(existing.event_date)||'',verified_date:text(candidate.event_date),date_change_verified:!!existing&&text(existing.event_date)!==text(candidate.event_date),
   current_venue:existing&&text(existing.venue)||'',verified_venue:text(candidate.venue),venue_change_verified:!!existing&&!!text(candidate.venue)&&text(existing.venue)!==text(candidate.venue),
   current_poster_url:existing&&text(existing.poster_image_url)||'',latest_official_poster_url:poster&&text(poster.image_url)||'',latest_official_poster_verified:!!poster,
   exact_event_verified:true,governed_fallback_price:proposal.proposal_available?Number(proposal.proposed_reference_price)||null:null,
   rentability:qualification,storefront_requalification:requalification,external_scoring:scoring,available_inventory:available
  };
 }
-function buildReadOnlyPlan({month,candidates=[],snapshot={},commercial={}}={}){
- const byKey=commercialByKey(commercial),normalized=candidates.map(c=>normalizeCandidate(c,snapshot,byKey.get(text(c.event_key||c.candidate_id))||{}));
+function buildReadOnlyPlan({month,candidates=[],snapshot={},commercial={},approvedPackageQuotes=[]}={}){
+ const byKey=commercialByKey(commercial);
+ const normalized=candidates.map(c=>{
+  const key=text(c.event_key||c.candidate_id),matches=(Array.isArray(approvedPackageQuotes)?approvedPackageQuotes:[]).filter(q=>q&&text(q.event_key)===key&&text(q.event_date)===text(c.event_date));
+  return normalizeCandidate(c,snapshot,byKey.get(key)||{},matches.length===1?matches[0]:null);
+ });
  // Existing canonical events remain eligible for maintenance. New candidates must pass the external-demand publish gate.
  const selected=normalized.filter(c=>c.exists_in_canonical||c.rentability.decision==='FULL_LOOP');
  const excluded=normalized.filter(c=>!selected.includes(c)).map(c=>({
@@ -97,4 +122,4 @@ function buildReadOnlyPlan({month,candidates=[],snapshot={},commercial={}}={}){
    plan,production_writes:0
  };
 }
-module.exports={VERSION,statusActive,bookingCountForEvent,availableOnDate,matchForV2,normalizeCandidate,buildReadOnlyPlan};
+module.exports={VERSION,statusActive,bookingCountForEvent,availableOnDate,matchForV2,canonicalPackageType,scopedPriceEvidence,normalizeCandidate,buildReadOnlyPlan};

@@ -5,11 +5,11 @@ const MIN_EXACT_COMPETITORS=3;
 const MIN_PUBLISH_SCORE=7;
 
 function text(v){return String(v==null?'':v).trim();}
-function money(v){const n=Number(v);return Number.isFinite(n)&&n>0?n:null;}
+function money(v){if(typeof v!=='number'&&!(typeof v==='string'&&v.trim()))return null;const n=Number(v);return Number.isFinite(n)&&n>0?n:null;}
 function score(v){const n=Number(v);return Number.isFinite(n)&&n>=0&&n<=10?n:null;}
 function httpsUrl(v){try{const u=new URL(text(v));return u.protocol==='https:'?u.toString():'';}catch(_){return '';}}
 function median(values=[]){const a=values.map(Number).filter(Number.isFinite).sort((x,y)=>x-y);if(!a.length)return null;const m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2;}
-function normalizeCompetitor(row={}){return {competitor_id:text(row.competitor_id||row.account||row.shop),event_key:text(row.event_key),package_type:text(row.package_type).toUpperCase(),price:money(row.price),source_url:httpsUrl(row.source_url),observed_at:text(row.observed_at),exact_event:row.exact_event===true};}
+function normalizeCompetitor(row={}){return {competitor_id:text(row.competitor_id||row.account||row.shop),event_key:text(row.event_key),package_type:text(row.package_type).toUpperCase(),template_id:text(row.template_id),event_date:text(row.event_date),price:money(row.price),source_url:httpsUrl(row.source_url),observed_at:text(row.observed_at),exact_event:row.exact_event===true};}
 function normalizeReference(row={},kind='COMPARABLE_EVENT'){return {reference_id:text(row.reference_id||row.event_key||row.package_id),package_type:text(row.package_type).toUpperCase(),price:money(row.price),source_url:httpsUrl(row.source_url),reference_kind:text(row.reference_kind||kind).toUpperCase(),approved:row.approved===true};}
 
 function rentalFitScore(candidate={},input={}){
@@ -54,7 +54,7 @@ function publishEligibility(candidate={},input={}){
 function priceEvidence(candidate={},rows=[]){
  const key=text(candidate.event_key||candidate.candidate_id);
  const normalized=rows.map(normalizeCompetitor).filter(r=>r.exact_event&&r.event_key===key&&r.competitor_id&&r.price&&r.source_url);
- const byCompetitor=new Map();for(const r of normalized){const k=r.competitor_id.toLowerCase()+'|'+r.package_type;if(!byCompetitor.has(k))byCompetitor.set(k,r);}
+ const byCompetitor=new Map();for(const r of normalized){const k=r.competitor_id.toLowerCase()+'|'+r.package_type+(r.template_id?'|'+r.template_id+'|'+r.event_date+'|'+r.price:'');if(!byCompetitor.has(k))byCompetitor.set(k,r);}
  const unique=[...byCompetitor.values()];const shops=new Set(unique.map(r=>r.competitor_id.toLowerCase()));const prices=unique.map(r=>r.price);const n=shops.size;
  return {evidence_type:'EXACT_EVENT_COMPETITOR_PRICE',minimum_independent_competitors:MIN_EXACT_COMPETITORS,independent_competitors:n,complete:n>=MIN_EXACT_COMPETITORS,market_median:prices.length?median(prices):null,market_min:prices.length?Math.min(...prices):null,market_max:prices.length?Math.max(...prices):null,evidence:unique};
 }

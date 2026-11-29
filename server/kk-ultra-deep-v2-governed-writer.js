@@ -74,8 +74,41 @@ async function execute(plan={},options={}){
  }
  return result('COMPLETE');
 }
+const KK_CATALOG=Object.freeze({
+ 'TPL-VIVO-X300-PRO-PHONE':['VIVO_X300_PRO','phone_only','NONE'],
+ 'TPL-ZEISS-2-35X-LENS':['NONE','lens_only','ZEISS_2_35X'],
+ 'TPL-VIVO-X300-PRO-BUNDLE':['VIVO_X300_PRO','phone_lens_bundle','ZEISS_2_35X'],
+ 'TPL-VIVO-X500-PRO-MAX-PHONE':['VIVO_X500_PRO_MAX','phone_only','NONE'],
+ 'TPL-VIVO-X500-PRO-MAX-BUNDLE-200MM':['VIVO_X500_PRO_MAX','phone_lens_bundle','ZEISS_2_35X'],
+ 'TPL-VIVO-X500-PRO-MAX-BUNDLE-400MM':['VIVO_X500_PRO_MAX','phone_lens_bundle','ZEISS_400MM']
+});
+function exactCatalogQuotes(decision,mutation,active){
+ const fail=()=>{throw Object.assign(new Error('complete approved event-scoped package quotes required'),{code:'V2_CREATE_PACKAGE_IDENTITY_REQUIRED'});};
+ const q=mutation.package_quotes;
+ if(!q||q.approved!==true||mutation.price_basis!=='OWNER_APPROVED_PACKAGE_QUOTES'||!text(decision.event_key)||text(q.event_key)!==text(decision.event_key)||text(q.event_date)!==text(decision.event_date)||!Array.isArray(q.prices))fail();
+ const ids=Object.keys(KK_CATALOG),seen=new Set();
+ if(active.length!==ids.length)fail();
+ for(const row of active){
+  const id=text(row.template_id||row.package_id),spec=KK_CATALOG[id];
+  if(row.active!==true||!spec||seen.has(id)||text(row.model_group)!==spec[0]||text(row.package_type).toLowerCase()!==spec[1]||text(row.lens_group)!==spec[2])fail();
+  seen.add(id);
+ }
+ const visible=ids.filter(id=>KK_CATALOG[id][1]!=='lens_only'),quotes=new Map();
+ if(q.prices.length!==visible.length)fail();
+ for(const row of q.prices){
+  if(!row||!visible.includes(text(row.template_id))||quotes.has(text(row.template_id))||!positivePrice(row.price))fail();
+  quotes.set(text(row.template_id),Number(row.price));
+ }
+ const lens=active.find(row=>text(row.template_id)==='TPL-ZEISS-2-35X-LENS');
+ if(!lens||!positivePrice(lens.standard_price))fail();
+ return ids.map(id=>({template_id:id,override_price:quotes.has(id)?quotes.get(id):Number(lens.standard_price),active_override:quotes.has(id),override_note:quotes.has(id)?'OWNER_APPROVED_EVENT_PACKAGE_QUOTE':'LENS_ONLY_HIDDEN_STORE_BASELINE'}));
+}
 function createPlan(decision={},mutation={},packageTemplates=[]){
  const active=(Array.isArray(packageTemplates)?packageTemplates:[]).filter(p=>p&&p.active!==false);
+ if(active.length>3||mutation.package_quotes!==undefined){
+  const prices=exactCatalogQuotes(decision,mutation,active);
+  return {status:'READY_FOR_GOVERNED_ADMIN_CREATE',admin_action:'createEvent',admin_payload:{action:'createEvent',event_name:text(decision.title),event_date:text(decision.event_date),venue:text(decision.verified_venue),poster_url:text(mutation.poster_url),status:'open',active_on_web:true,note:'ULTRA_DEEP_V2_OWNER_APPROVED_PACKAGE_CREATE',event_price_overrides:prices},duplicate_guard_required:true,exact_storefront_readback_required:true,pricing_status:mutation.price_basis,needs_price_recheck:false};
+ }
  const groups={phone:active.filter(p=>text(p.package_type).toLowerCase()==='phone_only'),lens:active.filter(p=>text(p.package_type).toLowerCase()==='lens_only'),bundle:active.filter(p=>text(p.package_type).toLowerCase()==='phone_lens_bundle')};
  const ids=Object.fromEntries(Object.entries(groups).map(([key,rows])=>[key,rows.length===1?text(rows[0].template_id||rows[0].package_id):'']));
  // Legacy 3-template create cannot safely infer per-model/lens quotes in a multi-template catalogue.
