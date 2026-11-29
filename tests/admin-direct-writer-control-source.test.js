@@ -134,3 +134,16 @@ test('live reconciled shard actions preserve production OIDC and read-only bound
  assert.match(c,/kk_ultra_deep_scan_shards/);assert.match(c,/method:"GET"/);assert.match(c,/read_only:true/);
  for(const block of [a,b,c])assert.doesNotMatch(block,/createBooking|updateEvent|googleapis\.com/);
 });
+
+test('historical shard migrations are tracked under provider-applied versions, not duplicate draft filenames',()=>{
+ const directory=path.join(__dirname,'..','supabase','migrations');
+ const names=fs.readdirSync(directory);
+ for(const stale of ['20261010002000_ultradeep_readonly_scan_shards.sql','20261010162000_ultradeep_readonly_shard_privilege_lockdown.sql'])assert.equal(names.includes(stale),false);
+ const schema=fs.readFileSync(path.join(directory,'20261010155350_kk_ultradeep_shard_readonly_runtime_20261010.sql'),'utf8');
+ const acl=fs.readFileSync(path.join(directory,'20261010155501_kk_ultradeep_shard_service_role_immutable_acl_20261010.sql'),'utf8');
+ assert.match(schema,/kk_ultra_deep_sharded_readonly_check/);assert.match(schema,/commit=false and production_writes=0/);
+ assert.match(schema,/SHARD_IMMUTABLE_CONFLICT/);assert.match(schema,/security definer set search_path=''/);
+ assert.match(schema,/revoke all on function public\.kk_ultra_deep_scan_shard_insert/);
+ assert.match(acl,/from public, anon, authenticated, service_role/);assert.match(acl,/grant select, insert on table public\.kk_ultra_deep_scan_shards to service_role/);
+ assert.doesNotMatch(acl,/grant\s+(?:all|update|delete|truncate)\b/i);
+});
