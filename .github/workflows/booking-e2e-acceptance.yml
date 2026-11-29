@@ -10,6 +10,15 @@ on:
       - 'server/line-booking-intake.js'
       - 'server/line-booking-owner-approval.js'
       - 'server/line-booking-deadline.js'
+      - 'server/line-booking-native-consent.js'
+      - 'server/line-initial-durable-outbox.js'
+      - 'server/line-owner-durable-outbox.js'
+      - 'server/kk-line-booking-test-admission.js'
+      - 'server/kk-line-booking-test-target.js'
+      - 'server/kk-line-identity.js'
+      - 'api/line-webhook.js'
+      - 'tests/fixtures/line-initial-outbox-harness.js'
+      - 'tests/fixtures/booking-admission/**'
       - 'server/kk-line-messaging-api.js'
       - 'apps-script/Code.gs'
       - 'apps-script/staging/Code.gs'
@@ -50,6 +59,16 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Reject ambient live credentials before any test
+        shell: bash
+        run: |
+          for var in KK_LINE_BOOKING_AUTOMATION_ENABLED LINE_CHANNEL_ACCESS_TOKEN LINE_CHANNEL_SECRET KK_ADMIN_API_KEY KK_ADMIN_SCRIPT_URL KK_INBOX_SUPABASE_SERVICE_ROLE_KEY KK_LINE_NATIVE_CONSENT_DISPATCH_SECRET KK_LINE_INITIAL_OUTBOX_DISPATCH_SECRET KK_LINE_OWNER_OUTBOX_DISPATCH_SECRET; do
+            if [[ -n "${!var:-}" ]]; then
+              echo "Unexpected live configuration in offline Booking CI: $var"
+              exit 1
+            fi
+          done
+
       - name: Syntax
         run: |
           node --check server/line-booking-flex.js
@@ -57,6 +76,9 @@ jobs:
           node --check server/line-booking-intake.js
           node --check server/line-booking-owner-approval.js
           node --check server/line-booking-deadline.js
+          node --check server/line-booking-native-consent.js
+          node --check server/line-initial-durable-outbox.js
+          node --check server/line-owner-durable-outbox.js
           node --check api/line-webhook.js
           node --check < apps-script/staging/Code.gs
           node --check < apps-script/Code.gs
@@ -76,6 +98,14 @@ jobs:
             tests/line-booking-locked-intake-v4.test.js \
             tests/line-booking-intake.test.js \
             tests/line-booking-inbox-tee.test.js \
+            tests/line-booking-prefill-v2.test.js \
+            tests/line-booking-native-consent.test.js \
+            tests/line-booking-native-consent-gas.test.js \
+            tests/line-booking-initial-outbox.test.js \
+            tests/line-booking-initial-outbox-gas.test.js \
+            tests/line-booking-initial-outbox-integration.test.js \
+            tests/line-booking-test-admission-integration.test.js \
+            tests/line-booking-inbox-safety-integration.test.js \
             tests/line-webhook.test.js \
             tests/line-webhook-raw-body.test.js \
             tests/same-day-inventory-date-normalization.test.js \
