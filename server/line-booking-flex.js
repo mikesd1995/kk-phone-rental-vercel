@@ -62,4 +62,4 @@ function buildBookingFlex({event={}, package:pkg={}, customer={}, booking={}}={}
   if(image) contents.hero={type:'image',url:image,size:'full',aspectRatio:'20:13',aspectMode:'cover'};
   return {type:'flex',altText:((recorded?'รับคำขอเช่าแล้ว • ':'ได้รับข้อความสอบถาม • ')+name).slice(0,400),contents};
 }
-module.exports={buildBookingFlex,httpsImageUrl};
+module.exports={buildBookingFlex,httpsImageUrl,cardText};
