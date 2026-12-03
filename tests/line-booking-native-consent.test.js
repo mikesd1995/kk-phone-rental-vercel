@@ -130,7 +130,7 @@ test('canonical GAS accepts same LINE customer only under document lock and bloc
   assert.match(body,/kkAcquireDocumentLock_\('LINE native consent receipt',12000\)/);
   assert.match(body,/String\(current\[5\]\|\|''\)\.trim\(\)!==userId/);
   assert.match(body,/kkBookingRequestIdFromNote_\(note\)!==requestId/);
-  assert.match(body,/kkLineNativeConsentAccepted_\(after\[19\]\)/);
+  assert.match(body,/kkLineNativeConsentReceiptTime_\(after\[19\]\)!==expectedTime/);
   assert.match(source,/kkLineNativeConsentApprovalReady_\(canonical\.current\[19\],decision\)/);
   assert.match(source,/kkLineNativeConsentApprovalReady_\(current\[19\],decision\)/);
   assert.match(source,/terms_confirmation_required:true,idempotent_replay:true/);

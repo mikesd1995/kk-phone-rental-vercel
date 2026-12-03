@@ -211,3 +211,16 @@ test('note editing cannot change pinned model, quote, request ID or forge native
  assert.match(updated,/TERMS_AT:2026-11-24T01:00:00\.000Z/);
  assert.doesNotMatch(updated,/TERMS_AT:2026-11-24T00:00:00\.000Z/);
 });
+
+test('ordinary note edits cannot turn ambiguous historical terms evidence into an accepted receipt',()=>{
+ const h=harness();h.create();
+ const old=h.bookings.rows[4][19];
+ const ack='TERMS_ACK_BACKEND:KK-TERMS-2026-11-06';
+ const stamp='TERMS_AT:2026-11-24T01:00:00.000Z';
+ const ambiguous=old+' | '+ack+' | '+ack+' | '+stamp;
+ const updated=h.ctx.kkBookingNoteForUpdate_('New staff note',ambiguous);
+ assert.equal(updated.split(' | ').filter(part=>part===ack).length,2);
+ const detached=old+' | '+ack+' | other note | '+stamp;
+ const detachedUpdated=h.ctx.kkBookingNoteForUpdate_('New staff note',detached);
+ assert.ok(!detachedUpdated.includes(ack+' | '+stamp));
+});
