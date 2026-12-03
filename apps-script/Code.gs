@@ -3102,9 +3102,10 @@ function kkBookingNoteForUpdate_(note, previous) {
   const clean=kkBookingNoteWithTemplate_(kkBookingNoteWithRequest_(note,kkBookingRequestIdFromNote_(old)),
     kkBookingTemplateIdFromNote_(old),kkBookingQuotedPriceFromNote_(old));
   const segments=old.split(' | ');
-  const ack=segments.includes('TERMS_ACK_BACKEND:KK-TERMS-2026-11-06');
-  const at=segments.filter(v=>/^TERMS_AT:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v));
-  return clean+(ack?' | TERMS_ACK_BACKEND:KK-TERMS-2026-11-06'+(at.length===1?' | '+at[0]:''):'');
+  // Preserve the original receipt suffix intact. Selecting individual tokens
+  // could turn duplicate or detached legacy markers into valid evidence.
+  const firstReserved=segments.findIndex(v=>/^(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(v));
+  return firstReserved<0?clean:[clean].concat(segments.slice(firstReserved)).join(' | ');
 }
 
 function kkBookingBindingMatches_(row, claim) {
@@ -4110,11 +4111,18 @@ function kkLineNativeConsentEnabled_(){
   return String(PropertiesService.getScriptProperties().getProperty('KK_LINE_NATIVE_CONSENT_V1_ENABLED')||'')==='true';
 }
 function kkLineNativeConsentMarker_(){return 'TERMS_ACK_BACKEND:KK-TERMS-2026-11-06';}
-function kkLineNativeConsentAccepted_(note){
-  return String(note||'').split(' | ').indexOf(kkLineNativeConsentMarker_())>=0;
+function kkLineNativeConsentReceiptTime_(note){
+  const segments=String(note||'').split(' | ');
+  const reserved=segments.filter(v=>/^(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(v));
+  if(reserved.length!==2 || reserved[0]!==kkLineNativeConsentMarker_() ||
+      segments[segments.indexOf(reserved[0])+1]!==reserved[1])return '';
+  const match=/^TERMS_AT:(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)$/.exec(reserved[1]);
+  if(!match)return '';
+  const time=Date.parse(match[1]);
+  return Number.isFinite(time)&&new Date(time).toISOString()===match[1]?match[1]:'';
 }
 function kkLineNativeConsentApprovalReady_(note,decision){
-  return !kkLineNativeConsentEnabled_() || decision!=='approve' || kkLineNativeConsentAccepted_(note);
+  return !kkLineNativeConsentEnabled_() || decision!=='approve' || Boolean(kkLineNativeConsentReceiptTime_(note));
 }
 function kkLineNativeConsentRequireDispatch_(payload){
   if(!kkLineNativeConsentEnabled_())throw new Error('LINE_NATIVE_CONSENT_DISABLED');
@@ -4172,11 +4180,14 @@ function kkApiAcceptLineBookingTerms_(payload){
         String(current[5]||'').trim()!==userId ||
         kkBookingRequestIdFromNote_(note)!==requestId)
       throw new Error('LINE_NATIVE_CONSENT_BOOKING_IDENTITY_OR_STATUS_MISMATCH');
-    const replay=kkLineNativeConsentAccepted_(note);
+    const existingTime=kkLineNativeConsentReceiptTime_(note);
+    const replay=Boolean(existingTime);
+    const expectedTime=existingTime||new Date().toISOString();
     if(!replay){
-      if(note.length>1200)throw new Error('LINE_NATIVE_CONSENT_NOTE_CAPACITY');
-      sh.getRange(row,20).setValue(note+' | '+kkLineNativeConsentMarker_()+
-        ' | TERMS_AT:'+new Date().toISOString());
+      // Only the verified affirmative postback can replace incomplete evidence.
+      const clean=note.split(' | ').filter(v=>!/^(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(v)).join(' | ');
+      if(clean.length>1200)throw new Error('LINE_NATIVE_CONSENT_NOTE_CAPACITY');
+      sh.getRange(row,20).setValue(clean+' | '+kkLineNativeConsentMarker_()+' | TERMS_AT:'+expectedTime);
       SpreadsheetApp.flush();
     }
     const after=sh.getRange(row,1,1,20).getValues()[0];
@@ -4184,7 +4195,8 @@ function kkApiAcceptLineBookingTerms_(payload){
         String(after[2]||'').toLowerCase().trim()!=='pending' ||
         String(after[5]||'').trim()!==userId ||
         kkBookingRequestIdFromNote_(after[19])!==requestId ||
-        !kkLineNativeConsentAccepted_(after[19]))
+        String(after[7]||'').toUpperCase().trim()!=='LINE' ||
+        kkLineNativeConsentReceiptTime_(after[19])!==expectedTime)
       throw new Error('LINE_NATIVE_CONSENT_EXACT_READBACK_FAILED');
     return {booking_id:bookingId,request_id:requestId,booking_status:'pending',
       terms_version:version,terms_confirmed:true,idempotent_replay:replay};
