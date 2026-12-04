@@ -367,6 +367,17 @@ module.exports = async function handler(req, res) {
   const envSheetId = String(process.env.GOOGLE_SHEET_ID || '').trim();
   const privateEnvSheetId = String(process.env.KK_CRM_SHEET_ID || '').trim();
   const corePrivateStrict=CorePrivacy.enabled(process.env);
+  // A scoped rehearsal must not reach the storefront's default workbook or
+  // public GViz fallback, even when inherited deployment config is incomplete.
+  const lineTestMode=process.env.KK_LINE_BOOKING_TEST_MODE;
+  const lineTestSheet=process.env.KK_LINE_BOOKING_TEST_SHEET_ID;
+  const lineTestConfigured=(lineTestMode!==undefined && lineTestMode!=='false') || lineTestSheet!==undefined;
+  if(lineTestConfigured && (lineTestMode!=='true' || !corePrivateStrict ||
+      !/^[A-Za-z0-9_-]{20,200}$/.test(lineTestSheet||'') ||
+      lineTestSheet!==envSheetId || envSheetId===DEFAULT_SHEET_ID)){
+    res.setHeader('X-KK-Sheet-Source', 'line-test-source-unverified');
+    return send(res, 503, 'LINE test data source is not verified.');
+  }
   if(!corePrivateStrict && envSheetId && privateEnvSheetId && envSheetId!==privateEnvSheetId){
     res.setHeader('X-KK-Sheet-Source', 'sheet-id-config-conflict');
     return send(res, 503, 'Public-data reader Sheet ID configuration conflicts.');

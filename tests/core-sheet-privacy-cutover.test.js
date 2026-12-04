@@ -256,3 +256,55 @@ test('invalid private transport is redacted and never authorizes provider reads'
  assert.doesNotMatch(JSON.stringify(result),/SYNTHETIC_PRIVATE_TRANSPORT_TOKEN/);
  assert.equal(preflight.classify({code:'CORE_PRIVATE_TRANSPORT_INVALID'}),'CORE_PRIVATE_TRANSPORT_INVALID');
 });
+
+test('LINE test feed rejects missing, mismatched and production workbook configuration before any provider I/O',async()=>{
+  const old=global.fetch,oldRead=privateSheets.readValues;
+  let calls=0;
+  global.fetch=privateSheets.readValues=async()=>{calls++;throw Error('PROVIDER_IO_NOT_ALLOWED');};
+  const productionSheet='12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
+  const testSheet='1SyntheticOnlyWorkbook1234567890';
+  try{
+    for(const patch of [
+      {KK_CORE_SHEET_REQUIRE_PRIVATE:undefined},
+      {KK_LINE_BOOKING_TEST_SHEET_ID:undefined},
+      {GOOGLE_SHEET_ID:undefined},
+      {GOOGLE_SHEET_ID:'different-workbook'},
+      {GOOGLE_SHEET_ID:productionSheet,KK_LINE_BOOKING_TEST_SHEET_ID:productionSheet},
+      {KK_LINE_BOOKING_TEST_MODE:'typo'},
+      {KK_LINE_BOOKING_TEST_MODE:undefined},
+    ]){
+      await envChange({...authorized,GOOGLE_SHEET_ID:testSheet,KK_LINE_BOOKING_TEST_SHEET_ID:testSheet,
+        KK_LINE_BOOKING_TEST_MODE:'true',...patch},async()=>{
+        const reply=res();
+        await publicProxy(request,reply);
+        assert.equal(reply.statusCode,503);
+        assert.equal(reply.headers['x-kk-sheet-source'],'line-test-source-unverified');
+        assert.doesNotMatch(JSON.stringify(reply),new RegExp(testSheet+'|'+productionSheet));
+      });
+    }
+    assert.equal(calls,0);
+  }finally{global.fetch=old;privateSheets.readValues=oldRead;}
+});
+
+test('LINE test feed uses only an exact pinned private fixture, never public fallback',async()=>{
+  const old=global.fetch,oldRead=privateSheets.readValues;
+  let publicCalls=0;const requested=[];
+  const testSheet='1SyntheticOnlyWorkbook1234567890';
+  global.fetch=async()=>{publicCalls++;throw Error('PUBLIC_NETWORK_NOT_ALLOWED');};
+  privateSheets.readValues=async args=>{requested.push(args.sheetId);return publicCsv.split('\n').map(row=>row.split(','));};
+  try{
+    await envChange({...authorized,GOOGLE_SHEET_ID:testSheet,KK_LINE_BOOKING_TEST_SHEET_ID:testSheet,
+      KK_LINE_BOOKING_TEST_MODE:'true'},async()=>{
+      const reply=res();
+      await publicProxy(request,reply);
+      assert.equal(reply.statusCode,200);
+      assert.equal(reply.headers['x-kk-private-reader-strict'],'1');
+      assert.deepEqual(requested,[testSheet]);
+      privateSheets.readValues=async()=>{throw Error('SYNTHETIC_READER_FAILURE');};
+      const failed=res();await publicProxy(request,failed);
+      assert.equal(failed.statusCode,503);
+      assert.equal(failed.headers['x-kk-sheet-source'],'private-read-failed');
+      assert.equal(publicCalls,0);
+    });
+  }finally{global.fetch=old;privateSheets.readValues=oldRead;}
+});
