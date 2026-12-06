@@ -1952,12 +1952,26 @@ function doPost(e) {
       (action==='createLineBookingPending' && payload && (payload.initial_notification || payload.initial_dispatch_key ||
         (typeof kkLineInitialOutboxEnabled_==='function' && kkLineInitialOutboxEnabled_())));
   };
+  const assertTestWriter=function(workbook){
+    if(!['createLineBookingPending','acceptLineBookingTerms','decideLineBookingPending',
+      'lineNativeConsentReadiness','lineInitialOutboxReadiness','lineOwnerOutboxReadiness',
+      'claimLineBookingInitialDelivery','settleLineBookingInitialDelivery',
+      'claimLineBookingDecisionDelivery','settleLineBookingDecisionDelivery'].includes(action))return false;
+    const configured=PropertiesService.getScriptProperties().getProperty('KK_LINE_BOOKING_TEST_SHEET_ID');
+    const requested=payload.line_test_sheet_id;
+    if(!configured && requested===undefined)return false;
+    if(typeof configured!=='string'||!/^[A-Za-z0-9_-]{20,200}$/.test(configured)||
+        requested!==configured||workbook.getId()!==configured||!kkLineNativeConsentEnabled_())
+      throw new Error('LINE_BOOKING_TEST_WRITER_UNVERIFIED');
+    return true;
+  };
   try {
     payload = e && e.postData && e.postData.contents ? JSON.parse(e.postData.contents) : {};
     action = String(payload.action || '').trim();
     if(action==='privateCoreRead') kkApiRequirePrivateReadKey_(payload);
     else kkApiRequireKey_(payload);
-    kkCanonicalWorkbook_();
+    const workbook=kkCanonicalWorkbook_();
+    const testWriter=assertTestWriter(workbook);
     keyOk = true;
     let result;
 
@@ -1978,7 +1992,10 @@ function doPost(e) {
       case 'createBooking': result = kkApiCreateBooking_(payload); break;
       case 'createLineBookingPending': result = kkApiCreateLineBookingPending_(payload); break;
       case 'acceptLineBookingTerms': result = kkApiAcceptLineBookingTerms_(payload); break;
-      case 'lineNativeConsentReadiness': result = kkApiLineNativeConsentReadiness_(payload); break;
+      case 'lineNativeConsentReadiness':
+        result = kkApiLineNativeConsentReadiness_(payload);
+        if(testWriter)result.line_test_writer_version='KK_LINE_TEST_WRITER_V1';
+        break;
       case 'decideLineBookingPending': result = kkApiDecideLineBookingPending_(payload); break;
       case 'lineOwnerOutboxReadiness': result = kkApiLineOwnerOutboxReadiness_(payload); break;
       case 'claimLineBookingDecisionDelivery': result = kkApiClaimLineBookingDecisionDelivery_(payload); break;

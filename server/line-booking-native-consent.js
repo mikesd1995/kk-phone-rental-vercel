@@ -100,7 +100,8 @@ async function preflightGas(env=process.env,fetchImpl=fetch,appsScriptCall){
   const proof=result&&result.data||result||{};
   if(proof.native_consent_ready!==true ||
      str(proof.native_consent_version)!=='KK_LINE_NATIVE_CONSENT_V1' ||
-     str(proof.terms_version)!==Terms.VERSION)
+     str(proof.terms_version)!==Terms.VERSION ||
+     (TestTarget.configuration(env).enabled && proof.line_test_writer_version!==TestTarget.WRITER_VERSION))
     throw Object.assign(new Error('Deployed native consent writer mismatch'),
       {code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
   return {ready:true};
@@ -124,6 +125,7 @@ async function processPostback(event,env=process.env,fetchImpl=fetch,
   if(!accepted)return {handled:true,status:'INVALID_OR_EXPIRED_CONSENT'};
   if(typeof appsScriptCall!=='function')throw Object.assign(
     new Error('Canonical consent writer unavailable'),{code:'LINE_NATIVE_CONSENT_NOT_READY'});
+  if(TestTarget.configuration(env).enabled)await preflightGas(env,fetchImpl,appsScriptCall);
   const result=await appsScriptCall({
     action:CONSENT_ACTION,
     booking_id:accepted.booking_id,request_id:accepted.request_id,

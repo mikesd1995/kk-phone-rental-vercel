@@ -12,10 +12,11 @@ const {installRuntimeWarningTracer}=require('../server/runtime-warning-tracer');
 installRuntimeWarningTracer('kk-data');
 const privateSheets = require('./lib/private-google-sheets');
 const CorePrivacy = require('../server/core-sheet-private-reader.js');
+const TestTarget = require('../server/kk-line-booking-test-target');
 const lineBookingWebhook = require('../server/line-booking-webhook');
 
 const KK_APP_VERSION = 'v16.7.0_CRM_PRO_PHASE3_9_5_4_BOOKING_STOCK_RESERVATION_FIX';
-const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
+const DEFAULT_SHEET_ID = TestTarget.PRODUCTION_SHEET_ID;
 
 const ALLOWED = {
   // Customer-facing derived feeds only. Internal package templates and event override tables
@@ -372,9 +373,7 @@ module.exports = async function handler(req, res) {
   const lineTestMode=process.env.KK_LINE_BOOKING_TEST_MODE;
   const lineTestSheet=process.env.KK_LINE_BOOKING_TEST_SHEET_ID;
   const lineTestConfigured=(lineTestMode!==undefined && lineTestMode!=='false') || lineTestSheet!==undefined;
-  if(lineTestConfigured && (lineTestMode!=='true' || !corePrivateStrict ||
-      !/^[A-Za-z0-9_-]{20,200}$/.test(lineTestSheet||'') ||
-      lineTestSheet!==envSheetId || envSheetId===DEFAULT_SHEET_ID)){
+  if(lineTestConfigured && !TestTarget.workbookId(process.env)){
     res.setHeader('X-KK-Sheet-Source', 'line-test-source-unverified');
     return send(res, 503, 'LINE test data source is not verified.');
   }
