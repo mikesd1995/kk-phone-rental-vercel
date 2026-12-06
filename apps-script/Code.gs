@@ -3099,13 +3099,20 @@ function kkBookingNoteWithTemplate_(note, templateId, quotedPrice) {
 
 function kkBookingNoteForUpdate_(note, previous) {
   const old=String(previous||'');
+  const isReceiptSegment=v=>/^(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(v);
+  note=String(note||'').split(' | ').map(v=>v.replace(/(?:TERMS_ACK_BACKEND|TERMS_AT):[^\s|]*/g,'').trim()).filter(Boolean).join(' | ');
   const clean=kkBookingNoteWithTemplate_(kkBookingNoteWithRequest_(note,kkBookingRequestIdFromNote_(old)),
     kkBookingTemplateIdFromNote_(old),kkBookingQuotedPriceFromNote_(old));
-  const segments=old.split(' | ');
-  // Preserve the original receipt suffix intact. Selecting individual tokens
-  // could turn duplicate or detached legacy markers into valid evidence.
-  const firstReserved=segments.findIndex(v=>/^(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(v));
-  return firstReserved<0?clean:[clean].concat(segments.slice(firstReserved)).join(' | ');
+  // Only old receipt fields are immutable. Free-text remarks remain editable.
+  // Preserve a separator for detached historical fields so editing remarks
+  // cannot make incomplete evidence eligible for approval.
+  const receipt=[];let previousIndex=-1;
+  old.split(' | ').forEach((segment,index)=>{
+    if(!isReceiptSegment(segment))return;
+    if(previousIndex>=0&&index>previousIndex+1)receipt.push('');
+    receipt.push(segment);previousIndex=index;
+  });
+  return receipt.length?[clean].concat(receipt).join(' | '):clean;
 }
 
 function kkBookingBindingMatches_(row, claim) {
@@ -4360,6 +4367,16 @@ function kkApiCreateBooking_(payload) {
   }
 }
 
+function kkAssertNativeLineBookingEdit_(current, nextStatus) {
+  // Keep native decisions authoritative while ordinary edits, cancellation,
+  // fulfilment and legacy/manual bookings keep their existing policy.
+  const status=String(current[2]||'').toLowerCase().trim();
+  if(!['pending','cancelled'].includes(status) || status===nextStatus ||
+      (status==='pending'&&nextStatus==='cancelled') || !kkLineNativeConsentEnabled_())return;
+  if(/\[KK_REQ:line:[a-f0-9]{48}\]/.test(String(current[19]||'')))
+    throw new Error('LINE_OWNER_DECISION_REQUIRED');
+}
+
 function kkApiUpdateBooking_(payload) {
   const lock = kkAcquireDocumentLock_('write operation', 12000);
   try {
@@ -4374,6 +4391,7 @@ function kkApiUpdateBooking_(payload) {
 
     if (!['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded', 'completed', 'no_show', 'cancelled'].includes(nextStatus)) throw new Error('Invalid booking_status');
     if (!['unpaid', 'partial', 'paid', 'refunded'].includes(paymentStatus)) throw new Error('Invalid payment_status');
+    kkAssertNativeLineBookingEdit_(current,nextStatus);
 
     const next = current.slice();
     if (payload.booking_status !== undefined && payload.booking_status !== '') next[2] = nextStatus;

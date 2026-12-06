@@ -25,8 +25,8 @@ function run(t, expected, observed, { omitObserved = false } = {}) {
   return { status: result.status, report: JSON.parse(result.stdout), stdout: result.stdout };
 }
 
-test('identical complete sources match despite API metadata, file order and CRLF', (t) => {
-  const observed = { scriptId: 'PRIVATE-ID', ...app(manifest(), code(baseline.files[0].source.replace(/\n/g, '\r\n'))) };
+test('identical complete sources match despite API metadata and file order', (t) => {
+  const observed = { scriptId: 'PRIVATE-ID', ...app(manifest(), code(baseline.files[0].source)) };
   const { status, report, stdout } = run(t, baseline, observed);
   assert.equal(status, 0);
   assert.equal(report.result, 'match');
@@ -34,6 +34,15 @@ test('identical complete sources match despite API metadata, file order and CRLF
   assert.equal(report.reviewed_sha256, report.readback_sha256);
   assert.equal(report.native_booking_verified, false);
   assert.ok(!stdout.includes('PRIVATE-ID'));
+});
+
+test('exact decoded source parity distinguishes different line endings', (t) => {
+  const observed = app(code(baseline.files[0].source.replace(/\n/g, '\r\n')), manifest());
+  const { status, report } = run(t, baseline, observed);
+  assert.equal(status, 1);
+  assert.equal(report.result, 'mismatch');
+  assert.equal(report.differences.changed, 1);
+  assert.notEqual(report.reviewed_sha256, report.readback_sha256);
 });
 
 test('a changed handler cannot pass because it keeps the same release label', (t) => {

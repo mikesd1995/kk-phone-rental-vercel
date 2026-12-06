@@ -114,6 +114,7 @@ outbox_id | booking_id | decision | state | retry_key | provider_message_id | re
 | Owner Confirm ก่อน consent | ไม่เขียน Booking, ไม่ Push ผลยืนยันลูกค้า, owner ได้ WAITING |
 | Customer Terms postback | ตรง actor/request/booking/version; UTC receipt + canonical note readback; กดซ้ำไม่เขียนซ้ำ |
 | Owner Confirm หลัง consent | เฉพาะ owner signed U-ID; `confirmed`, outbox one-time, ลูกค้าได้รับสถานะจริง |
+| Ordinary staff edit | แก้หรือเพิ่มหมายเหตุได้โดยรักษาหลักฐาน consent เดิม; native pending ใช้ owner decision workflow สำหรับขั้นยืนยัน และรายการที่ Reject แล้วต้องตรวจทานแยกก่อนเปิดใหม่ |
 | Owner Reject | `cancelled` และแจ้งลูกค้าผ่าน controlled outbox; opposing decision/replay ไม่มีการเขียนซ้ำ |
 | Unauthorized/expired/forged | กลุ่ม/บุคคลอื่น, token หมดอายุ/แก้ไข, event ซ้ำ, ราคาหรือแพ็กเกจ drift → fail closed |
 | Network timeout/lost ACK | `CLAIMED`/`UNCERTAIN` ไม่ auto-resend; reconcile manual with provider evidence |
