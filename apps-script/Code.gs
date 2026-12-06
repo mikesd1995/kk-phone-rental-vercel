@@ -2022,6 +2022,9 @@ function doPost(e) {
     if (keyOk && (action === 'acceptLineBookingTerms' || action === 'lineNativeConsentReadiness')) {
       kkErrorLog_(action,{booking_id:String(payload.booking_id||'').trim()},
         new Error('LINE_NATIVE_CONSENT_ACTION_FAILED'),startedAt);
+    } else if (keyOk && action === 'updateBooking' &&
+        ['LINE_BOOKING_CONTACT_PINNED','LINE_BOOKING_CONTACT_READBACK_FAILED','LINE_OWNER_DECISION_REQUIRED'].includes(err?.message)) {
+      kkErrorLog_(action,{booking_id:String(payload.booking_id||'').trim()},err,startedAt);
     } else if (keyOk && (action === 'lineOwnerOutboxReadiness' || action === 'claimLineBookingDecisionDelivery' || action === 'settleLineBookingDecisionDelivery')) {
       kkErrorLog_(action, {booking_id: String(payload.booking_id || '').trim()}, 
         new Error('LINE_OWNER_OUTBOX_ACTION_FAILED'), startedAt);
@@ -4367,14 +4370,18 @@ function kkApiCreateBooking_(payload) {
   }
 }
 
-function kkAssertNativeLineBookingEdit_(current, nextStatus) {
-  // Keep native decisions authoritative while ordinary edits, cancellation,
-  // fulfilment and legacy/manual bookings keep their existing policy.
+function kkAssertNativeLineBookingEdit_(current, next) {
+  if(!kkLineNativeConsentEnabled_() || !/\[KK_REQ:line:[a-f0-9]{48}\]/.test(String(current[19]||'')))return false;
+  // Consent and delivery receipts bind the original private LINE recipient.
+  if(String(next[5]||'').trim()!==String(current[5]||'').trim() ||
+      String(next[7]||'').trim().toUpperCase()!==String(current[7]||'').trim().toUpperCase())
+    throw new Error('LINE_BOOKING_CONTACT_PINNED');
   const status=String(current[2]||'').toLowerCase().trim();
-  if(!['pending','cancelled'].includes(status) || status===nextStatus ||
-      (status==='pending'&&nextStatus==='cancelled') || !kkLineNativeConsentEnabled_())return;
-  if(/\[KK_REQ:line:[a-f0-9]{48}\]/.test(String(current[19]||'')))
+  const nextStatus=String(next[2]||'').toLowerCase().trim();
+  if(['pending','cancelled'].includes(status) && status!==nextStatus &&
+      !(status==='pending'&&nextStatus==='cancelled'))
     throw new Error('LINE_OWNER_DECISION_REQUIRED');
+  return true;
 }
 
 function kkApiUpdateBooking_(payload) {
@@ -4391,8 +4398,6 @@ function kkApiUpdateBooking_(payload) {
 
     if (!['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded', 'completed', 'no_show', 'cancelled'].includes(nextStatus)) throw new Error('Invalid booking_status');
     if (!['unpaid', 'partial', 'paid', 'refunded'].includes(paymentStatus)) throw new Error('Invalid payment_status');
-    kkAssertNativeLineBookingEdit_(current,nextStatus);
-
     const next = current.slice();
     if (payload.booking_status !== undefined && payload.booking_status !== '') next[2] = nextStatus;
     if (payload.customer_name !== undefined && payload.customer_name !== '') next[4] = String(payload.customer_name || '').trim();
@@ -4406,6 +4411,11 @@ function kkApiUpdateBooking_(payload) {
     if (payload.amount_received !== undefined && payload.amount_received !== '') next[14] = amountReceived;
     if (payload.booking_note !== undefined) {
       next[19] = kkBookingNoteForUpdate_(payload.booking_note || '',current[19]);
+    }
+    const nativeLineBooking=kkAssertNativeLineBookingEdit_(current,next);
+    if (nativeLineBooking) {
+      next[5] = current[5];
+      next[7] = current[7];
     }
     kkAssertCancellationSafety_(current,next,false);
     if (!String(next[4] || '').trim()) throw new Error('customer_name is required');
@@ -4448,6 +4458,8 @@ function kkApiUpdateBooking_(payload) {
     SpreadsheetApp.flush();
     const persisted = sh.getRange(row, 1, 1, 20).getValues()[0];
     if (String(persisted[0] || '').trim() !== bookingId) throw new Error('Booking identity readback failed: ' + bookingId);
+    if (nativeLineBooking && (persisted[5] !== current[5] || persisted[7] !== current[7]))
+      throw new Error('LINE_BOOKING_CONTACT_READBACK_FAILED');
     if (String(persisted[2] || '').toLowerCase().trim() !== String(next[2] || '').toLowerCase().trim()) throw new Error('Booking status readback failed: ' + bookingId);
     if (String(persisted[13] || '').toLowerCase().trim() !== String(next[13] || '').toLowerCase().trim()) throw new Error('Booking payment readback failed: ' + bookingId);
     kkAssertCancellationReceiptReadback_(next,persisted);

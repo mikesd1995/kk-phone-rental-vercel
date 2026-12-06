@@ -448,24 +448,80 @@ test('native pending booking edit policy preserves decision ownership and ordina
   const governed=Array(20).fill('');
   governed[2]='pending';governed[7]='LINE';
   governed[19]=c.kkBookingNoteWithRequest_('Synthetic pending booking','line:'+'a'.repeat(48));
-  assert.equal(typeof c.kkAssertNativeLineBookingEdit_,'function');
+  function assertEdit(row,status){
+    const next=row.slice();
+    next[2]=status;
+    return c.kkAssertNativeLineBookingEdit_(row,next);
+  }
   for(const status of ['pending','cancelled'])
-    assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(governed,status));
+    assert.doesNotThrow(()=>assertEdit(governed,status));
   for(const status of ['confirmed','prepared','picked_up','returned','uploaded','completed','no_show'])
-    assert.throws(()=>c.kkAssertNativeLineBookingEdit_(governed,status),/LINE_OWNER_DECISION_REQUIRED/);
+    assert.throws(()=>assertEdit(governed,status),/LINE_OWNER_DECISION_REQUIRED/);
   const manual=governed.slice();manual[19]=c.kkBookingNoteWithRequest_('Manual booking','manual-synthetic');
-  assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(manual,'confirmed'));
+  assert.doesNotThrow(()=>assertEdit(manual,'confirmed'));
   const rejected=governed.slice();rejected[2]='cancelled';
-  assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(rejected,'cancelled'));
+  assert.doesNotThrow(()=>assertEdit(rejected,'cancelled'));
   for(const status of ['pending','confirmed','prepared','picked_up','returned','uploaded','completed','no_show'])
-    assert.throws(()=>c.kkAssertNativeLineBookingEdit_(rejected,status),/LINE_OWNER_DECISION_REQUIRED/);
+    assert.throws(()=>assertEdit(rejected,status),/LINE_OWNER_DECISION_REQUIRED/);
   manual[2]='cancelled';
-  assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(manual,'confirmed'));
+  assert.doesNotThrow(()=>assertEdit(manual,'confirmed'));
   const alreadyDecided=governed.slice();alreadyDecided[2]='confirmed';
-  assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(alreadyDecided,'prepared'));
+  assert.doesNotThrow(()=>assertEdit(alreadyDecided,'prepared'));
   f.props.KK_LINE_NATIVE_CONSENT_V1_ENABLED='false';
-  assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(governed,'confirmed'));
+  assert.doesNotThrow(()=>assertEdit(governed,'confirmed'));
   assert.equal(f.counters.writes,0);
+});
+
+test('ordinary booking update preserves the LINE recipient and channel used for consent and delivery',()=>{
+  const f=fixture({props:{KK_LINE_NATIVE_CONSENT_V1_ENABLED:'true'}}),c=f.context;
+  const contact='U'+'a'.repeat(32);
+  const row=Array(20).fill('');
+  row[0]='BKG-SYNTHETIC';row[2]='pending';row[3]='EVT-SYNTHETIC';row[4]='SYNTHETIC';
+  row[5]=contact;row[7]='LINE';row[8]='phone_only';row[13]='unpaid';row[14]=0;
+  row[19]=c.kkBookingNoteWithRequest_('Synthetic pending booking','line:'+'a'.repeat(48));
+  let current=row.slice(), writes=0, drift=false;
+  c.kkFindBookingRow_=()=>5;
+  c.kkSheet_=()=>({getRange(){return {
+    getValues:()=>[current.slice()],
+    setValues(values){writes++;current=values[0].slice();if(drift)current[7]='Phone';}
+  };}});
+  c.kkGetEventById_=()=>({event_date:'2027-01-01'});
+  c.kkBookedAssetIdsForDate_=()=>({phone:{},lens:{}});
+
+  for(const status of ['pending','confirmed','cancelled']){
+    current[2]=status;
+    for(const edit of [{customer_contact:'U'+'b'.repeat(32)},{customer_contact:''},{contact_channel:'Phone'}])
+      assert.throws(()=>c.kkApiUpdateBooking_(edit),/LINE_BOOKING_CONTACT_PINNED/);
+  }
+  assert.equal(writes,0);
+  assert.equal(f.counters.flush,0);
+  assert.equal(f.mutex.held,false);
+
+  current=row.slice();
+  let logged;
+  c.kkErrorLog_=(action,payload)=>{logged={action,...payload};};
+  const denied=f.post({apiKey:ADMIN,action:'updateBooking',booking_id:row[0],customer_contact:'synthetic-replacement',customer_phone:'synthetic-phone',booking_note:'private remarks'});
+  assert.equal(denied.ok,false);
+  assert.match(denied.error,/LINE_BOOKING_CONTACT_PINNED/);
+  assert.deepEqual(logged,{action:'updateBooking',booking_id:row[0]});
+  assert.equal(writes,0);
+
+  current=row.slice();
+  c.kkApiUpdateBooking_({customer_contact:' '+contact+' ',contact_channel:' line ',customer_phone:'synthetic-new-phone',booking_note:'Updated remark'});
+  assert.equal(writes,1);
+  assert.equal(current[5],contact);
+  assert.equal(current[6],'synthetic-new-phone');
+  assert.equal(current[7],'LINE');
+  assert.match(current[19],/^Updated remark/);
+  drift=true;
+  assert.throws(()=>c.kkApiUpdateBooking_({customer_name:'Updated name'}),/LINE_BOOKING_CONTACT_READBACK_FAILED/);
+  assert.equal(f.mutex.held,false);
+
+  drift=false;
+  current=row.slice();current[19]='Manual booking';
+  c.kkApiUpdateBooking_({customer_contact:'synthetic-manual-contact',contact_channel:'Phone'});
+  assert.equal(current[5],'synthetic-manual-contact');
+  assert.equal(current[7],'Phone');
 });
 
 test('physical holds with ambiguous or orphan event dates reserve only their IDs across dates',()=>{
