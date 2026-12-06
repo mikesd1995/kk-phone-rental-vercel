@@ -133,18 +133,23 @@ async function processPostback(event,env=process.env,fetchImpl=fetch,
     native_consent_dispatch_key:dispatchKey(env)
   },env,fetchImpl);
   const proof=result&&result.data||result||{};
+  const bookingStatus=proof.booking_status;
+  const replay=proof.idempotent_replay===true;
+  const closed=replay&&bookingStatus==='cancelled'&&proof.terms_confirmed===false;
+  const confirmed=proof.terms_confirmed===true&&(bookingStatus==='pending'||
+    (replay&&['confirmed','prepared','picked_up','returned','uploaded','completed','no_show','cancelled'].includes(bookingStatus)));
   if(str(proof.booking_id)!==accepted.booking_id||
     str(proof.request_id)!==accepted.request_id||
-    str(proof.terms_version)!==Terms.VERSION||proof.terms_confirmed!==true||
-    str(proof.booking_status)!=='pending'||typeof proof.idempotent_replay!=='boolean')
+    str(proof.terms_version)!==Terms.VERSION||(!confirmed&&!closed)||
+    typeof proof.idempotent_replay!=='boolean')
     throw Object.assign(new Error('Native consent readback mismatch'),
       {code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
-  if(!proof.idempotent_replay&&event.replyToken&&typeof reply==='function'){
+  if(!replay&&event.replyToken&&typeof reply==='function'){
     await reply(event.replyToken,{
       type:'text',text:'✅ บันทึกการยอมรับเงื่อนไขของคำขอเช่าแล้ว กรุณารอร้านตรวจสอบคิวและกดยืนยันการจอง'
     },env,fetchImpl);
   }
-  return {handled:true,status:proof.idempotent_replay?'ALREADY_ACCEPTED':'ACCEPTED',
+  return {handled:true,status:closed?'BOOKING_CLOSED':replay?'ALREADY_ACCEPTED':'ACCEPTED',
     booking_id:accepted.booking_id};
 }
 module.exports={privateOwnerReady,PREFIX,CONSENT_ACTION,enabled,dispatchKey,ready,issue,parse,preflightGas,consentFooter,processPostback};

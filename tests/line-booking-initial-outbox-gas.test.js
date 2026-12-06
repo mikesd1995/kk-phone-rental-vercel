@@ -130,6 +130,42 @@ test('a provider receipt may settle after fast owner decision but never grant a 
  }
 });
 
+test('decided booking redelivery acknowledges both exact SENT receipts without writes',()=>{
+ for(const status of ['confirmed','cancelled']){
+  const h=harness();h.create();sent(h);sent(h,REPLY);
+  const row=h.bookings.rows[4];row[2]=status;
+  if(status==='confirmed'){row[9]='PHONE-SYNTHETIC';row[13]='paid';row[14]=790;}
+  const before=h.stats();
+  const replay=h.create();
+  assert.equal(replay.booking_status,status);
+  assert.equal(replay.booking_id,BID);
+  assert.equal(replay.idempotent_replay,true);
+  assert.equal(replay.delivery_review_required,false);
+  assert.deepEqual(Array.from(replay.initial_outbox.deliveries,d=>[d.state,d.provider_message_id]),
+    [['SENT','synthetic-message-'+KIND],['SENT','synthetic-message-'+REPLY]]);
+  assert.throws(()=>h.claim(claim(REPLY)),/CANONICAL_BOOKING_UNVERIFIED/);
+  assert.deepEqual(h.stats(),before);
+ }
+});
+
+test('decided redelivery requires completed claim, exact row and both durable SENT receipts',()=>{
+ for(const patch of [
+  h=>{h.ledger.rows.pop();},
+  h=>{Object.assign(h.ledger.rows[2],{3:'READY',4:'',5:'',6:'',11:''});},
+  h=>{h.ledger.rows[2][3]='UNCERTAIN';},
+  h=>{h.ledger.rows[2][5]='';},
+  h=>{const key=h.ctx.kkLineBookingRequestKey_(RID);h.stored[key]=JSON.stringify({...JSON.parse(h.stored[key]),status:'PENDING'});},
+  h=>{h.bookings.rows[4][5]='U'+'f'.repeat(32);},
+  h=>{h.bookings.rows.push(h.bookings.rows[4].slice());},
+  h=>{const duplicate=h.bookings.rows[4].slice();duplicate[19]='Other request';h.bookings.rows.push(duplicate);}
+ ]){
+  const h=harness();h.create();sent(h);sent(h,REPLY);h.bookings.rows[4][2]='confirmed';patch(h);
+  const before=h.stats();
+  assert.throws(()=>h.create(),/CANONICAL|IDENTITY_OR_STATE|AMBIGUOUS|Duplicate booking_id/);
+  assert.deepEqual(h.stats(),before);
+ }
+});
+
 test('crashes at partial INTENT cannot allocate another Booking; crashes during READY reconcile same pair',()=>{
  for(const flush of [1,2]){
   const h=harness();h.crashAt(flush);assert.throws(()=>h.create(),/SYNTHETIC_CRASH/);h.crashAt(0);

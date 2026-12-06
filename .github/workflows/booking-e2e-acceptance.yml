@@ -101,6 +101,7 @@ jobs:
             tests/line-booking-prefill-v2.test.js \
             tests/line-booking-native-consent.test.js \
             tests/line-booking-native-consent-gas.test.js \
+            tests/line-booking-native-flow-integration.test.js \
             tests/line-booking-initial-outbox.test.js \
             tests/line-booking-initial-outbox-gas.test.js \
             tests/line-booking-initial-outbox-integration.test.js \

@@ -220,14 +220,20 @@ test('invalid, unsigned and foreign LINE postbacks never touch canonical data or
 });
 test('idempotent canonical replay never emits a duplicate customer confirmation',async()=>{
   const e=env(),data=issue();let sent=0;
-  const r=await Native.processPostback(event(data),e,async()=>{},{
+  const process=(status,confirmed,replay=true)=>Native.processPostback(event(data),e,async()=>{},{
     signatureVerified:true,
     appsScriptCall:async()=>({ok:true,data:{booking_id:BID,request_id:RID,
-      terms_version:'KK-TERMS-2026-11-06',booking_status:'pending',
-      terms_confirmed:true,idempotent_replay:true}}),
+      terms_version:'KK-TERMS-2026-11-06',booking_status:status,
+      terms_confirmed:confirmed,idempotent_replay:replay}}),
     reply:async()=>{sent++;}
   });
-  assert.equal(r.status,'ALREADY_ACCEPTED');assert.equal(sent,0);
+  for(const status of ['pending','confirmed','prepared','completed','cancelled'])
+    assert.equal((await process(status,true)).status,'ALREADY_ACCEPTED');
+  assert.equal((await process('cancelled',false)).status,'BOOKING_CLOSED');
+  await assert.rejects(()=>process('confirmed',true,false),{code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
+  await assert.rejects(()=>process('confirmed',false),{code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
+  await assert.rejects(()=>process('archived',true),{code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
+  assert.equal(sent,0);
 });
 test('canonical response mismatch fails closed before replying to the customer',async()=>{
   const e=env(),t=issue();let replies=0;

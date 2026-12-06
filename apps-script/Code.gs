@@ -3726,9 +3726,17 @@ function kkLineInitialOutboxReplay_(payload,claim,initial) {
   const contact=marked?claim.initial_customer_contact:String(payload.customer_contact||'').trim();
   const requestId=String(payload.request_id||'').trim(),bookingId=String(claim.booking_id||'');
   kkLineInitialOutboxMatchCustomer_(initial.context,String(payload.customer_name||'').trim(),String(payload.customer_phone||'').trim(),String(payload.pickup_time||'').trim(),contact);
-  const canonical=kkLineInitialOutboxCanonical_(claim,requestId,initial.context,contact);
   let records=kkLineInitialOutboxRecords_(initial,bookingId,requestId,contact,marked);
-  if(records){
+  // A decided booking can acknowledge redelivery only when neither initial
+  // notification needs work. Reuse settlement's exact decided-row binding.
+  const complete=claim.status==='OK' && records && records.every(record=>record.cells[3]==='SENT');
+  const canonical=kkLineInitialOutboxCanonical_(claim,requestId,initial.context,contact,complete);
+  const status=String(canonical.row[2]||'').toLowerCase().trim();
+  if(status!=='pending'){
+    const match=kkFindBookingByRequestId_(requestId);
+    if(!match || match.row_number!==canonical.row_number || kkFindBookingRow_('',bookingId)!==canonical.row_number)
+      throw new Error('LINE_INITIAL_OUTBOX_CANONICAL_BOOKING_UNVERIFIED');
+  }else if(records){
     records=records.map(function(record){
       if(record.cells[3]!=='INTENT')return record;
       const next=record.cells.slice();next[3]='READY';return kkLineInitialOutboxWrite_(initial.ledger,record.row,next);
@@ -3736,7 +3744,9 @@ function kkLineInitialOutboxReplay_(payload,claim,initial) {
     if(claim.status==='PENDING')PropertiesService.getScriptProperties().setProperty(kkLineBookingRequestKey_(requestId),
       kkLineInitialOutboxClaimJson_(Object.assign({},claim,{status:'OK',completed_at:new Date().toISOString(),reconciled:true})));
   }
-  return {row_number:canonical.row_number,booking_id:bookingId,booking_status:'pending',payment_status:'unpaid',phone_asset_id:'',lens_asset_id:'',
+  return {row_number:canonical.row_number,booking_id:bookingId,booking_status:status,
+    payment_status:String(canonical.row[13]||'').toLowerCase().trim(),
+    phone_asset_id:String(canonical.row[9]||'').trim(),lens_asset_id:String(canonical.row[10]||'').trim(),
     request_id:requestId,idempotent_replay:true,delivery_review_required:!records,
     initial_outbox:{mode:KK_LINE_INITIAL_OUTBOX_VERSION_,booking_id:bookingId,request_id:requestId,
       context_json:initial.contextJson,context_hash:initial.contextHash,owner_target:initial.ownerTarget,
@@ -4201,13 +4211,19 @@ function kkApiAcceptLineBookingTerms_(payload){
     const sh=kkSheet_(KK.bookings);
     const current=sh.getRange(row,1,1,20).getValues()[0];
     const note=String(current[19]||'');
+    const status=String(current[2]||'').toLowerCase().trim();
     if(String(current[0]||'').trim()!==bookingId ||
-        String(current[2]||'').toLowerCase().trim()!=='pending' ||
+        !['pending','confirmed','prepared','picked_up','returned','uploaded','completed','no_show','cancelled'].includes(status) ||
         String(current[7]||'').toUpperCase().trim()!=='LINE' ||
         String(current[5]||'').trim()!==userId ||
         kkBookingRequestIdFromNote_(note)!==requestId)
       throw new Error('LINE_NATIVE_CONSENT_BOOKING_IDENTITY_OR_STATUS_MISMATCH');
     const existingTime=kkLineNativeConsentReceiptTime_(note);
+    if(status==='cancelled'&&!existingTime)
+      return {booking_id:bookingId,request_id:requestId,booking_status:status,
+        terms_version:version,terms_confirmed:false,idempotent_replay:true};
+    if(status!=='pending'&&!existingTime)
+      throw new Error('LINE_NATIVE_CONSENT_BOOKING_IDENTITY_OR_STATUS_MISMATCH');
     const replay=Boolean(existingTime);
     const expectedTime=existingTime||new Date().toISOString();
     if(!replay){
@@ -4219,13 +4235,13 @@ function kkApiAcceptLineBookingTerms_(payload){
     }
     const after=sh.getRange(row,1,1,20).getValues()[0];
     if(String(after[0]||'').trim()!==bookingId ||
-        String(after[2]||'').toLowerCase().trim()!=='pending' ||
+        String(after[2]||'').toLowerCase().trim()!==status ||
         String(after[5]||'').trim()!==userId ||
         kkBookingRequestIdFromNote_(after[19])!==requestId ||
         String(after[7]||'').toUpperCase().trim()!=='LINE' ||
         kkLineNativeConsentReceiptTime_(after[19])!==expectedTime)
       throw new Error('LINE_NATIVE_CONSENT_EXACT_READBACK_FAILED');
-    return {booking_id:bookingId,request_id:requestId,booking_status:'pending',
+    return {booking_id:bookingId,request_id:requestId,booking_status:status,
       terms_version:version,terms_confirmed:true,idempotent_replay:replay};
   }finally{lock.releaseLock();}
 }
