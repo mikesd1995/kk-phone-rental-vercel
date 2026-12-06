@@ -11,9 +11,11 @@
 ### แยก staging รุ่นเก่าจากการตรวจรับ Native Consent
 
 - เมื่อเปิด LINE test mode ให้ใช้เว็บทดสอบที่ไม่สืบทอดค่าจาก production ตั้ง `KK_CORE_SHEET_REQUIRE_PRIVATE=1` และระบุ `GOOGLE_SHEET_ID` ตรงกับ `KK_LINE_BOOKING_TEST_SHEET_ID` ของชีตจำลองที่ตรวจสิทธิ์แล้ว ถ้าไม่ตรงหรือ reader ไม่พร้อม ต้องได้ 503 ไม่อ่านชีตจริงหรือ fallback ไป GViz การ pin นี้ตรวจเฉพาะ reader ยังต้องตรวจ writer, LINE channel และสิทธิ์แยกต่างหาก
+- การ์ดยอมรับเงื่อนไขสำหรับทดสอบใช้ลิงก์ `/terms/` ของเว็บทดสอบและผูกลายเซ็นกับ origin, scope, ช่วงเวลา และรายการอีเวนต์ที่อนุมัติ เมื่อเปลี่ยนรอบทดสอบให้ใช้การ์ดของรอบใหม่
 - ตัวซ้อมแบบเดิมที่ใช้ quota สำหรับ flow ก่อนมี native consent ไม่ใช่ตัวทดสอบสำหรับ flow ปัจจุบัน หาก source ของ quota ระบุให้ปิด native consent ให้เก็บรุ่นเดิมไว้สำหรับตรวจย้อนหลังเท่านั้น ห้ามปิด consent หรือเอาโค้ด quota เดิมมาทับ candidate เพื่อให้ทดสอบผ่าน
 - ทดสอบลำดับจริงบนช่อง LINE และชีตทดสอบที่แยกจากลูกค้า: Pre-booking → Pending และการ์ดถึงร้าน → กด Approve ก่อนยอมรับเงื่อนไขต้องคง Pending → ลูกค้ายอมรับจาก LINE → อ่านหลักฐานและเวลา UTC จากแถวเดิม → Approve จึง Confirmed → ทำซ้ำแล้วต้องไม่มีแถวหรือข้อความยืนยันเพิ่ม หากส่งผลไม่ชัดเจนห้ามกดส่งซ้ำ ให้เทียบหลักฐาน outbox กับผู้ให้บริการก่อน
 - ในสถานะ Pending หลักฐานที่มีเฉพาะเครื่องหมาย Terms, เวลาผิดรูปแบบ หรือมีหลายชุดไม่นับเป็น consent ต้องรับ postback ยืนยันใหม่จากเจ้าของบุกกิ้งก่อน Approve การกด Reject ไม่ขึ้นกับการยอมรับเงื่อนไข และไม่ย้อนแก้สถานะของบุกกิ้งที่ปิดไปแล้ว
+- 6 ธ.ค. 2026 การแก้รายการจอง LINE แบบ Native ใน Admin จะคงผู้รับและช่องทางเดิมที่ใช้ยืนยันเงื่อนไขและส่งการ์ด เมื่อส่งฟอร์มซ้ำ ระบบเทียบค่าหลังตัดช่องว่างและเทียบชื่อช่องทางโดยไม่แยกตัวพิมพ์ แล้วเก็บค่าเดิมของรายการจอง
 
 ## 0. Mandatory canonical GAS runtime migration (24 พ.ย. 2026)
 
@@ -82,7 +84,7 @@ outbox_id | booking_id | decision | state | retry_key | provider_message_id | re
 **Staging Vercel (server-only, ไม่ใส่ค่าลง Frontend):**
 - `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` ของ carrier ทดสอบที่เจ้าของอนุมัติ
 - `KK_ADMIN_SCRIPT_URL` = exact GAS **staging** deployed `/exec`; `KK_ADMIN_API_KEY` ตรงกับ GAS
-- `KK_OWNER_LINE_USER_ID` = **U+32 lowercase hex** จากกระบวนการยืนยันเจ้าของเท่านั้น; optional `KK_OWNER_LINE_TARGET_ID` เมื่อจงใจใช้ target อีกประเภทที่ตรวจแล้ว
+- `KK_OWNER_LINE_USER_ID` = **U+32 lowercase hex** จากกระบวนการยืนยันเจ้าของเท่านั้น หากตั้ง `KK_OWNER_LINE_TARGET_ID` ต้องตรงกับ LINE user ID ของเจ้าของที่ยืนยันไว้
 - `KK_LINE_BOOKING_AUTOMATION_ENABLED=true`
 - `KK_LINE_INITIAL_OUTBOX_V1_ENABLED=true`; `KK_LINE_OWNER_OUTBOX_V1_ENABLED=true`
 - `KK_LINE_NATIVE_CONSENT_V1_ENABLED=true`; `KK_CUSTOMER_LOGIN_ENABLED=false`

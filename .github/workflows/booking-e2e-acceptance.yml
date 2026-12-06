@@ -2,7 +2,7 @@ name: Booking E2E Acceptance
 
 on:
   pull_request:
-    branches: [main, feat/line-booking-release-candidate-20261112]
+    branches: [main, feat/line-booking-release-candidate-20261112, integration/kk-release-20261129]
     paths:
       - 'server/line-booking-flex.js'
       - 'tests/line-card-provider-bounds.test.js'

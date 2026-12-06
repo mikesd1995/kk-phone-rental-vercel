@@ -405,7 +405,7 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
           customerCard.contents.footer=NativeConsent.consentFooter(NativeConsent.issue({
             bookingId:pending.booking_id,requestId:pending.initial_outbox.request_id,
             userId:senderUserId,timestamp:event.timestamp
-          },env));
+          },env),env);
         }
         return InitialOutbox.deliver({envelope:pending.initial_outbox,replyToken:event.replyToken,
           expected:{bookingId:pending.booking_id,requestId:pending.request_id,

@@ -23,11 +23,23 @@ function env(){
   };
 }
 function event(data,userId=CUSTOMER){
-  return {type:'postback',replyToken:'SYNTHETIC_REPLY',
+  return {type:'postback',replyToken:'SYNTHETIC_REPLY',timestamp:NOW,
     source:{type:'user',userId},postback:{data}};
 }
 function issue(e=env()){
   return Native.issue({bookingId:BID,requestId:RID,userId:CUSTOMER,timestamp:NOW},e,NOW);
+}
+function stagingEnv(){
+  return {...env(),
+    KK_LINE_BOOKING_TEST_MODE:'true',
+    KK_LINE_BOOKING_TEST_USER_IDS:OWNER+','+CUSTOMER,
+    KK_LINE_BOOKING_TEST_ORIGIN:'https://line-preview.example',
+    KK_LINE_BOOKING_TEST_SCOPE:'synthetic_scope_one',
+    KK_LINE_BOOKING_TEST_WINDOW_START:new Date(NOW-60000).toISOString(),
+    KK_LINE_BOOKING_TEST_WINDOW_END:new Date(NOW+60000).toISOString(),
+    KK_LINE_BOOKING_TEST_EVENT_IDS:'EVT-SYNTHETIC',
+    KK_LINE_APPROVAL_SECRET:'synthetic_approval_secret_scope_only'
+  };
 }
 test('native consent is default-OFF and needs separate durable owner/initial dispatcher gates',()=>{
   assert.equal(Native.enabled({}),false);
@@ -59,6 +71,35 @@ test('signed consent token is per-booking, per-request, per-LINE user and time-b
   assert.equal(Native.parse(t,userEvent,e,NOW+7*86400000+1),null);
   assert.throws(()=>Native.issue({bookingId:BID,requestId:RID,userId:CUSTOMER,
     timestamp:NOW-7*86400000-1},e,NOW),{code:'LINE_NATIVE_CONSENT_TIME_INVALID'});
+});
+test('staging consent is isolated by each approved target setting and its time window',()=>{
+  const staging=stagingEnv(),data=issue(staging),click=event(data);
+  assert.equal(Native.parse(data,click,staging,NOW).request_id,RID);
+  assert.equal(Native.parse(data,click,env(),NOW),null);
+  assert.equal(Native.parse(issue(),event(issue()),staging,NOW),null);
+  for(const patch of [
+    {KK_LINE_BOOKING_TEST_ORIGIN:'https://other-preview.example'},
+    {KK_LINE_BOOKING_TEST_SCOPE:'synthetic_scope_two'},
+    {KK_LINE_BOOKING_TEST_WINDOW_END:new Date(NOW+120000).toISOString()},
+    {KK_LINE_BOOKING_TEST_EVENT_IDS:'EVT-OTHER-SYNTHETIC'}
+  ]){
+    const other={...staging,...patch};
+    assert.notEqual(issue(other),data);
+    assert.equal(Native.parse(data,click,other,NOW),null);
+  }
+  assert.equal(Native.parse(data,click,staging,NOW+60001),null);
+  assert.equal(Native.parse(data,{...click,timestamp:NOW-60001},staging,NOW),null);
+  assert.throws(()=>Native.issue({bookingId:BID,requestId:RID,userId:CUSTOMER,
+    timestamp:NOW-60001},staging,NOW),{code:'LINE_NATIVE_CONSENT_TIME_INVALID'});
+  assert.throws(()=>issue({...staging,KK_LINE_NATIVE_CONSENT_DISPATCH_SECRET:staging.KK_LINE_APPROVAL_SECRET}),
+    {code:'LINE_BOOKING_TEST_TARGET_INVALID'});
+});
+test('native consent Terms links use the authorized staging origin and preserve production',()=>{
+  const staging=stagingEnv();
+  assert.equal(Native.consentFooter(issue(staging),staging).contents[2].action.uri,
+    'https://line-preview.example/terms/');
+  assert.equal(Native.consentFooter(issue(),env()).contents[2].action.uri,
+    'https://kk-phone-rental.vercel.app/terms/');
 });
 test('accepted native postback writes one exact authenticated canonical receipt, reply only after readback',async()=>{
   const e=env(),data=issue(),calls=[],replies=[];

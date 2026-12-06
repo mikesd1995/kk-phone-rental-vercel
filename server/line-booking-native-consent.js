@@ -7,6 +7,7 @@
 const crypto=require('node:crypto');
 const Terms=require('./kk-booking-terms-evidence');
 const LineIdentity=require('./kk-line-identity');
+const TestTarget=require('./kk-line-booking-test-target');
 const PREFIX='kkc1';
 const MAX_AGE_MS=7*24*60*60*1000;
 const CLOCK_SKEW_MS=2*60*1000;
@@ -47,7 +48,8 @@ function validBooking(bookingId,requestId,userId){
     /^line:[a-f0-9]{48}$/.test(str(requestId)) &&
     LineIdentity.isUserId(userId);
 }
-function mac(parts,secret,userId){
+function mac(parts,secret,userId,target){
+  if(target.enabled) return TestTarget.signature(['native-consent',...parts,userId],target);
   return crypto.createHmac('sha256',secret)
     .update('KK_LINE_NATIVE_CONSENT_V1\\0'+parts.join('\\0')+'\\0'+userId,'utf8')
     .digest('base64url').slice(0,32);
@@ -56,28 +58,32 @@ function issue({bookingId,requestId,userId,timestamp},env={},now=Date.now()){
   const secret=str(env.LINE_CHANNEL_SECRET);
   if(!ready(env)||!validBooking(bookingId,requestId,userId)||secret.length<8)
     throw Object.assign(new Error('Native consent unavailable'),{code:'LINE_NATIVE_CONSENT_NOT_READY'});
+  const target=TestTarget.configuration(env);
   const issuedAt=Number(timestamp);
   if(!Number.isSafeInteger(issuedAt)||issuedAt<=0||issuedAt>now+CLOCK_SKEW_MS||
-    now-issuedAt>MAX_AGE_MS)
+    now-issuedAt>MAX_AGE_MS||
+    !TestTarget.isEventAllowed({source:{type:'user',userId},timestamp:issuedAt},target,now))
     throw Object.assign(new Error('Invalid LINE event time'),{code:'LINE_NATIVE_CONSENT_TIME_INVALID'});
   const parts=[PREFIX,bookingId,requestId,String(issuedAt)];
-  const token=parts.concat(mac(parts,secret,userId)).join('|');
+  const token=parts.concat(mac(parts,secret,userId,target)).join('|');
   if(token.length>300)throw Object.assign(new Error('Consent token length'),{code:'LINE_NATIVE_CONSENT_TOKEN_TOO_LONG'});
   return token;
 }
 function parse(data,event,env={},now=Date.now()){
   if(!enabled(env)||!ready(env))return null;
   if(!event||event.type!=='postback'||!event.source||event.source.type!=='user')return null;
+  const target=TestTarget.configuration(env);
+  if(!TestTarget.isEventAllowed(event,target,now))return null;
   const userId=str(event.source.userId);
   const parts=str(data).split('|');
   if(parts.length!==5||parts[0]!==PREFIX||
     !validBooking(parts[1],parts[2],userId)||
     !/^[0-9]{13}$/.test(parts[3])||
-    !/^[A-Za-z0-9_-]{32}$/.test(parts[4]))return null;
+    !(target.enabled?/^[A-Za-z0-9_-]{24}$/:/^[A-Za-z0-9_-]{32}$/).test(parts[4]))return null;
   const issuedAt=Number(parts[3]);
   if(!Number.isSafeInteger(issuedAt)||issuedAt>now+CLOCK_SKEW_MS||
-    now-issuedAt>MAX_AGE_MS)return null;
-  const expected=mac(parts.slice(0,4),str(env.LINE_CHANNEL_SECRET),userId);
+    now-issuedAt>MAX_AGE_MS||!TestTarget.isEventAllowed({...event,timestamp:issuedAt},target,now))return null;
+  const expected=mac(parts.slice(0,4),str(env.LINE_CHANNEL_SECRET),userId,target);
   if(expected.length!==parts[4].length||
     !crypto.timingSafeEqual(Buffer.from(expected),Buffer.from(parts[4])))return null;
   return {booking_id:parts[1],request_id:parts[2],user_id:userId,
@@ -99,12 +105,13 @@ async function preflightGas(env=process.env,fetchImpl=fetch,appsScriptCall){
       {code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
   return {ready:true};
 }
-function consentFooter(data){
+function consentFooter(data,env={}){
+  const target=TestTarget.configuration(env);
   return {type:'box',layout:'vertical',spacing:'xs',contents:[
     {type:'text',text:'กรุณายืนยันการยอมรับเงื่อนไขก่อนร้านอนุมัติการจอง',size:'xs',
       wrap:true,color:'#666666'},
     {type:'button',style:'primary',action:{type:'postback',label:'ยอมรับเงื่อนไข',data}},
-    {type:'button',style:'link',action:{type:'uri',label:'อ่านเงื่อนไข',uri:'https://kk-phone-rental.vercel.app/terms/'}}
+    {type:'button',style:'link',action:{type:'uri',label:'อ่านเงื่อนไข',uri:target.origin+'/terms/'}}
   ]};
 }
 async function processPostback(event,env=process.env,fetchImpl=fetch,

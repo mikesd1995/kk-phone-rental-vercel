@@ -31,7 +31,8 @@ function configuration(env={}){
   ||eventIds.some(id=>!/^EVT-[A-Za-z0-9-]{3,180}$/.test(id)))fail();
  const key=env.KK_LINE_APPROVAL_SECRET;
  if(typeof key!=='string'||!/^[A-Za-z0-9_-]{32,128}$/.test(key)
-  ||['LINE_CHANNEL_SECRET','KK_ADMIN_API_KEY','KK_LINE_INITIAL_OUTBOX_DISPATCH_SECRET','KK_LINE_OWNER_OUTBOX_DISPATCH_SECRET'].some(name=>key===String(env[name]??'').trim()))fail();
+  ||['LINE_CHANNEL_SECRET','KK_ADMIN_API_KEY','KK_LINE_INITIAL_OUTBOX_DISPATCH_SECRET','KK_LINE_OWNER_OUTBOX_DISPATCH_SECRET',
+   'KK_LINE_NATIVE_CONSENT_DISPATCH_SECRET'].some(name=>key===String(env[name]??'').trim()))fail();
  const cfg={enabled:true,origin:url.origin,scope,start,end,eventIds:Object.freeze(eventIds),admission};
  Object.defineProperty(cfg,'signingKey',{value:key});
  return Object.freeze(cfg);
