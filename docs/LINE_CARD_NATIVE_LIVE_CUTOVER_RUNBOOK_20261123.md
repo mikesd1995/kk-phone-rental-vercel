@@ -11,6 +11,8 @@
 ### แยก staging รุ่นเก่าจากการตรวจรับ Native Consent
 
 - เมื่อเปิด LINE test mode ให้ใช้เว็บทดสอบที่ไม่สืบทอดค่าจาก production ตั้ง `KK_CORE_SHEET_REQUIRE_PRIVATE=1` และระบุ `GOOGLE_SHEET_ID` ตรงกับ `KK_LINE_BOOKING_TEST_SHEET_ID` ของชีตจำลองที่ตรวจสิทธิ์แล้ว ถ้าไม่ตรงหรือ reader ไม่พร้อม ต้องได้ 503 ไม่อ่านชีตจริงหรือ fallback ไป GViz การ pin นี้ตรวจเฉพาะ reader ยังต้องตรวจ writer, LINE channel และสิทธิ์แยกต่างหาก
+- 6 ธ.ค. 2026 ให้ตั้ง `KK_LINE_BOOKING_TEST_SHEET_ID` ใน Script Properties ของ GAS ทดสอบเป็น ID เดียวกับชีตอ่านของเว็บ ระบบตรวจ ID ของชีตที่ GAS ผูกไว้จริงและต้องได้ `line_test_writer_version=KK_LINE_TEST_WRITER_V1` จาก readiness ก่อนสร้าง Pending, บันทึก consent หรือทำ owner decision ไม่มีการส่ง ID กลับในหลักฐาน readiness
+- Native staging ไม่ส่งเหตุการณ์เข้า Inbox ก่อนทดสอบปุ่มจองบนเว็บ ให้ตรวจปลายทางว่าเปิดแชต LINE OA ทดสอบจริง ลิงก์จากโค้ด storefront ปกติเปิด OA ของร้าน
 - การ์ดยอมรับเงื่อนไขสำหรับทดสอบใช้ลิงก์ `/terms/` ของเว็บทดสอบและผูกลายเซ็นกับ origin, scope, ช่วงเวลา และรายการอีเวนต์ที่อนุมัติ เมื่อเปลี่ยนรอบทดสอบให้ใช้การ์ดของรอบใหม่
 - ตัวซ้อมแบบเดิมที่ใช้ quota สำหรับ flow ก่อนมี native consent ไม่ใช่ตัวทดสอบสำหรับ flow ปัจจุบัน หาก source ของ quota ระบุให้ปิด native consent ให้เก็บรุ่นเดิมไว้สำหรับตรวจย้อนหลังเท่านั้น ห้ามปิด consent หรือเอาโค้ด quota เดิมมาทับ candidate เพื่อให้ทดสอบผ่าน
 - ทดสอบลำดับจริงบนช่อง LINE และชีตทดสอบที่แยกจากลูกค้า: Pre-booking → Pending และการ์ดถึงร้าน → กด Approve ก่อนยอมรับเงื่อนไขต้องคง Pending → ลูกค้ายอมรับจาก LINE → อ่านหลักฐานและเวลา UTC จากแถวเดิม → Approve จึง Confirmed → ทำซ้ำแล้วต้องไม่มีแถวหรือข้อความยืนยันเพิ่ม หากส่งผลไม่ชัดเจนห้ามกดส่งซ้ำ ให้เทียบหลักฐาน outbox กับผู้ให้บริการก่อน

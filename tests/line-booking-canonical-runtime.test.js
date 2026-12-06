@@ -121,6 +121,48 @@ test('opened workbook ID is checked and private read denial never echoes source 
   assert.equal(spoof.counters.reads,0);
 });
 
+test('staging LINE writer binds readiness and mutations to the same owner-configured workbook',()=>{
+  const dispatchKey='synthetic_native_consent_dispatch_key';
+  const request={action:'lineNativeConsentReadiness',apiKey:ADMIN,
+    native_consent_dispatch_key:dispatchKey,line_test_sheet_id:SHEET_ID};
+  const props={KK_LINE_NATIVE_CONSENT_V1_ENABLED:'true',KK_LINE_INITIAL_OUTBOX_V1_ENABLED:'true',
+    KK_LINE_OWNER_OUTBOX_V1_ENABLED:'true',KK_LINE_NATIVE_CONSENT_DISPATCH_SECRET:dispatchKey,
+    KK_LENS_COMPAT_PATCH_VERSION:LENS_VERSION};
+  const f=fixture({props}),c=f.context;
+  c.DriveApp={Access:{PRIVATE:'PRIVATE'},getFileById(id){
+    assert.equal(id,SHEET_ID);
+    return {getSharingAccess:()=> 'PRIVATE'};
+  }};
+  let audits=0, writes=0;
+  c.kkAuditLog_=()=>{audits++;};
+  c.kkErrorLog_=()=>{audits++;};
+  c.kkApiAcceptLineBookingTerms_=()=>{writes++;return {terms_confirmed:true};};
+  assert.equal(f.post(request).ok,false,'ordinary canonical runtime cannot claim staging');
+  f.props.KK_LINE_BOOKING_TEST_SHEET_ID=SHEET_ID;
+  for(const supplied of [undefined,'synthetic-different-sheet-01']){
+    assert.equal(f.post({...request,line_test_sheet_id:supplied}).ok,false);
+    assert.equal(f.post({...request,action:'acceptLineBookingTerms',line_test_sheet_id:supplied}).ok,false);
+  }
+  f.props.KK_LINE_BOOKING_TEST_SHEET_ID='synthetic-different-sheet-01';
+  assert.equal(f.post({...request,line_test_sheet_id:f.props.KK_LINE_BOOKING_TEST_SHEET_ID}).ok,false);
+  assert.equal(writes,0);
+  assert.equal(audits,0);
+  assert.equal(f.counters.scriptLock,0);
+
+  f.props.KK_LINE_BOOKING_TEST_SHEET_ID=SHEET_ID;
+  const ready=f.post(request);
+  assert.equal(ready.ok,true);
+  assert.equal(ready.line_test_writer_version,'KK_LINE_TEST_WRITER_V1');
+  assert.equal(JSON.stringify(ready).includes(SHEET_ID),false);
+  assert.equal(f.post({...request,action:'acceptLineBookingTerms'}).ok,true);
+  assert.equal(writes,1);
+
+  delete f.props.KK_LINE_BOOKING_TEST_SHEET_ID;
+  const production=f.post({...request,line_test_sheet_id:undefined});
+  assert.equal(production.ok,true);
+  assert.equal(production.line_test_writer_version,undefined);
+});
+
 test('owner editor attestation works only disabled, validates parent/schema, and preserves exact prior marker',()=>{
   const disabled={KK_CANONICAL_RUNTIME_ENABLED:'0',KK_CANONICAL_VERIFIED_BINDING:''};
   const f=fixture({editor:true,props:disabled,lensMarker:LENS_VERSION});

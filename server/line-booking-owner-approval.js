@@ -61,6 +61,12 @@ async function appsScriptCall(payload,env=process.env,fetchImpl=fetch){
     source:'LINE_OWNER_APPROVAL',
     automation_version:VERSION
   });
+  if(target.enabled&&NativeConsent.enabled(env)){
+    const sheetId=TestTarget.workbookId(env);
+    if(!sheetId)throw Object.assign(new Error('LINE test writer workbook is unverified'),
+      {code:'LINE_BOOKING_TEST_WRITER_UNVERIFIED'});
+    body.line_test_sheet_id=sheetId;
+  }
   let r,raw;
   try{
     await Deadline.fetchWithDeadline(fetchImpl,text(env.KK_ADMIN_SCRIPT_URL),{

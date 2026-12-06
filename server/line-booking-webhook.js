@@ -223,6 +223,7 @@ function safeLineReplyDiagnostic(err){
   // arbitrary err.message, err.code, URLs, recipient IDs or provider bodies.
   const SAFE_INTERNAL_FAILURES={
     LINE_BOOKING_AUTOMATION_NOT_READY:'BOOKING_CONFIGURATION',
+    LINE_BOOKING_TEST_WRITER_UNVERIFIED:'BOOKING_CONFIGURATION',
     LINE_BOOKING_UPSTREAM_TRANSPORT_FAILED:'BOOKING_UPSTREAM',
     LINE_BOOKING_UPSTREAM_NON_JSON:'BOOKING_UPSTREAM',
     LINE_BOOKING_UPSTREAM_FAILED:'BOOKING_UPSTREAM',
@@ -489,8 +490,11 @@ module.exports=async function handler(req,res){
   const events=(Array.isArray(payload.events)?payload.events:[])
     .filter(event=>TestAdmission.isEventAllowed(event,admission)&&TestTarget.isEventAllowed(event,target));
   const transport=TestTarget.guardFetch(fetch,target);
+  // Native staging accepts only the isolated booking and delivery flow.
+  const inboxStore=target.enabled && NativeConsent.enabled(process.env)
+    ? null : inboxPersistFn(process.env,transport);
   // Persist only verified events; Inbox failure remains isolated from the existing booking reply path.
-  const inboxPromise=InboxTee.persistVerifiedEvents(events,inboxPersistFn(process.env,transport),{
+  const inboxPromise=InboxTee.persistVerifiedEvents(events,inboxStore,{
     profileFn:async userId=>LineMessaging.getProfile(userId,token,transport),
     mediaFn:async (event,message)=>InboxMedia.capture(event,message,{
       token,fetchImpl:transport
@@ -501,13 +505,14 @@ module.exports=async function handler(req,res){
   }).catch(err=>({status:'FAILED_ISOLATED',error:err&&err.message?err.message:'inbox failed'}));
   try{
     for(const event of events){
-      const ownerDecision=await OwnerApproval.processOwnerPostback(event,process.env,transport);
-      if(ownerDecision.handled) continue;
+      // The owner handler consumes unrecognized staging postbacks.
       const nativeConsent=await NativeConsent.processPostback(event,process.env,transport,{
         signatureVerified:true,appsScriptCall:OwnerApproval.appsScriptCall,
         reply:OwnerApproval.replyMessage
       });
       if(nativeConsent.handled) continue;
+      const ownerDecision=await OwnerApproval.processOwnerPostback(event,process.env,transport);
+      if(ownerDecision.handled) continue;
       await processEvent(event,process.env,transport,{signatureVerified:true});
     }
     await inboxPromise;

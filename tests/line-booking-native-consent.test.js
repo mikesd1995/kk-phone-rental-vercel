@@ -1,12 +1,14 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
+const {createHmac}=require('node:crypto');
 const fs=require('node:fs');
 const path=require('node:path');
 const Native=require('../server/line-booking-native-consent');
 const OWNER='U'+'a'.repeat(32),CUSTOMER='U'+'b'.repeat(32),STRANGER='U'+'c'.repeat(32);
 const BID='BK-SYNTHETIC-2026-001';
 const RID='line:'+'d'.repeat(48);
+const STAGING_SHEET='1SyntheticOnlyWorkbook1234567890';
 const NOW=Date.now();
 function env(){
   return {
@@ -38,6 +40,9 @@ function stagingEnv(){
     KK_LINE_BOOKING_TEST_WINDOW_START:new Date(NOW-60000).toISOString(),
     KK_LINE_BOOKING_TEST_WINDOW_END:new Date(NOW+60000).toISOString(),
     KK_LINE_BOOKING_TEST_EVENT_IDS:'EVT-SYNTHETIC',
+    KK_LINE_BOOKING_TEST_SHEET_ID:STAGING_SHEET,
+    GOOGLE_SHEET_ID:STAGING_SHEET,
+    KK_CORE_SHEET_REQUIRE_PRIVATE:'1',
     KK_LINE_APPROVAL_SECRET:'synthetic_approval_secret_scope_only'
   };
 }
@@ -100,6 +105,81 @@ test('native consent Terms links use the authorized staging origin and preserve 
     'https://line-preview.example/terms/');
   assert.equal(Native.consentFooter(issue(),env()).contents[2].action.uri,
     'https://kk-phone-rental.vercel.app/terms/');
+});
+test('native staging consent stops before mutation or reply if the Apps Script writer cannot prove its binding',async()=>{
+  const e=stagingEnv(),click=event(issue(e));
+  const writer=require('../server/line-booking-owner-approval');
+  const calls=[];
+  const fetchImpl=async (_url,request)=>{
+    const body=JSON.parse(request.body);
+    calls.push(body.action);
+    assert.equal(body.line_test_sheet_id,STAGING_SHEET);
+    return {ok:true,status:200,text:async()=>JSON.stringify({ok:true,
+      native_consent_ready:true,native_consent_version:'KK_LINE_NATIVE_CONSENT_V1',
+      terms_version:'KK-TERMS-2026-11-06'
+    })};
+  };
+  const options={signatureVerified:true,appsScriptCall:writer.appsScriptCall,
+    reply:async()=>assert.fail('no LINE reply without exact writer binding')};
+  await assert.rejects(Native.processPostback(click,{...e,GOOGLE_SHEET_ID:'synthetic-different-sheet-01'},
+    fetchImpl,options),{code:'LINE_BOOKING_TEST_WRITER_UNVERIFIED'});
+  assert.deepEqual(calls,[]);
+  await assert.rejects(Native.processPostback(click,e,fetchImpl,options),{code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
+  assert.deepEqual(calls,['lineNativeConsentReadiness']);
+});
+test('signed native staging HTTP route reaches the pinned writer without sending data to an inherited Inbox',async t=>{
+  const e={...stagingEnv(),
+    KK_INBOX_SUPABASE_URL:'https://inherited-inbox.example',
+    KK_INBOX_SUPABASE_SERVICE_ROLE_KEY:'synthetic-unused-inbox-key'
+  },originalEnv=process.env;
+  process.env={...e};
+  t.after(()=>{process.env=originalEnv;});
+  const actions=[],replies=[],destinations=[];
+  t.mock.method(globalThis,'fetch',async (url,request)=>{
+    destinations.push(url);
+    const body=JSON.parse(request.body);
+    if(url===e.KK_ADMIN_SCRIPT_URL){
+      actions.push(body.action);
+      assert.equal(body.line_test_sheet_id,STAGING_SHEET);
+      if(body.action==='lineNativeConsentReadiness'){
+        return {ok:true,status:200,text:async()=>JSON.stringify({ok:true,data:{
+          native_consent_ready:true,native_consent_version:'KK_LINE_NATIVE_CONSENT_V1',
+          terms_version:'KK-TERMS-2026-11-06',line_test_writer_version:'KK_LINE_TEST_WRITER_V1'
+        }})};
+      }
+      assert.equal(body.booking_id,BID);
+      assert.equal(body.request_id,RID);
+      assert.equal(body.source_user_id,CUSTOMER);
+      return {ok:true,status:200,text:async()=>JSON.stringify({ok:true,data:{
+        booking_id:BID,request_id:RID,terms_version:'KK-TERMS-2026-11-06',
+        booking_status:'pending',terms_confirmed:true,idempotent_replay:false
+      }})};
+    }
+    assert.equal(url,'https://api.line.me/v2/bot/message/reply');
+    replies.push(body);
+    return {ok:true,status:200};
+  });
+  const handler=require('../api/line-webhook');
+  const rawBody=Buffer.from(JSON.stringify({events:[
+    {type:'message',webhookEventId:'synthetic-staging-image-event',timestamp:NOW,
+      source:{type:'user',userId:CUSTOMER},message:{type:'image',id:'123456789012345'}},
+    event('unsupported-staging-postback'),
+    event(issue(e))
+  ]}));
+  const signature=createHmac('sha256',e.LINE_CHANNEL_SECRET).update(rawBody).digest('base64');
+  const response={setHeader(){},end(value){this.body=value;}};
+
+  await handler({method:'POST',rawBody,
+    headers:{host:new URL(e.KK_LINE_BOOKING_TEST_ORIGIN).host,'x-line-signature':signature}
+  },response);
+
+  assert.equal(response.statusCode,200);
+  assert.equal(response.body,'OK');
+  assert.deepEqual(actions,['lineNativeConsentReadiness',Native.CONSENT_ACTION]);
+  assert.deepEqual(destinations,[e.KK_ADMIN_SCRIPT_URL,e.KK_ADMIN_SCRIPT_URL,
+    'https://api.line.me/v2/bot/message/reply']);
+  assert.equal(replies.length,1);
+  assert.match(replies[0].messages[0].text,/บันทึกการยอมรับเงื่อนไข/);
 });
 test('accepted native postback writes one exact authenticated canonical receipt, reply only after readback',async()=>{
   const e=env(),data=issue(),calls=[],replies=[];
