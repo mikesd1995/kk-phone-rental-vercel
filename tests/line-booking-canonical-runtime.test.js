@@ -443,6 +443,31 @@ test('manual booking update rejects wrong shape and legacy wildcard before canon
   assert.equal(writes,2);assert.equal(f.mutex.held,false);
 });
 
+test('native pending booking edit policy preserves decision ownership and ordinary manual-booking behavior',()=>{
+  const f=fixture({props:{KK_LINE_NATIVE_CONSENT_V1_ENABLED:'true'}}),c=f.context;
+  const governed=Array(20).fill('');
+  governed[2]='pending';governed[7]='LINE';
+  governed[19]=c.kkBookingNoteWithRequest_('Synthetic pending booking','line:'+'a'.repeat(48));
+  assert.equal(typeof c.kkAssertNativeLineBookingEdit_,'function');
+  for(const status of ['pending','cancelled'])
+    assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(governed,status));
+  for(const status of ['confirmed','prepared','picked_up','returned','uploaded','completed','no_show'])
+    assert.throws(()=>c.kkAssertNativeLineBookingEdit_(governed,status),/LINE_OWNER_DECISION_REQUIRED/);
+  const manual=governed.slice();manual[19]=c.kkBookingNoteWithRequest_('Manual booking','manual-synthetic');
+  assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(manual,'confirmed'));
+  const rejected=governed.slice();rejected[2]='cancelled';
+  assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(rejected,'cancelled'));
+  for(const status of ['pending','confirmed','prepared','picked_up','returned','uploaded','completed','no_show'])
+    assert.throws(()=>c.kkAssertNativeLineBookingEdit_(rejected,status),/LINE_OWNER_DECISION_REQUIRED/);
+  manual[2]='cancelled';
+  assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(manual,'confirmed'));
+  const alreadyDecided=governed.slice();alreadyDecided[2]='confirmed';
+  assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(alreadyDecided,'prepared'));
+  f.props.KK_LINE_NATIVE_CONSENT_V1_ENABLED='false';
+  assert.doesNotThrow(()=>c.kkAssertNativeLineBookingEdit_(governed,'confirmed'));
+  assert.equal(f.counters.writes,0);
+});
+
 test('physical holds with ambiguous or orphan event dates reserve only their IDs across dates',()=>{
   const f=fixture(),c=f.context;
   const day='2027-01-01',other='2027-01-02';

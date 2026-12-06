@@ -223,4 +223,26 @@ test('ordinary note edits cannot turn ambiguous historical terms evidence into a
  const detached=old+' | '+ack+' | other note | '+stamp;
  const detachedUpdated=h.ctx.kkBookingNoteForUpdate_('New staff note',detached);
  assert.ok(!detachedUpdated.includes(ack+' | '+stamp));
+ assert.doesNotMatch(detachedUpdated,/other note/);
+});
+
+test('staff-note replacement and a second normal save preserve the recorded receipt without restoring deleted remarks',()=>{
+ const h=harness();h.create();
+ for(const name of ['kkBookingNoteWithRequest_','kkBookingNoteForDisplay_']){
+  const start=source.indexOf('function '+name+'('),end=source.indexOf('\nfunction ',start+1);
+  vm.runInContext(source.slice(start,end),h.ctx);
+ }
+ const original=h.bookings.rows[4][19]+' | TERMS_ACK_BACKEND:KK-TERMS-2026-11-06 | TERMS_AT:2026-11-24T01:00:00.000Z | Previous pickup remark';
+ const first=h.ctx.kkBookingNoteForUpdate_('Updated pickup remark',original);
+ assert.doesNotMatch(first,/Previous pickup remark/);
+ const display=h.ctx.kkBookingNoteForDisplay_(first);
+ const second=h.ctx.kkBookingNoteForUpdate_(display,first);
+ assert.equal(second,first);
+ assert.equal(second.split(' | ').filter(part=>part==='TERMS_AT:2026-11-24T01:00:00.000Z').length,1);
+ assert.equal(h.ctx.kkBookingTemplateIdFromNote_(second),'TPL-PHONE');
+ assert.equal(h.ctx.kkBookingQuotedPriceFromNote_(second),790);
+ const appended=h.ctx.kkBookingNoteForUpdate_(display+' Additional pickup clarification',second);
+ assert.match(appended,/Additional pickup clarification/);
+ assert.equal(appended.split(' | ').filter(part=>part==='TERMS_AT:2026-11-24T01:00:00.000Z').length,1);
+ assert.equal(h.ctx.kkBookingNoteForUpdate_(h.ctx.kkBookingNoteForDisplay_(appended),appended),appended);
 });

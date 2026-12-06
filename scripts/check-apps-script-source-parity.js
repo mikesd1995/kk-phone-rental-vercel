@@ -19,7 +19,7 @@ function readSnapshot(path) {
     }
     const key = type + ':' + name;
     if (files.has(key)) throw new Error('duplicate file');
-    files.set(key, source.replace(/\r\n/g, '\n'));
+    files.set(key, source);
   }
   if (!files.has(manifestKey) || !input.files.some(({ type, source }) => type === 'SERVER_JS' && source.trim())) {
     throw new Error('incomplete snapshot');
@@ -61,6 +61,6 @@ function run(args) {
   return compare(reviewed, readback);
 }
 
-const report = { schema: 'kk_apps_script_source_parity_v1', ...run(process.argv.slice(2)), native_booking_verified: false };
+const report = { schema: 'kk_apps_script_source_parity_v2', comparison: 'exact_decoded_source', ...run(process.argv.slice(2)), native_booking_verified: false };
 console.log(JSON.stringify(report, null, 2));
 process.exitCode = report.result === 'match' ? 0 : report.result === 'mismatch' ? 1 : 2;

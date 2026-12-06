@@ -35,9 +35,10 @@ release on HOLD when source parity is missing or fails.
    * Exit **2**: HOLD; input is missing, malformed or incomplete. No parity
      evidence was produced.
 
-Comparison is offline and ignores API metadata and file ordering. It
-normalizes CRLF to LF only and preserves all other source text, including the
-manifest's text and trailing newlines. The report gives digests and counts,
+Comparison is offline and ignores API metadata and file ordering. The v2
+report compares exact decoded source text, including CRLF/LF distinctions,
+manifest text and trailing newlines. A historical normalized v1 match is not
+exact-source evidence. The report gives digests and counts,
 not filenames, raw script content, project IDs, URLs or private file paths.
 Never commit version exports or share credentials.
 
