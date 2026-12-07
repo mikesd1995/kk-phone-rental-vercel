@@ -102,6 +102,7 @@ jobs:
             tests/line-booking-native-consent.test.js \
             tests/line-booking-native-consent-gas.test.js \
             tests/line-booking-native-flow-integration.test.js \
+            tests/kk-line-messaging-api.test.js \
             tests/line-booking-initial-outbox.test.js \
             tests/line-booking-initial-outbox-gas.test.js \
             tests/line-booking-initial-outbox-integration.test.js \

@@ -490,9 +490,21 @@ module.exports=async function handler(req,res){
   const events=(Array.isArray(payload.events)?payload.events:[])
     .filter(event=>TestAdmission.isEventAllowed(event,admission)&&TestTarget.isEventAllowed(event,target));
   const transport=TestTarget.guardFetch(fetch,target);
+  const nativeTest=target.enabled && NativeConsent.enabled(process.env);
+  if(nativeTest){
+    const botId=process.env.KK_LINE_BOOKING_TEST_BOT_ID;
+    if(!LineIdentity.isUserId(botId)||botId.trim()!==botId){
+      res.statusCode=503;return res.end('LINE test bot is not configured');
+    }
+    if(payload.destination!==botId){
+      res.statusCode=403;return res.end('LINE test destination refused');
+    }
+    if(events.length && await LineMessaging.getBotUserId(token,transport)!==botId){
+      res.statusCode=503;return res.end('LINE test token is not verified');
+    }
+  }
   // Native staging accepts only the isolated booking and delivery flow.
-  const inboxStore=target.enabled && NativeConsent.enabled(process.env)
-    ? null : inboxPersistFn(process.env,transport);
+  const inboxStore=nativeTest ? null : inboxPersistFn(process.env,transport);
   // Persist only verified events; Inbox failure remains isolated from the existing booking reply path.
   const inboxPromise=InboxTee.persistVerifiedEvents(events,inboxStore,{
     profileFn:async userId=>LineMessaging.getProfile(userId,token,transport),

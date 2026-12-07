@@ -10,6 +10,7 @@ const {harness, OWNER, CUSTOMER, SECRET, BID} = require('./fixtures/line-initial
 const ORIGIN = 'https://native-flow.example.test';
 const GAS_URL = 'https://script.google.com/macros/s/SYNTHETIC/exec';
 const WORKBOOK = 'isolated_synthetic_workbook_01';
+const BOT = 'U'+'f'.repeat(32);
 const OWNER_KEY = 'distinct_owner_dispatch_secret_20261114';
 const CONSENT_KEY = 'distinct_native_consent_dispatch_secret';
 
@@ -41,6 +42,7 @@ test('signed native LINE intake and consent produce one Booking and one durable 
     LINE_CHANNEL_SECRET:'synthetic-webhook-secret',
     KK_LINE_APPROVAL_SECRET:'distinct_staging_signature_key_0123456',
     KK_LINE_BOOKING_TEST_MODE:'true',
+    KK_LINE_BOOKING_TEST_BOT_ID:BOT,
     KK_LINE_BOOKING_TEST_ORIGIN:ORIGIN,
     KK_LINE_BOOKING_TEST_USER_IDS:[OWNER,CUSTOMER].join(','),
     KK_LINE_BOOKING_TEST_SCOPE:'native-integration-scope',
@@ -67,6 +69,11 @@ test('signed native LINE intake and consent produce one Booking and one durable 
 
   t.mock.method(globalThis, 'fetch', async (url, request) => {
     const target = new URL(url);
+    if(url==='https://api.line.me/v2/bot/info'){
+      assert.equal(request.method,'GET');
+      assert.equal(request.headers.Authorization,'Bearer '+env.LINE_CHANNEL_ACCESS_TOKEN);
+      return Response.json({userId:BOT});
+    }
     if (target.origin === ORIGIN && target.pathname === '/api/kk-data') {
       const csv = publicCsv[target.searchParams.get('sheet')];
       assert.ok(csv, 'only synthetic public datasets are available');
@@ -90,7 +97,7 @@ test('signed native LINE intake and consent produce one Booking and one durable 
   });
 
   async function receive(event) {
-    const raw = Buffer.from(' { "events": [' + JSON.stringify(event) + '] }\n');
+    const raw = Buffer.from(' { "destination": "' + BOT + '", "events": [' + JSON.stringify(event) + '] }\n');
     const request = Readable.from([raw.subarray(0,19),raw.subarray(19)]);
     request.method = 'POST';
     request.headers = {

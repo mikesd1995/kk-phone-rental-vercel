@@ -87,6 +87,7 @@ outbox_id | booking_id | decision | state | retry_key | provider_message_id | re
 
 **Staging Vercel (server-only, ไม่ใส่ค่าลง Frontend):**
 - `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` ของ carrier ทดสอบที่เจ้าของอนุมัติ
+- 7 ธ.ค. 2026 ตั้ง `KK_LINE_BOOKING_TEST_BOT_ID` เป็น Bot User ID ของ LINE OA ทดสอบที่เจ้าของยืนยัน ระบบตรวจ `destination` จาก webhook ที่เซ็นแล้ว และตรวจ `userId` จาก `GET /v2/bot/info` ด้วย access token เดียวกับที่จะส่งการ์ด ทั้งสองค่าต้องตรงกับ Bot User ID ที่กำหนดไว้ก่อนประมวลผลอีเวนต์จอง
 - `KK_ADMIN_SCRIPT_URL` = exact GAS **staging** deployed `/exec`; `KK_ADMIN_API_KEY` ตรงกับ GAS
 - `KK_OWNER_LINE_USER_ID` = **U+32 lowercase hex** จากกระบวนการยืนยันเจ้าของเท่านั้น หากตั้ง `KK_OWNER_LINE_TARGET_ID` ต้องตรงกับ LINE user ID ของเจ้าของที่ยืนยันไว้
 - `KK_LINE_BOOKING_AUTOMATION_ENABLED=true`

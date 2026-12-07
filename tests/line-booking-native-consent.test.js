@@ -6,6 +6,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const Native=require('../server/line-booking-native-consent');
 const OWNER='U'+'a'.repeat(32),CUSTOMER='U'+'b'.repeat(32),STRANGER='U'+'c'.repeat(32);
+const BOT='U'+'e'.repeat(32);
 const BID='BK-SYNTHETIC-2026-001';
 const RID='line:'+'d'.repeat(48);
 const STAGING_SHEET='1SyntheticOnlyWorkbook1234567890';
@@ -34,6 +35,7 @@ function issue(e=env()){
 function stagingEnv(){
   return {...env(),
     KK_LINE_BOOKING_TEST_MODE:'true',
+    KK_LINE_BOOKING_TEST_BOT_ID:BOT,
     KK_LINE_BOOKING_TEST_USER_IDS:OWNER+','+CUSTOMER,
     KK_LINE_BOOKING_TEST_ORIGIN:'https://line-preview.example',
     KK_LINE_BOOKING_TEST_SCOPE:'synthetic_scope_one',
@@ -137,6 +139,12 @@ test('signed native staging HTTP route reaches the pinned writer without sending
   const actions=[],replies=[],destinations=[];
   t.mock.method(globalThis,'fetch',async (url,request)=>{
     destinations.push(url);
+    if(url==='https://api.line.me/v2/bot/info'){
+      assert.equal(request.method,'GET');
+      assert.equal(request.headers.Authorization,'Bearer '+e.LINE_CHANNEL_ACCESS_TOKEN);
+      assert.equal(request.redirect,'error');
+      return Response.json({userId:BOT});
+    }
     const body=JSON.parse(request.body);
     if(url===e.KK_ADMIN_SCRIPT_URL){
       actions.push(body.action);
@@ -160,26 +168,48 @@ test('signed native staging HTTP route reaches the pinned writer without sending
     return {ok:true,status:200};
   });
   const handler=require('../api/line-webhook');
-  const rawBody=Buffer.from(JSON.stringify({events:[
+  const response=await receiveStaging(e,{destination:BOT,events:[
     {type:'message',webhookEventId:'synthetic-staging-image-event',timestamp:NOW,
       source:{type:'user',userId:CUSTOMER},message:{type:'image',id:'123456789012345'}},
     event('unsupported-staging-postback'),
     event(issue(e))
-  ]}));
-  const signature=createHmac('sha256',e.LINE_CHANNEL_SECRET).update(rawBody).digest('base64');
-  const response={setHeader(){},end(value){this.body=value;}};
-
-  await handler({method:'POST',rawBody,
-    headers:{host:new URL(e.KK_LINE_BOOKING_TEST_ORIGIN).host,'x-line-signature':signature}
-  },response);
+  ]},handler);
 
   assert.equal(response.statusCode,200);
   assert.equal(response.body,'OK');
   assert.deepEqual(actions,['lineNativeConsentReadiness',Native.CONSENT_ACTION]);
-  assert.deepEqual(destinations,[e.KK_ADMIN_SCRIPT_URL,e.KK_ADMIN_SCRIPT_URL,
+  assert.deepEqual(destinations,['https://api.line.me/v2/bot/info',e.KK_ADMIN_SCRIPT_URL,e.KK_ADMIN_SCRIPT_URL,
     'https://api.line.me/v2/bot/message/reply']);
   assert.equal(replies.length,1);
   assert.match(replies[0].messages[0].text,/บันทึกการยอมรับเงื่อนไข/);
+});
+async function receiveStaging(env,payload,handler=require('../api/line-webhook')){
+  const rawBody=Buffer.from(JSON.stringify(payload));
+  const signature=createHmac('sha256',env.LINE_CHANNEL_SECRET).update(rawBody).digest('base64');
+  const response={setHeader(){},end(value){this.body=value;}};
+  await handler({method:'POST',rawBody,
+    headers:{host:new URL(env.KK_LINE_BOOKING_TEST_ORIGIN).host,'x-line-signature':signature}
+  },response);
+  return response;
+}
+test('native staging rejects a foreign destination or a mismatched token before the writer and delivery',async t=>{
+  const e=stagingEnv(),originalEnv=process.env;
+  process.env={...e};
+  t.after(()=>{process.env=originalEnv;});
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (url,request)=>{
+    calls.push([url,request.method]);
+    return Response.json({userId:STRANGER});
+  });
+  const events=[event(issue(e))];
+  delete process.env.KK_LINE_BOOKING_TEST_BOT_ID;
+  assert.equal((await receiveStaging(e,{destination:BOT,events})).statusCode,503);
+  process.env.KK_LINE_BOOKING_TEST_BOT_ID=BOT;
+  for(const destination of [undefined,STRANGER])
+    assert.equal((await receiveStaging(e,{destination,events})).statusCode,403);
+  assert.deepEqual(calls,[]);
+  assert.equal((await receiveStaging(e,{destination:BOT,events})).statusCode,503);
+  assert.deepEqual(calls,[['https://api.line.me/v2/bot/info','GET']]);
 });
 test('accepted native postback writes one exact authenticated canonical receipt, reply only after readback',async()=>{
   const e=env(),data=issue(),calls=[],replies=[];

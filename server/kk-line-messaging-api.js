@@ -1,8 +1,10 @@
 'use strict';
 
 const Deadline=require('./line-booking-deadline');
+const LineIdentity=require('./kk-line-identity');
 
 const PROFILE_URL='https://api.line.me/v2/bot/profile/';
+const BOT_INFO_URL='https://api.line.me/v2/bot/info';
 const PUSH_URL='https://api.line.me/v2/bot/message/push';
 const VERSION='KK_LINE_MESSAGING_API_V2_EXPLICIT_RETRY_KEY';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -15,6 +17,21 @@ function required(value,name){
 function safeText(value,max){
   const s=String(value==null?'':value).trim();
   return max?s.slice(0,max):s;
+}
+async function getBotUserId(token,fetchImpl=fetch){
+  try{
+    return await Deadline.fetchWithDeadline(fetchImpl,BOT_INFO_URL,{
+      method:'GET',
+      headers:{Authorization:'Bearer '+required(token,'LINE channel access token')},
+      redirect:'error'
+    },async response=>{
+      if(!response.ok||response.redirected)return '';
+      const info=await response.json();
+      return LineIdentity.isUserId(info?.userId)?info.userId:'';
+    });
+  }catch(_){
+    return '';
+  }
 }
 async function getProfile(userId,token,fetchImpl=fetch){
   const id=required(userId,'LINE userId');
@@ -96,4 +113,4 @@ async function pushText(input={},options={}){
     sent_at:new Date().toISOString()
   };
 }
-module.exports={VERSION,PROFILE_URL,PUSH_URL,getProfile,pushText};
+module.exports={VERSION,PROFILE_URL,BOT_INFO_URL,PUSH_URL,getBotUserId,getProfile,pushText};
