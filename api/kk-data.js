@@ -22,8 +22,8 @@ const DEFAULT_SHEET_ID = TestTarget.PRODUCTION_SHEET_ID;
 // derived feeds (08_Web_Ready & 09_Web_Packages). Scoped per global.fetch
 // reference via WeakMap so unit tests that stub global.fetch never collide.
 // Errors are NEVER cached (fail-closed preserved).
-const FEED_CACHE_FRESH_MS = 20000;
-const FEED_CACHE_STALE_MS = 180000;
+const FEED_CACHE_FRESH_MS = 30000;
+const FEED_CACHE_STALE_MS = 600000;
 const FEED_CACHE_MAX_ENTRIES = 16;
 const FEED_CACHE_BY_FETCH = new WeakMap();
 const FEED_INFLIGHT_BY_FETCH = new WeakMap();

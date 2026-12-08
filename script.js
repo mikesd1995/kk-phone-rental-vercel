@@ -1968,10 +1968,19 @@ document.addEventListener("DOMContentLoaded",function(){
       paintedFromSwr=true;
     }
   }
-  ["kk-modal-nickname","kk-modal-phone"].forEach(function(id){
-    var input=document.getElementById(id);
+  [["kk-modal-nickname","kk_modal_nickname_v1"],["kk-modal-phone","kk_modal_phone_v1"]].forEach(function(pair){
+    var input=document.getElementById(pair[0]);
     if(!input)return;
+    try{
+      var saved=localStorage.getItem(pair[1]);
+      if(saved&&!input.value)input.value=saved;
+    }catch(_){}
     input.addEventListener("input",function(){
+      try{
+        var v=String(input.value||"").trim();
+        if(v)localStorage.setItem(pair[1],v);
+        else localStorage.removeItem(pair[1]);
+      }catch(_){}
       refreshModalBookingLinks();
     });
   });

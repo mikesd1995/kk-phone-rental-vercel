@@ -340,6 +340,11 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
   if(InitialOutbox.enabled(env)&&!canonical){
     // Redelivery may already have a SENT or uncertain initial leg. A changed
     // public snapshot must not escape the ledger through the legacy reply.
+    console.warn('[line-booking-automation]',JSON.stringify({
+      status:'CANONICAL_REVIEW_REQUIRED',
+      reason:'PUBLIC_EVENT_NOT_BOOKABLE_OR_CANONICAL_UNVERIFIED',
+      requires_manual_delivery_review:true
+    }));
     return {handled:true,booking_id:'',automation_status:'CANONICAL_REVIEW_REQUIRED',
       requires_manual_delivery_review:true,owner_notifications:0,customer_notifications:0};
   }

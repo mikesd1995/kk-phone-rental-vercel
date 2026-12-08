@@ -1912,22 +1912,22 @@ const KK_PRIVATE_CORE_READ_ALLOWLIST = Object.freeze({
   '_Rental_Dashboard_Data':['A1:O'],
   '13_Event_Archive':['A1:Z']
 });
-const KK_PRIVATE_CORE_CACHE_TTL_SEC_ = 300;
-const KK_PRIVATE_CORE_ADMIN_CACHE_TTL_SEC_ = 120;
+const KK_PRIVATE_CORE_CACHE_TTL_SEC_ = 1800;
+const KK_PRIVATE_CORE_ADMIN_CACHE_TTL_SEC_ = 300;
 const KK_PRIVATE_CORE_CACHE_ASCII_CHUNK_ = 80000;
 const KK_PRIVATE_CORE_CACHE_RAW_CHUNK_ = 28000;
 const KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_ = 20;
 const KK_PRIVATE_CORE_CACHEABLE_SHEETS_ = Object.freeze({
-  '08_Web_Ready': 300,
-  '09_Web_Packages': 300,
-  '01_Events': 120,
-  '02_Assets': 120,
-  '03_Packages': 120,
-  '04_Event_Overrides': 120,
-  '10_Admin_Health_Check': 120,
-  '11_Customer_Stats': 120,
-  '18_Event_Visibility_Locks': 120,
-  'Model_Master': 120
+  '08_Web_Ready': 1800,
+  '09_Web_Packages': 1800,
+  '01_Events': 300,
+  '02_Assets': 300,
+  '03_Packages': 300,
+  '04_Event_Overrides': 300,
+  '10_Admin_Health_Check': 300,
+  '11_Customer_Stats': 300,
+  '18_Event_Visibility_Locks': 300,
+  'Model_Master': 300
 });
 
 function kkPrivateCoreCacheKey_(boundId, sheet, range) {
