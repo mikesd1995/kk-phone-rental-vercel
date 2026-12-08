@@ -82,6 +82,7 @@
 <link rel="stylesheet" href="/assets/kk-storefront-v5.css?v=20261017-hero-v102-align">
 <link rel="stylesheet" href="/assets/kk-legal.css">
 <link rel="stylesheet" href="/assets/kk-booking-agreement.css">
+<script>(function(){try{if(location.protocol==="file:")return;var p=new URLSearchParams(location.search);if(p.get("direct")==="1")return;var sp=p.get("showPast")==="1"?"&showPast=1":"";var t=Date.now();window.__kkEarlyFeed={web:fetch("/api/kk-data?sheet=08_Web_Ready&range=A4:K&t="+t+sp,{cache:"no-store"}),pkg:fetch("/api/kk-data?sheet=09_Web_Packages&range=A4:N&t="+t+sp,{cache:"no-store"})};}catch(e){}})();</script>
 </head>
 <body>
 <a class="skip-link" href="#event-browser">ข้ามไปดูงาน</a>
@@ -222,6 +223,10 @@
       <div class="modal-meta" id="modal-venue">สถานที่</div>
     </div>
     <div class="modal-divider"></div>
+    <div id="kk-modal-quick-customer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+      <input id="kk-modal-nickname" type="text" maxlength="40" autocomplete="nickname" placeholder="ชื่อเล่น (แนะนำกรอกเพื่อรับการ์ดจอง)" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid rgba(148,163,184,.45);background:transparent;color:inherit;font:inherit;font-size:13px">
+      <input id="kk-modal-phone" type="tel" maxlength="20" autocomplete="tel" placeholder="เบอร์โทร (ไม่บังคับ)" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid rgba(148,163,184,.45);background:transparent;color:inherit;font:inherit;font-size:13px">
+    </div>
     <div class="phone-list" id="phone-list"></div>
     <button class="modal-close" id="modal-close" type="button" data-modal-close="package">ปิด</button>
   </div>

@@ -1897,7 +1897,7 @@ const KK_PRIVATE_CORE_READ_ALLOWLIST = Object.freeze({
   '_Rental_Dashboard_Data':['A1:O'],
   '13_Event_Archive':['A1:Z']
 });
-const KK_PRIVATE_CORE_CACHE_TTL_SEC_ = 60;
+const KK_PRIVATE_CORE_CACHE_TTL_SEC_ = 300;
 const KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_ = 85000;
 const KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_ = 16;
 
@@ -2231,7 +2231,11 @@ function kkApiWebReadyRows_() {
 }
 
 function kkApiWebPackageRows_() {
-  return kkGetValues_(KK.webPackages, 5, 1, 14).filter(r => r[0] && r[1] && !kkIsRetiredG2LensGroup_(r[5])).map(r => ({
+  const sh = kkSheet_(KK.webPackages);
+  const lastRow = sh.getLastRow();
+  if (lastRow < 5) return [];
+  const raw = sh.getRange(5, 1, lastRow - 4, 14).getValues();
+  return raw.filter(r => r[0] && r[1] && !kkIsRetiredG2LensGroup_(r[5])).map(r => ({
     package_id: String(r[0] || '').trim(),
     event_id: String(r[1] || '').trim(),
     package_type: r[2] || '',

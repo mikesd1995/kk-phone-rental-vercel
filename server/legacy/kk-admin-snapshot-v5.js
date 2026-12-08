@@ -304,7 +304,9 @@ async function probeWritePath(scriptUrl, apiKey, frontendSheetId, sheetIdSource)
     const spreadsheetId = String(health.spreadsheet_id || '').trim();
     const sameSheet = !!spreadsheetId && spreadsheetId === String(frontendSheetId || '').trim();
     const expectedVersion = String(SnapshotHealth.BACKEND || '').trim();
-    const versionOk = !!backendVersion && backendVersion === expectedVersion;
+    const versionOk = typeof SnapshotHealth.isSupportedBackend === 'function'
+      ? SnapshotHealth.isSupportedBackend(backendVersion)
+      : (!!backendVersion && backendVersion === expectedVersion);
     const ok = !!(upstream.ok && data && data.ok === true && sameSheet && versionOk);
 
     return {

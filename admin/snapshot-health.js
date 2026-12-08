@@ -5,6 +5,14 @@
   'use strict';
   const VERSION = 'admin-snapshot-resilience-3';
   const BACKEND = 'v16.7.0_CRM_PRO_PHASE3_9_5_9_PRICE_INTEGRITY_FIX';
+  const SUPPORTED_BACKENDS = Object.freeze([
+    'v16.7.0_CRM_PRO_PHASE3_9_5_13_FULL_BACKEND_AUDIT',
+    'v16.7.0_CRM_PRO_PHASE3_9_5_9_PRICE_INTEGRITY_FIX'
+  ]);
+  function isSupportedBackend(value){
+    const s = String(value || '').trim();
+    return !!s && SUPPORTED_BACKENDS.includes(s);
+  }
   const KEYS = ['events','bookings','current_bookings','assets'];
   const ID_FIELDS = {events:'event_id', bookings:'booking_id', current_bookings:'booking_id', assets:'asset_id'};
   const COLLAPSE_KEYS = ['events','bookings','assets'];
@@ -424,5 +432,5 @@
     return currentBookings(data).filter(b=>String(b.event_date || '').slice(0,10)===(day || bangkokDay()))
       .sort((a,b)=>String(a.pickup_time||'').localeCompare(String(b.pickup_time||'')));
   }
-  return {VERSION, BACKEND, KEYS, ID_FIELDS, SOURCE_COUNT_CHECKS, assess, sourceCountMap, workflowOpen, bangkokDay, currentBookings, todayBookings, normalizeEventIdentityText, normalizeEventDate, eventIdentitySignals, bookingTimingSignals, storefrontIntegritySignals};
+  return {VERSION, BACKEND, SUPPORTED_BACKENDS, isSupportedBackend, KEYS, ID_FIELDS, SOURCE_COUNT_CHECKS, assess, sourceCountMap, workflowOpen, bangkokDay, currentBookings, todayBookings, normalizeEventIdentityText, normalizeEventDate, eventIdentitySignals, bookingTimingSignals, storefrontIntegritySignals};
 });

@@ -91,14 +91,13 @@ function showError(e){
  if(list)list.innerHTML='<div class="inbox-placeholder"><strong>โหลด Inbox ไม่สำเร็จ</strong><span>'+esc(e.message)+'</span></div>';
 }
 function composeState(message){
- const box=$('#inboxComposeText'),btn=$('#inboxSendBtn'),status=$('#inboxComposeStatus'),historyBtn=$('#inboxOutboundReviewBtn'),aiBtn=$('#inboxAiAssistBtn');
+ const box=$('#inboxComposeText'),btn=$('#inboxSendBtn'),status=$('#inboxComposeStatus'),historyBtn=$('#inboxOutboundReviewBtn');
  const exactRoom=!!selectedRow&&selected===String(selectedRow.conversation_id||'');
  const uncertain=exactRoom&&uncertainSendRooms.has(selected);
  const canSend=exactRoom&&String(selectedRow.channel||'').toLowerCase()==='line'&&outboundEnabled&&!sending&&!uncertain;
  if(box)box.disabled=!canSend;
  if(btn)btn.disabled=!canSend;
  if(historyBtn)historyBtn.disabled=!exactRoom||String(selectedRow.channel||'').toLowerCase()!=='line';
- if(aiBtn)aiBtn.disabled=!exactRoom;
  if(status)status.textContent=uncertain?'สถานะส่ง LINE ยังไม่ยืนยัน · ตรวจ LINE OA และหลักฐานในระบบก่อนพิจารณาส่งใหม่ ห้ามกดส่งซ้ำโดยไม่ตรวจสอบ':message||(canSend?'พร้อมส่งผ่าน LINE · ต้องยืนยันทุกครั้งก่อนส่ง':(selectedRow&&String(selectedRow.channel||'').toLowerCase()!=='line'?'ยังไม่เปิดส่งสำหรับช่องทางนี้':'เลือกแชท LINE เพื่อเริ่มตอบลูกค้า'));
 }
 function renderThreadHeader(){
@@ -241,7 +240,6 @@ function prepareComposerForThread(requestId){
  if(!box||selected===requestId)return;
  pendingIntentionalRepeat=null;outboundSelected=null;outboundReviewRows=[];outboundReviewSeq++;
  const review=$('#inboxOutboundReviewPanel');if(review)review.hidden=true;
- const aiPanel=$('#inboxAiAssistPanel');if(aiPanel)aiPanel.hidden=true;lastAiDraftText='';
  if(selected)inboxDrafts[selected]=String(box.value||'');
  box.value=Object.prototype.hasOwnProperty.call(inboxDrafts,requestId)?inboxDrafts[requestId]:'';
 }
@@ -280,7 +278,6 @@ function clearSelectionAfterFilter(){
  if(!selected)return;
  pendingIntentionalRepeat=null;outboundSelected=null;outboundReviewRows=[];outboundReviewSeq++;
  const review=$('#inboxOutboundReviewPanel');if(review)review.hidden=true;
- const aiPanel=$('#inboxAiAssistPanel');if(aiPanel)aiPanel.hidden=true;lastAiDraftText='';
  const box=$('#inboxComposeText');
  if(box){inboxDrafts[selected]=String(box.value||'');box.value='';}
  threadRequestSeq++;
@@ -536,56 +533,6 @@ async function sendMessage(){
   }
  }finally{sending=false;composeState(outcomeStatus)}
 }
-let lastAiDraftText='';
-async function runAiSmartAssist(){
- if(!selected||!selectedRow)return;
- const room=selected;
- const panel=$('#inboxAiAssistPanel'),status=$('#inboxAiAssistStatus'),matchesEl=$('#inboxAiAssistMatches'),draftWrap=$('#inboxAiAssistDraftWrap'),draftPre=$('#inboxAiAssistDraftPreview'),btn=$('#inboxAiAssistBtn');
- if(panel)panel.hidden=false;
- if(status)status.textContent='กำลังวิเคราะห์ข้อความลูกค้าและเทียบตารางงาน/ราคาจริง…';
- if(matchesEl)matchesEl.innerHTML='';
- if(draftWrap)draftWrap.hidden=true;
- if(btn)btn.disabled=true;
- try{
-  const res=await api('inboxAiSmartAssist',{conversation_id:room});
-  if(selected!==room)return;
-  const assist=res&&res.assist||{};
-  const matches=Array.isArray(assist.matches)?assist.matches:[];
-  if(status){
-   status.textContent=matches.length
-    ? 'พบงานที่ตรงกับข้อความลูกค้า '+matches.length+' รายการ (โหมด: '+(assist.mode||'local')+')'
-    : 'ยังไม่พบงานที่ตรงชัดเจน · เตรียมข้อความสอบถามเพิ่มเติมไว้ให้แล้ว';
-  }
-  if(matchesEl){
-   matchesEl.innerHTML=matches.map(m=>{
-    const avail=(m.packages||[]).filter(p=>p.available);
-    const pkgText=avail.length
-     ? avail.slice(0,3).map(p=>esc(p.label)+' '+esc(Number(p.price||0).toLocaleString('en-US'))+' บ. (ว่าง '+esc(p.available_count)+')').join(' · ')
-     : 'เต็มแล้ว';
-    return '<div style="padding:6px 8px;margin-bottom:4px;border-radius:6px;background:#fff;border:1px solid #e2e8f0"><strong>'+esc(m.event_name)+'</strong> ('+esc(m.event_date_text||'-')+')<br><span style="color:#475569;font-size:12px">'+pkgText+'</span></div>';
-   }).join('');
-  }
-  lastAiDraftText=String(assist.draft_reply||'').trim();
-  if(lastAiDraftText&&draftPre&&draftWrap){
-   draftPre.textContent=lastAiDraftText;
-   draftWrap.hidden=false;
-  }
- }catch(err){
-  if(selected===room&&status)status.textContent='วิเคราะห์ไม่สำเร็จ: '+String(err&&err.message||'เกิดข้อผิดพลาด');
- }finally{
-  if(btn)btn.disabled=!(selectedRow&&selected===String(selectedRow.conversation_id||''));
- }
-}
-function useAiDraft(){
- if(!lastAiDraftText||!selected)return;
- const box=$('#inboxComposeText');
- if(box&&!box.disabled){
-  box.value=lastAiDraftText;
-  inboxDrafts[selected]=lastAiDraftText;
-  box.focus();
-  composeState('วางข้อความร่างจาก AI ลงช่องพิมพ์แล้ว · ตรวจแก้ก่อนกดส่งจริง');
- }
-}
 function scheduleSearch(){
  clearTimeout(searchTimer);
  searchTimer=setTimeout(()=>loadList(false,{silent:true,refreshSelected:true}),180);
@@ -594,11 +541,6 @@ function bind(){
  ['#inboxChannelFilter','#inboxStatusFilter'].forEach(s=>$(s)?.addEventListener('change',()=>loadList(false,{silent:true,refreshSelected:true})));
  $('#inboxSearch')?.addEventListener('input',scheduleSearch);
  $('#inboxSendBtn')?.addEventListener('click',sendMessage);
- $('#inboxAiAssistBtn')?.addEventListener('click',runAiSmartAssist);
- $('#inboxAiAssistUseDraftBtn')?.addEventListener('click',useAiDraft);
- $('#inboxAiAssistCloseBtn')?.addEventListener('click',()=>{
-  const panel=$('#inboxAiAssistPanel');if(panel)panel.hidden=true;
- });
  $('#inboxOutboundReviewBtn')?.addEventListener('click',loadOutboundHistory);
  $('#inboxOutboundReviewCloseBtn')?.addEventListener('click',()=>{
   const panel=$('#inboxOutboundReviewPanel');if(panel)panel.hidden=true;

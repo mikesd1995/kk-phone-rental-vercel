@@ -2239,7 +2239,7 @@
     const readerSnapshot=d.phase1_diagnostics?.fallback_mode===true;
     rows.push({check:"Version · Admin UI", status:"OK", detail:KK_ADMIN_UI_VERSION, note:"Line-by-line audited frontend/admin package"});
     rows.push({check:"Version · Vercel Proxy", status: proxyVersion===EXPECTED_PROXY_VERSION ? "OK" : "CHECK", detail:proxyVersion || "missing", note:"Expected "+EXPECTED_PROXY_VERSION});
-    rows.push({check:"Version · Apps Script", status: !readerSnapshot && backendVersion===EXPECTED_BACKEND_VERSION ? "OK" : "CHECK", detail:readerSnapshot ? "ยังไม่ยืนยันจาก Apps Script" : backendVersion || "missing", note:"Expected "+EXPECTED_BACKEND_VERSION+". Verify the deployed source; never overwrite deployed 9_5_9 with repository 9_5_8"});
+    rows.push({check:"Version · Apps Script", status: !readerSnapshot && (typeof KKSnapshotHealth.isSupportedBackend==="function"?KKSnapshotHealth.isSupportedBackend(backendVersion):backendVersion===EXPECTED_BACKEND_VERSION) ? "OK" : "CHECK", detail:readerSnapshot ? "ยังไม่ยืนยันจาก Apps Script" : backendVersion || "missing", note:"Expected "+EXPECTED_BACKEND_VERSION+". Verify the deployed source; never overwrite deployed 9_5_9 with repository 9_5_8"});
     rows.push({check:"Sheet ID · Frontend vs Apps Script", status: !readerSnapshot && sameSheet ? "OK" : "CHECK", detail:readerSnapshot ? "ยังไม่ยืนยันจาก Apps Script" : (frontendSheetId||"missing")+" / "+(spreadsheetId||"missing"), note:readerSnapshot ? "Snapshot reader identity does not independently verify Apps Script binding" : sameSheet ? "Same backend" : "GOOGLE_SHEET_ID may not match Apps Script spreadsheet"});
     if(readerSnapshot){
       rows.push({check:"Version · Snapshot Reader",status:"INFO",detail:backendVersion||"ยังไม่ยืนยัน",note:"Read-source version; not the deployed Apps Script revision"});
@@ -2354,7 +2354,7 @@
     const spreadsheetId=d.spreadsheet_id || diag.spreadsheet_id || "";
     const frontendSheetId=d.frontend_sheet_id || diag.frontend_sheet_id || "";
     rows.push({label:"Admin UI Version",status:"OK",detail:KK_ADMIN_UI_VERSION,suggestion:""});
-    rows.push({label:"Apps Script Version",status:!readerSnapshot && backendVersion===EXPECTED_BACKEND_VERSION?"OK":"WARN",detail:readerSnapshot?"ยังไม่ยืนยันจาก Apps Script":backendVersion||"missing",suggestion:!readerSnapshot && backendVersion===EXPECTED_BACKEND_VERSION?"":"Verify deployed source; do not deploy repository 9_5_8 over 9_5_9"});
+    rows.push({label:"Apps Script Version",status:!readerSnapshot && (typeof KKSnapshotHealth.isSupportedBackend==="function"?KKSnapshotHealth.isSupportedBackend(backendVersion):backendVersion===EXPECTED_BACKEND_VERSION)?"OK":"WARN",detail:readerSnapshot?"ยังไม่ยืนยันจาก Apps Script":backendVersion||"missing",suggestion:!readerSnapshot && (typeof KKSnapshotHealth.isSupportedBackend==="function"?KKSnapshotHealth.isSupportedBackend(backendVersion):backendVersion===EXPECTED_BACKEND_VERSION)?"":"Verify deployed source; do not deploy repository 9_5_8 over 9_5_9"});
     rows.push({label:"Vercel Proxy Version",status:proxyVersion===EXPECTED_PROXY_VERSION?"OK":"WARN",detail:proxyVersion||"missing",suggestion:proxyVersion===EXPECTED_PROXY_VERSION?"":"Redeploy Vercel with latest api/kk-admin.js"});
     rows.push({label:"Sheet ID Match",status:readerSnapshot?"WARN":(spreadsheetId&&frontendSheetId&&spreadsheetId===frontendSheetId)?"OK":"FAIL",detail:readerSnapshot?"ยังไม่ยืนยันจาก Apps Script":(spreadsheetId||"missing")+" / "+(frontendSheetId||"missing"),suggestion:"GOOGLE_SHEET_ID in Vercel must match Apps Script spreadsheet"});
     if(readerSnapshot)rows.push({label:"Snapshot Reader",status:"INFO",detail:backendVersion||"ยังไม่ยืนยัน",suggestion:"Read-source version only; Apps Script health remains separate"});
@@ -2441,7 +2441,7 @@
       });
       rows.push({label:"Live Check latency",status:"OK",detail:(Date.now()-startedAt)+" ms (browser round trip)"});
       const readerVersion=String(snap?.backend_version||"").startsWith("admin-direct-sheet-readonly-fallback-");
-      rows.push({label:readerVersion?"Versions · UI / Proxy / Snapshot Reader":"Versions · UI / Proxy / Apps Script",status:!readerVersion && snap && snap.proxy_version===KK_ADMIN_UI_VERSION && snap.backend_version===EXPECTED_BACKEND_VERSION ? "OK" : "WARN",detail:KK_ADMIN_UI_VERSION+" / "+(snap?.proxy_version||"unknown")+" / "+(snap?.backend_version||"unknown"),suggestion:readerVersion?"Read-source version only; Apps Script revision remains unverified":"Inspect deployed source on mismatch; never deploy repo 9_5_8 over deployed 9_5_9."});
+      rows.push({label:readerVersion?"Versions · UI / Proxy / Snapshot Reader":"Versions · UI / Proxy / Apps Script",status:!readerVersion && snap && snap.proxy_version===KK_ADMIN_UI_VERSION && (typeof KKSnapshotHealth.isSupportedBackend==="function"?KKSnapshotHealth.isSupportedBackend(snap.backend_version):snap.backend_version===EXPECTED_BACKEND_VERSION) ? "OK" : "WARN",detail:KK_ADMIN_UI_VERSION+" / "+(snap?.proxy_version||"unknown")+" / "+(snap?.backend_version||"unknown"),suggestion:readerVersion?"Read-source version only; Apps Script revision remains unverified":"Inspect deployed source on mismatch; never deploy repo 9_5_8 over deployed 9_5_9."});
       state.systemHealth={generated_at:new Date().toISOString(),rows,summary:{fail:rows.filter(r=>r.status==="FAIL").length,warn:rows.filter(r=>r.status==="WARN").length}};
       renderSystemGuard();
       const fail=(state.systemHealth && state.systemHealth.summary && state.systemHealth.summary.fail)||0;
@@ -3010,7 +3010,7 @@
       loadRentalAnalytics();
       void loadCustomerArchive(state.data);
       const backendVersion = state.data.admin_api_version || (state.data.phase1_diagnostics && state.data.phase1_diagnostics.admin_api_version) || "";
-      if(state.data.phase1_diagnostics?.fallback_mode!==true && backendVersion && backendVersion !== EXPECTED_BACKEND_VERSION){
+      if(state.data.phase1_diagnostics?.fallback_mode!==true && backendVersion && !(typeof KKSnapshotHealth.isSupportedBackend==="function"?KKSnapshotHealth.isSupportedBackend(backendVersion):backendVersion===EXPECTED_BACKEND_VERSION)){
         showNotice("Version ไม่ตรงกัน: Admin UI "+KK_ADMIN_UI_VERSION+" / Expected Apps Script "+EXPECTED_BACKEND_VERSION+" แต่ Apps Script จริงคือ "+backendVersion, "bad");
       }
       if(state.data.spreadsheet_id && state.data.frontend_sheet_id && state.data.spreadsheet_id !== state.data.frontend_sheet_id){

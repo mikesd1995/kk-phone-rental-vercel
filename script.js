@@ -952,8 +952,23 @@ async function fetchValidatedSheetCsv(url,name,range,ms,sourceLabel){
   }
   return text;
 }
+async function consumeEarlyFeed(name,range){
+  try{
+    if(typeof window==="undefined"||!window.__kkEarlyFeed)return null;
+    var key=(name===WEB_SHEET&&range===WEB_RANGE)?"web":(name===PKG_SHEET&&range===PKG_RANGE)?"pkg":"";
+    if(!key||!window.__kkEarlyFeed[key])return null;
+    var p=window.__kkEarlyFeed[key];
+    window.__kkEarlyFeed[key]=null;
+    var r=await p;
+    if(!r||!r.ok)return null;
+    var text=await r.text();
+    return csvHeaderLooksValid(name,text)?text:null;
+  }catch(_){return null;}
+}
 async function fetchSheetCsv(name,range,ms){
   if(USE_API){
+    var early=await consumeEarlyFeed(name,range);
+    if(early)return early;
     try{ return await fetchValidatedSheetCsv(apiSheetUrl(name,range),name,range,ms||15000,"/api/kk-data"); }
     catch(e){
       // Emergency public restore: never let package cards lose all prices because the Vercel
@@ -974,6 +989,8 @@ var CACHE_TTL=0; // Stock and booking availability must refresh live after admin
 var PKG_CACHE_TTL=0; // Phase 3.6.12: package price override must be live from /api/kk-data canonical join.
 function cacheGet(k,ttl){ try{ var raw=sessionStorage.getItem(k); if(!raw)return null; var o=JSON.parse(raw); var maxAge=(typeof ttl==="number"?ttl:CACHE_TTL); return (Date.now()-o.ts)<maxAge?o.data:null; }catch(e){return null;} }
 function cacheSet(k,d){ try{sessionStorage.setItem(k,JSON.stringify({ts:Date.now(),data:d}));}catch(e){} }
+function localSwrGet(k,ttl){ try{ var raw=localStorage.getItem(k); if(!raw)return null; var o=JSON.parse(raw); return (Date.now()-o.ts)<ttl?o.data:null; }catch(e){return null;} }
+function localSwrSet(k,d){ try{localStorage.setItem(k,JSON.stringify({ts:Date.now(),data:d}));}catch(e){} }
 
 async function fetchWebRows(){
   var k="kk_web_v16_7_0_phase3_9_5_4_stock_live:"+SHEET_ID+":"+WEB_SHEET+":"+WEB_RANGE+":"+(USE_API?"api":"direct"); var c=cacheGet(k,CACHE_TTL); if(!DEBUG_MODE&&c)return c;
@@ -1571,9 +1588,18 @@ function packageSpecForLanguage(p){
   if(p.type==="ask")return tr("pkg_ask");
   return p.spec||"";
 }
+function modalCustomerValue(id){
+  try{
+    if(typeof document==="undefined")return "";
+    var el=document.getElementById(id);
+    return el&&typeof el.value==="string"?el.value.replace(/[\r\n]+/g," ").trim():"";
+  }catch(_){return "";}
+}
 function buildBookingMsg(c,p){
   // Keep LINE OA message short and package-specific.
   // The pick-up field intentionally says "equipment" so lens-only rentals are covered.
+  var nick=modalCustomerValue("kk-modal-nickname");
+  var phone=modalCustomerValue("kk-modal-phone");
   return [
     "สนใจเช่ามือถือ",
     "🎫 "+tr("line_event")+": "+lineVal(c&&c.name),
@@ -1583,8 +1609,8 @@ function buildBookingMsg(c,p){
     "💰 "+tr("line_price")+": "+((p&&p.inquiryOnly)?tr("ask_price"):fmtPriceLine(p&&p.price)),
     "⏰ "+tr("line_pickup")+": ",
     "",
-    "👤 "+tr("line_nickname")+": ",
-    "📞 "+tr("line_phone")+": "
+    "👤 "+tr("line_nickname")+": "+nick,
+    "📞 "+tr("line_phone")+": "+phone
   ].join("\n");
 }
 function getBookingUrl(c,p){ return LINE_OA+encodeURIComponent(buildBookingMsg(c,p)); }
@@ -1917,20 +1943,30 @@ document.addEventListener("DOMContentLoaded",function(){
   });
 
   var SWR_KEY="kk_storefront_swr_v1:"+(SHOW_PAST?"past":"live");
-  var SWR_MAX_AGE_MS=5*60*1000;
+  var SWR_MAX_AGE_MS=30*60*1000;
   var paintedFromSwr=false;
   if(!DEBUG_MODE){
-    var swrSnap=cacheGet(SWR_KEY,SWR_MAX_AGE_MS);
+    var swrSnap=localSwrGet(SWR_KEY,SWR_MAX_AGE_MS)||cacheGet(SWR_KEY,SWR_MAX_AGE_MS);
     if(Array.isArray(swrSnap)&&swrSnap.length){
       concertsData=swrSnap;
       renderConcerts(concertsData);
       paintedFromSwr=true;
     }
   }
+  ["kk-modal-nickname","kk-modal-phone"].forEach(function(id){
+    var input=document.getElementById(id);
+    if(!input)return;
+    input.addEventListener("input",function(){
+      if(activeModalEvent)showModal(activeModalEvent,{skipTrack:true});
+    });
+  });
   loadData().then(function(data){
       concertsData=data;
       lastDataLoadAt=Date.now();
-      if(!DEBUG_MODE&&Array.isArray(data)&&data.length) cacheSet(SWR_KEY,data);
+      if(!DEBUG_MODE&&Array.isArray(data)&&data.length){
+        localSwrSet(SWR_KEY,data);
+        cacheSet(SWR_KEY,data);
+      }
       renderConcerts(concertsData);
       if(REQUESTED_EVENT){
         var target=concertsData.find(function(c){return String(c.id)===REQUESTED_EVENT;});

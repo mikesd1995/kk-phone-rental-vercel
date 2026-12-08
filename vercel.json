@@ -381,6 +381,12 @@
     }
   ],
   "functions": {
+    "api/kk-data.js": {
+      "maxDuration": 30
+    },
+    "api/line-webhook.js": {
+      "maxDuration": 60
+    },
     "api/kk-admin-guard.js": {
       "maxDuration": 300
     },
