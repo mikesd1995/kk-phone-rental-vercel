@@ -4376,6 +4376,76 @@ function kkVerifyLineReadinessReadOnly() {
   Logger.log('KK_LINE_READINESS_CHECK ' + JSON.stringify(report));
   return report;
 }
+function kkAuditPosterDriveAclReadOnly() {
+  const startedAt = Date.now();
+  const rootIds = [
+    '1avy3Up3NJskqB7kCzQoQPWKK3-j1qJqS',
+    '1haTk15ElLwZM8NFcLvK36tbyLZo5wnzw',
+    '1uIfM-KV6FrJRQIP0ZNso7-ibZiSo1nwQ',
+    '1m6sOf1vl6l_tHscb-tNkTUjlEy82ELHl'
+  ];
+  const visitedFolders = {};
+  const visitedFiles = {};
+  const summary = {
+    folders_scanned: 0,
+    folder_public_writers: 0,
+    folder_public_readers: 0,
+    files_scanned: 0,
+    file_public_writers: 0,
+    file_public_readers: 0,
+    file_private: 0,
+    file_other: 0,
+    writer_folder_ids: [],
+    writer_file_ids: [],
+    elapsed_ms: 0
+  };
+  function inspectSharing(item) {
+    const access = String(item.getSharingAccess());
+    const perm = String(item.getSharingPermission());
+    const isPublic = access === String(DriveApp.Access.ANYONE) || access === String(DriveApp.Access.ANYONE_WITH_LINK);
+    if (!isPublic) return 'private';
+    if (perm === String(DriveApp.Permission.EDIT)) return 'writer';
+    if (perm === String(DriveApp.Permission.VIEW) || perm === String(DriveApp.Permission.COMMENT)) return 'reader';
+    return 'other';
+  }
+  function walk(folder, depth) {
+    if (!folder || depth > 8) return;
+    const fid = String(folder.getId());
+    if (visitedFolders[fid]) return;
+    visitedFolders[fid] = true;
+    summary.folders_scanned++;
+    const fRole = inspectSharing(folder);
+    if (fRole === 'writer') {
+      summary.folder_public_writers++;
+      summary.writer_folder_ids.push(fid);
+    } else if (fRole === 'reader') {
+      summary.folder_public_readers++;
+    }
+    const files = folder.getFiles();
+    while (files.hasNext()) {
+      const f = files.next();
+      const id = String(f.getId());
+      if (visitedFiles[id]) continue;
+      visitedFiles[id] = true;
+      summary.files_scanned++;
+      const role = inspectSharing(f);
+      if (role === 'writer') {
+        summary.file_public_writers++;
+        if (summary.writer_file_ids.length < 30) summary.writer_file_ids.push(id);
+      } else if (role === 'reader') summary.file_public_readers++;
+      else if (role === 'private') summary.file_private++;
+      else summary.file_other++;
+    }
+    const subs = folder.getFolders();
+    while (subs.hasNext()) walk(subs.next(), depth + 1);
+  }
+  rootIds.forEach(function (id) {
+    try { walk(DriveApp.getFolderById(id), 0); } catch (_) {}
+  });
+  summary.elapsed_ms = Date.now() - startedAt;
+  Logger.log('KK_POSTER_ACL_AUDIT ' + JSON.stringify(summary));
+  return summary;
+}
 function kkApiAcceptLineBookingTerms_(payload){
   kkLineNativeConsentRequireDispatch_(payload);
   const bookingId=String(payload.booking_id||'').trim();

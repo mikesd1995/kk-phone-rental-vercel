@@ -89,3 +89,45 @@ test('zero candidates with no verified-input accounting remains blocked',()=>{
  assert.ok(r.blockers.includes('NO_VERIFIED_CANDIDATES'));
 });
 
+
+const lead={event_id:'EVT-A',event_date:'2026-11-05',title:'Audit event',required_access_variants:['FAN_ZONE','GREEN_CARPET']};
+const readback={...lead,access_variants:['FAN_ZONE','GREEN_CARPET']};
+const audited={discovery:{...discovery,audit_required:true},candidates:[completeCandidate],final_report_ready:true,audit_discovery_leads:[lead],candidate_queue_readback_verified:true};
+test('audited full loop needs exact dated identity, verified queue and every access variant',()=>{
+ for(const q of [[],[{...readback,event_id:'EVT-B'}],[{...readback,event_id:''}],[{...readback,event_date:'2026-11-06'}],[{...readback,access_variants:['FAN_ZONE']}],[readback,readback]]) {
+  const out=Gate.evaluate({...audited,candidate_queue_readback:q});
+  assert.equal(out.complete,false);assert.equal(out.production_completion_claim_allowed,false);
+ }
+ assert.equal(Gate.evaluate({...audited,candidate_queue_readback:[readback],candidate_queue_readback_verified:false}).complete,false);
+ assert.equal(Gate.evaluate({...audited,candidate_queue_readback:[readback]}).complete,true);
+});
+test('required or malformed audit leads cannot silently become unaudited completion',()=>{
+ for(const leads of [undefined,[],{},[null],[{...lead,event_date:'2026-02-30'}],[{...lead,required_access_variants:'FAN_ZONE'}]]) assert.equal(Gate.evaluate({...audited,audit_discovery_leads:leads,candidate_queue_readback:[readback]}).complete,false);
+});
+test('terminal audit disposition requires explicit verification and unambiguous exact identity',()=>{
+ const closed={...lead,status:'SKIPPED_FULL_BOOKING_DATE'};
+ const base={...audited,candidate_queue_readback:[],terminal_dispositions:[closed]};
+ assert.equal(Gate.evaluate(base).complete,false);
+ assert.equal(Gate.evaluate({...base,terminal_dispositions_verified:true}).complete,true);
+ assert.equal(Gate.evaluate({...base,terminal_dispositions_verified:true,terminal_dispositions:[{...closed,status:'HOLD_AMBIGUOUS_EXISTING'}]}).complete,false);
+ assert.equal(Gate.evaluate({...base,terminal_dispositions_verified:true,candidate_queue_readback:[readback]}).complete,false);
+});
+
+test('price completion requires positive finite scalar and independent pricing evidence',()=>{
+ for(const price of [null,undefined,'',' ',false,true,[],[690],{},0,-1,Infinity,NaN]){
+  const out=Gate.evaluateCandidate({...completeCandidate,pricing:{fallback_applied:true,final_price:price}});
+  assert.equal(out.complete,false);assert.ok(out.blockers.includes('FINAL_KK_PRICE_MISSING'));
+ }
+ const missing=Gate.evaluateCandidate({...completeCandidate,pricing:{final_price:690}});
+ assert.ok(missing.blockers.includes('PRICING_EVIDENCE_OR_FALLBACK_MISSING'));
+ assert.equal(Gate.evaluateCandidate({...completeCandidate,pricing:{fallback_applied:true,final_price:'690'}}).complete,true);
+});
+test('duplicate or blank safe terminal identities cannot satisfy no-op accounting',()=>{
+ for(const ids of [['A','a'],['A','']]){
+  const out=Gate.evaluate({discovery,candidates:[],verified_candidate_count:2,terminal_dispositions:ids.map(event_key=>({event_key,status:'SKIPPED_BOOKING_DATE'})),final_report_ready:true});
+  assert.equal(out.complete,false);assert.ok(out.blockers.includes('TERMINAL_IDENTITY_MISSING_OR_DUPLICATE'));
+ }
+});
+test('malformed candidate rows block completion rather than throwing',()=>{
+ for(const c of [null,[],false,'candidate'])assert.equal(Gate.evaluate({discovery,candidates:[c],final_report_ready:true}).complete,false);
+});

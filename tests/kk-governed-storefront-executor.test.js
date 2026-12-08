@@ -42,10 +42,17 @@ test('executor verifies exact storefront readback when supplied',async()=>{
   env:{KK_ADMIN_PIN:'secret'},
   fetchImpl,
   readbackFn:async()=>({
-   event:{event_id:'EVT-1',event_name:'Test Event',venue:'Test Venue',active_on_web:true,poster_image_url:'https://example.com/poster.jpg'},
-   packages:[{template_id:'TPL-X300',price:590}]
+   event:{event_id:'EVT-1',event_name:'Test Event',event_date:'2026-10-04',venue:'Test Venue',active_on_web:true,poster_image_url:'https://example.com/poster.jpg'},
+   packages:[{event_id:'EVT-1',template_id:'TPL-X300',price:590,package_status:'available'}]
   })
  });
  assert.equal(result.status,'STOREFRONT_PROMOTION_VERIFIED');
  assert.equal(result.readback_verified,true);
+});
+
+test('executor rejects otherwise exact readback for a different accepted create ID',async()=>{
+ const fetchImpl=async()=>({ok:true,status:200,json:async()=>({ok:true,data:{event_id:'OTHER'}})});
+ await assert.rejects(()=>Executor.execute(plan,{env:{KK_ADMIN_PIN:'fixture'},fetchImpl,readbackFn:async()=>({event:{event_id:'EVT-1',event_name:'Test Event',event_date:'2026-10-04',venue:'Test Venue',active_on_web:true,poster_image_url:'https://example.com/poster.jpg'},packages:[{event_id:'EVT-1',template_id:'TPL-X300',price:590,package_status:'available'}]})}),error=>{
+  assert.equal(error.code,'PROMOTION_READBACK_FAILED');assert.ok(error.verification.blockers.includes('CREATE_EVENT_ID_READBACK_MISMATCH'));assert.equal(error.write_footprint.production_writes,1);assert.equal(error.write_footprint.verified_writes,0);return true;
+ });
 });

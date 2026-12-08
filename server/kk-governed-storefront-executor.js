@@ -80,6 +80,10 @@ async function execute(plan,{env=process.env,fetchImpl=global.fetch,readbackFn,c
   try{
     const readback=await readbackFn({plan,created,env,fetchImpl});
     verified=Promotion.verifyStorefrontReadback(plan,readback||{});
+    const ids=[created.event_id,created.result&&created.result.event_id,created.data&&created.data.event_id].filter(v=>v!==undefined&&v!==null);
+    if(ids.some(v=>typeof v!=='string'||!text(v)||text(v)!==verified.event_id)){
+      verified={...verified,status:'PROMOTION_READBACK_FAILED',verified:false,blockers:[...verified.blockers,'CREATE_EVENT_ID_READBACK_MISMATCH']};
+    }
   }catch(err){throw errorWithFootprint(err,footprint,'PROMOTION_READBACK_FAILED');}
   if(!verified.verified){
     const err=new Error('storefront readback failed');

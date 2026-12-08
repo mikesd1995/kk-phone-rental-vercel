@@ -4,6 +4,15 @@ on:
   pull_request:
     paths:
       - 'server/kk-ultra-deep-*.js'
+      - 'server/kk-discovery-commercial-prep.js'
+      - 'server/kk-verifier-storefront-promotion.js'
+      - 'server/kk-governed-storefront-executor.js'
+      - 'scripts/kk-ultra-deep-verifier-commercial.js'
+      - 'tests/kk-discovery-commercial-prep.test.js'
+      - 'tests/kk-verifier-storefront-promotion.test.js'
+      - 'tests/kk-governed-storefront-executor.test.js'
+      - 'server/kk-monthly-deep-scan-query-plan.js'
+      - 'tests/kk-monthly-deep-scan-query-plan.test.js'
       - 'server/kk-public-event-detail-followup.js'
       - 'server/kk-onebangkok-event-detail.js'
       - 'tests/kk-ultra-deep-*.test.js'
@@ -61,6 +70,6 @@ jobs:
       - name: Focused V2 regression (source-only)
         run: node --test tests/kk-ultra-deep-full-loop-v2.test.js
       - name: Ultra Deep detail, identity and diagnostic safety regressions (source-only)
-        run: node --test tests/kk-ultra-deep-*.test.js tests/kk-public-event-detail-followup.test.js tests/kk-onebangkok-event-detail.test.js tests/kk-knownmiss-identity-boundary.test.js tests/kk-public-search-availability.test.js
+        run: node --test tests/kk-ultra-deep-*.test.js tests/kk-monthly-deep-scan-query-plan.test.js tests/kk-public-event-detail-followup.test.js tests/kk-onebangkok-event-detail.test.js tests/kk-knownmiss-identity-boundary.test.js tests/kk-public-search-availability.test.js tests/kk-discovery-commercial-prep.test.js tests/kk-verifier-storefront-promotion.test.js tests/kk-governed-storefront-executor.test.js
       - name: Ultra Deep known-miss recall regression (source-only)
         run: npm run test:ultradeep:recall
