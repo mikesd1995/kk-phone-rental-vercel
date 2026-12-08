@@ -1898,12 +1898,29 @@ const KK_PRIVATE_CORE_READ_ALLOWLIST = Object.freeze({
   '13_Event_Archive':['A1:Z']
 });
 const KK_PRIVATE_CORE_CACHE_TTL_SEC_ = 300;
+const KK_PRIVATE_CORE_ADMIN_CACHE_TTL_SEC_ = 120;
 const KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_ = 85000;
 const KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_ = 16;
+const KK_PRIVATE_CORE_CACHEABLE_SHEETS_ = Object.freeze({
+  '08_Web_Ready': 300,
+  '09_Web_Packages': 300,
+  '01_Events': 120,
+  '02_Assets': 120,
+  '03_Packages': 120,
+  '04_Event_Overrides': 120,
+  '10_Admin_Health_Check': 120,
+  '11_Customer_Stats': 120,
+  '18_Event_Visibility_Locks': 120,
+  'Model_Master': 120
+});
 
 function kkPrivateCoreCacheKey_(boundId, sheet, range) {
-  if (sheet !== '08_Web_Ready' && sheet !== '09_Web_Packages') return '';
+  if (!Object.prototype.hasOwnProperty.call(KK_PRIVATE_CORE_CACHEABLE_SHEETS_, sheet)) return '';
   return 'KK_PCR_V1:' + String(boundId || '').slice(0, 16) + ':' + sheet + ':' + range;
+}
+
+function kkPrivateCoreCacheTtl_(sheet) {
+  return KK_PRIVATE_CORE_CACHEABLE_SHEETS_[sheet] || KK_PRIVATE_CORE_ADMIN_CACHE_TTL_SEC_;
 }
 
 function kkPrivateCoreCacheGet_(cacheKey, boundId) {
@@ -1930,7 +1947,7 @@ function kkPrivateCoreCacheGet_(cacheKey, boundId) {
   }
 }
 
-function kkPrivateCoreCachePut_(cacheKey, data) {
+function kkPrivateCoreCachePut_(cacheKey, data, ttlSec) {
   if (!cacheKey || typeof CacheService === 'undefined' || !CacheService || typeof CacheService.getScriptCache !== 'function') return;
   try {
     const raw = JSON.stringify(data);
@@ -1941,7 +1958,7 @@ function kkPrivateCoreCachePut_(cacheKey, data) {
       batch[cacheKey + ':c' + i] = raw.slice(i * KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_, (i + 1) * KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_);
     }
     batch[cacheKey + ':m'] = JSON.stringify({ spreadsheet_id: data.spreadsheet_id, chunks: chunks });
-    CacheService.getScriptCache().putAll(batch, KK_PRIVATE_CORE_CACHE_TTL_SEC_);
+    CacheService.getScriptCache().putAll(batch, Number(ttlSec) || KK_PRIVATE_CORE_CACHE_TTL_SEC_);
   } catch (_) {}
 }
 
@@ -1950,14 +1967,14 @@ function kkPrivateCoreCacheInvalidate_() {
   try {
     const boundId = String(PropertiesService.getScriptProperties().getProperty('KK_CANONICAL_WORKBOOK_ID') || '').trim();
     if (!boundId) return;
-    const targets = [
-      ['08_Web_Ready', 'A4:K'],
-      ['09_Web_Packages', 'A4:N'],
-      ['09_Web_Packages', 'A4:M'],
-      ['09_Web_Packages', 'A4:L']
-    ];
-    const keys = targets.map(function (pair) { return kkPrivateCoreCacheKey_(boundId, pair[0], pair[1]) + ':m'; });
-    CacheService.getScriptCache().removeAll(keys);
+    const keys = [];
+    Object.keys(KK_PRIVATE_CORE_CACHEABLE_SHEETS_).forEach(function (sheetName) {
+      const ranges = KK_PRIVATE_CORE_READ_ALLOWLIST[sheetName] || [];
+      ranges.forEach(function (r) {
+        keys.push(kkPrivateCoreCacheKey_(boundId, sheetName, r) + ':m');
+      });
+    });
+    if (keys.length) CacheService.getScriptCache().removeAll(keys);
   } catch (_) {}
 }
 
@@ -1988,13 +2005,14 @@ function kkApiPrivateCoreRead_(payload){
   const safeRange=match[1]+start+':'+match[3]+requestedEnd;
   const rng=sh.getRange(safeRange);
   let values;
-  if(sheet==='09_Web_Packages' && typeof rng.getValues==='function'){
-    // 09_Web_Packages has ~3,900 rows of plain text/integers with no date formatting;
-    // getValues() is ~3-4x faster than getDisplayValues() on large formula ranges.
+  if((sheet==='09_Web_Packages' || sheet==='04_Event_Overrides') && typeof rng.getValues==='function'){
+    // 09_Web_Packages (~3,900 rows) and 04_Event_Overrides (~2,500 rows) hold plain
+    // text/integers/booleans; getValues() is ~3-4x faster than getDisplayValues().
     const tz=(typeof Session!=='undefined'&&Session&&typeof Session.getScriptTimeZone==='function')?Session.getScriptTimeZone():'Asia/Bangkok';
     values=rng.getValues().map(function(row){
       return row.map(function(v){
         if(v===null||v===undefined) return '';
+        if(typeof v==='boolean') return v?'TRUE':'FALSE';
         if(v instanceof Date && typeof Utilities!=='undefined' && Utilities && typeof Utilities.formatDate==='function'){
           return Utilities.formatDate(v, tz, 'dd/MM/yyyy');
         }
@@ -2005,7 +2023,10 @@ function kkApiPrivateCoreRead_(payload){
     values=rng.getDisplayValues();
   }
   const result={spreadsheet_id:ss.getId(),sheet:sheet,range:range,values:values};
-  if(cacheKey&&typeof kkPrivateCoreCachePut_==='function') kkPrivateCoreCachePut_(cacheKey,result);
+  if(cacheKey&&typeof kkPrivateCoreCachePut_==='function') {
+    const ttl=(typeof kkPrivateCoreCacheTtl_==='function')?kkPrivateCoreCacheTtl_(sheet):300;
+    kkPrivateCoreCachePut_(cacheKey,result,ttl);
+  }
   return {data:result};
 }
 
@@ -4253,6 +4274,46 @@ function kkApiLineNativeConsentReadiness_(payload){
   kkRequireExactStockFormulaReady_();
   return {native_consent_ready:true,native_consent_version:'KK_LINE_NATIVE_CONSENT_V1',
     terms_version:'KK-TERMS-2026-11-06'};
+}
+function kkVerifyLineReadinessReadOnly() {
+  const startedAt = Date.now();
+  const props = PropertiesService.getScriptProperties();
+  const report = {
+    native_consent: null,
+    initial_outbox: null,
+    owner_outbox: null,
+    all_ready: false,
+    elapsed_ms: 0
+  };
+  try {
+    report.native_consent = kkApiLineNativeConsentReadiness_({
+      native_consent_dispatch_key: String(props.getProperty('KK_LINE_NATIVE_CONSENT_DISPATCH_SECRET') || '')
+    });
+  } catch (e) {
+    report.native_consent = { ok: false, error: String(e && e.message || e) };
+  }
+  try {
+    report.initial_outbox = kkApiLineInitialOutboxReadiness_({
+      initial_dispatch_key: String(props.getProperty('KK_LINE_INITIAL_OUTBOX_DISPATCH_SECRET') || '')
+    });
+  } catch (e) {
+    report.initial_outbox = { ok: false, error: String(e && e.message || e) };
+  }
+  try {
+    report.owner_outbox = kkApiLineOwnerOutboxReadiness_({
+      outbox_dispatch_key: String(props.getProperty('KK_LINE_OWNER_OUTBOX_DISPATCH_SECRET') || '')
+    });
+  } catch (e) {
+    report.owner_outbox = { ok: false, error: String(e && e.message || e) };
+  }
+  report.all_ready = !!(
+    report.native_consent && report.native_consent.native_consent_ready === true &&
+    report.initial_outbox && report.initial_outbox.ready === true &&
+    report.owner_outbox && report.owner_outbox.ready === true
+  );
+  report.elapsed_ms = Date.now() - startedAt;
+  Logger.log('KK_LINE_READINESS_CHECK ' + JSON.stringify(report));
+  return report;
 }
 function kkApiAcceptLineBookingTerms_(payload){
   kkLineNativeConsentRequireDispatch_(payload);

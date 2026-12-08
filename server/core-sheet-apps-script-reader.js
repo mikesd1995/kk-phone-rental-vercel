@@ -65,7 +65,7 @@ async function readValues({sheetId,sheet,range,env=process.env,fetchImpl=global.
   if(!canonical||String(sheetId||'').trim()!==canonical)throw err('CORE_APPS_SCRIPT_ID_MISMATCH');
   if(typeof fetchImpl!=='function')throw err('CORE_APPS_SCRIPT_FETCH_UNAVAILABLE');
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),15000);
+  const timer=setTimeout(()=>controller.abort(),25000);
   try{
     let response=await fetchImpl(String(env.KK_ADMIN_SCRIPT_URL).trim(),{
       method:'POST',redirect:'manual',

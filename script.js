@@ -1598,8 +1598,8 @@ function modalCustomerValue(id){
 function buildBookingMsg(c,p){
   // Keep LINE OA message short and package-specific.
   // The pick-up field intentionally says "equipment" so lens-only rentals are covered.
-  var nick=modalCustomerValue("kk-modal-nickname");
-  var phone=modalCustomerValue("kk-modal-phone");
+  var nick=typeof modalCustomerValue==="function"?modalCustomerValue("kk-modal-nickname"):"";
+  var phone=typeof modalCustomerValue==="function"?modalCustomerValue("kk-modal-phone"):"";
   return [
     "สนใจเช่ามือถือ",
     "🎫 "+tr("line_event")+": "+lineVal(c&&c.name),
@@ -1679,7 +1679,7 @@ function showModal(c,options){
     openModal(); return;
   }
 
-  avail.forEach(function(p){
+  avail.forEach(function(p,idx){
     var row=document.createElement("div"); row.className="phone-row";
     var icon=document.createElement("div"); icon.className="ph-icon";
     icon.innerHTML='<svg viewBox="0 0 28 28" fill="none"><rect x="6" y="3" width="16" height="22" rx="3" stroke="#5B8DEF" stroke-width="1.8"/><rect x="10" y="6" width="8" height="1.5" rx="0.75" fill="#5B8DEF"/><circle cx="14" cy="22" r="1.2" fill="#5B8DEF"/></svg>';
@@ -1696,6 +1696,7 @@ function showModal(c,options){
     }
     var bookBtn=document.createElement("a"); bookBtn.className="badge book-pill"; bookBtn.textContent=p.inquiryOnly?tr("ask_this"):tr("book_this");
     bookBtn.href=getBookingUrl(c,p); bookBtn.target="_blank"; bookBtn.rel="noopener";
+    bookBtn.setAttribute("data-pkg-idx",String(idx));
     bookBtn.setAttribute("aria-label",tr("book_aria",{package:p.model||"",event:c.name||""}));
     // NEW: GA4 track booking click
     bookBtn.onclick=function(e){
@@ -1706,6 +1707,18 @@ function showModal(c,options){
     row.appendChild(icon); row.appendChild(info); row.appendChild(right); list.appendChild(row);
   });
   openModal();
+}
+function refreshModalBookingLinks(){
+  if(!activeModalEvent)return;
+  var c=activeModalEvent;
+  var avail=availPkgs(c);
+  document.querySelectorAll("#phone-list a.book-pill").forEach(function(a){
+    var idx=Number(a.getAttribute("data-pkg-idx"));
+    if(Number.isInteger(idx)&&avail[idx])a.href=getBookingUrl(c,avail[idx]);
+  });
+  document.querySelectorAll("#phone-list a.waitlist-line-btn").forEach(function(a){
+    a.href=getWaitlistUrl(c,null);
+  });
 }
 
 var PACKAGE_CLOSE_SELECTOR = "#modal-close,#modal-x-btn,[data-modal-close=\"package\"]";
@@ -1957,7 +1970,7 @@ document.addEventListener("DOMContentLoaded",function(){
     var input=document.getElementById(id);
     if(!input)return;
     input.addEventListener("input",function(){
-      if(activeModalEvent)showModal(activeModalEvent,{skipTrack:true});
+      refreshModalBookingLinks();
     });
   });
   loadData().then(function(data){
