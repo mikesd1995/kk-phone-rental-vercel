@@ -574,10 +574,20 @@ test('LINE verify dummy replyToken and REPLY_ONLY redelivery skip Reply API with
   assert.equal(redelivery.handled,true);
   assert.equal(redelivery.automation_status,'REDELIVERY_REPLY_SKIPPED');
   assert.equal(outboundCalls,0);
+
+  // Redelivery must NOT bypass fail-closed NativeConsent/InitialOutbox misconfiguration
+  await assert.rejects(
+    ()=>mod._test.processEvent({
+      type:'message',
+      replyToken:'SYNTHETIC_REDELIVERED_TOKEN',
+      deliveryContext:{isRedelivery:true},
+      message:baseMsg
+    },{LINE_CHANNEL_ACCESS_TOKEN:'SYNTHETIC_TOKEN',KK_LINE_NATIVE_CONSENT_V1_ENABLED:'true'},fakeFetch,{signatureVerified:true}),
+    err=>err.code==='LINE_NATIVE_CONSENT_NOT_READY'
+  );
 });
 
-test('webhook handler returns 200 without retry storm on non-retryable LINE Reply HTTP 400 and still completes inbox persistence',async()=>{
-  const crypto=require('node:crypto');
+test('webhook handler returns 200 on non-retryable LINE Reply HTTP 400, returns 500 on HTTP 429, and awaits inbox persistence on both',async()=>{
   const secret='synthetic-webhook-secret';
   const payload=JSON.stringify({
     events:[{
@@ -598,26 +608,46 @@ test('webhook handler returns 200 without retry storm on non-retryable LINE Repl
   };
   const origFetch=global.fetch;
   const origWarn=console.warn;
+  const origErr=console.error;
   const warnings=[];
+  const errors=[];
   process.env.LINE_CHANNEL_SECRET=secret;
   process.env.LINE_CHANNEL_ACCESS_TOKEN='synthetic-token';
-  delete process.env.KK_INBOX_SUPABASE_URL;
-  delete process.env.KK_INBOX_SUPABASE_SERVICE_ROLE_KEY;
+  process.env.KK_INBOX_SUPABASE_URL='https://synthetic.supabase.co';
+  process.env.KK_INBOX_SUPABASE_SERVICE_ROLE_KEY='synthetic-service-key';
   console.warn=(...args)=>warnings.push(args.map(String).join(' '));
+  console.error=(...args)=>errors.push(args.map(String).join(' '));
+  let inboxCalls=0;
+  let replyStatus=400;
   global.fetch=async(url)=>{
-    if(String(url).includes('/api/kk-data')) return {ok:false,status:503,text:async()=>''};
-    if(String(url).endsWith('/reply')) return {ok:false,status:400,text:async()=>'{"message":"Invalid reply token"}'};
-    return {ok:true,status:200,json:async()=>({})};
+    const u=String(url);
+    if(u.includes('synthetic.supabase.co')){
+      inboxCalls++;
+      return {ok:true,status:200,text:async()=>JSON.stringify({ok:true}),json:async()=>({ok:true})};
+    }
+    if(u.includes('/api/kk-data')) return {ok:false,status:503,text:async()=>''};
+    if(u.endsWith('/reply')) return {ok:false,status:replyStatus,text:async()=>'{"message":"provider error"}'};
+    return {ok:true,status:200,json:async()=>({displayName:'Demo'})};
   };
   try{
-    const res={statusCode:0,headers:{},body:'',setHeader(k,v){this.headers[k]=v;},end(b){this.body=String(b||'');}};
-    await mod({method:'POST',headers:{'x-line-signature':sig},body:payload},res);
-    assert.equal(res.statusCode,200);
-    assert.equal(res.body,'OK');
+    const res400={statusCode:0,headers:{},body:'',setHeader(k,v){this.headers[k]=v;},end(b){this.body=String(b||'');}};
+    await mod({method:'POST',headers:{'x-line-signature':sig},body:payload},res400);
+    assert.equal(res400.statusCode,200);
+    assert.equal(res400.body,'OK');
+    assert.ok(inboxCalls>=1,'inbox persistence must finish before HTTP 200');
     assert.ok(warnings.some(w=>w.includes('INVALID_REQUEST_OR_REPLY_TOKEN')));
+
+    const prevInbox=inboxCalls;
+    replyStatus=429;
+    const res429={statusCode:0,headers:{},body:'',setHeader(k,v){this.headers[k]=v;},end(b){this.body=String(b||'');}};
+    await mod({method:'POST',headers:{'x-line-signature':sig},body:payload},res429);
+    assert.equal(res429.statusCode,500);
+    assert.ok(inboxCalls>prevInbox,'inbox persistence must still finish before HTTP 500');
+    assert.ok(errors.some(e=>e.includes('PROVIDER_RATE_LIMIT')));
   }finally{
     global.fetch=origFetch;
     console.warn=origWarn;
+    console.error=origErr;
     for(const [k,v] of Object.entries(savedEnv)){
       if(v===undefined) delete process.env[k]; else process.env[k]=v;
     }

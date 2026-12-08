@@ -288,7 +288,7 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
   const booking=parseBookingText(event.message.text);
   if(!booking) return {handled:false};
   const earlyReadiness=OwnerApproval.automationReadiness(env);
-  if(!earlyReadiness.ready && isRedeliveryEvent(event)){
+  if(!earlyReadiness.ready && !NativeConsent.enabled(env) && !InitialOutbox.enabled(env) && isRedeliveryEvent(event)){
     return {handled:true,booking_id:'',automation_status:'REDELIVERY_REPLY_SKIPPED'};
   }
   if(NativeConsent.enabled(env) &&
