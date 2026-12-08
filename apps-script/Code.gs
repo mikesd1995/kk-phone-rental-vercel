@@ -250,10 +250,8 @@ function kkShowPhase1Health() {
 // Google: bound active-parent methods are unavailable in Web App/API execution.
 // Binding changes require a drained cutover; never point two writer projects at
 // the same canonical Sheet. Script Properties are owner-controlled, not HTTP input.
-function kkCanonicalRuntimeBinding_() {
+function kkCanonicalOwnerBinding_() {
   const props = PropertiesService.getScriptProperties();
-  if (props.getProperty('KK_CANONICAL_RUNTIME_ENABLED') !== '1')
-    throw new Error('CANONICAL_RUNTIME_DISABLED');
   const id = String(props.getProperty('KK_CANONICAL_WORKBOOK_ID') || '').trim();
   const scriptId = String(ScriptApp.getScriptId() || '').trim();
   const binding = String(props.getProperty('KK_CANONICAL_VERIFIED_BINDING') || '');
@@ -262,6 +260,13 @@ function kkCanonicalRuntimeBinding_() {
       binding !== scriptId + ':' + id)
     throw new Error('CANONICAL_WORKBOOK_BINDING_REQUIRED');
   return id;
+}
+
+function kkCanonicalRuntimeBinding_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('KK_CANONICAL_RUNTIME_ENABLED') !== '1')
+    throw new Error('CANONICAL_RUNTIME_DISABLED');
+  return kkCanonicalOwnerBinding_();
 }
 
 function kkCanonicalWorkbook_() {
@@ -1893,17 +1898,22 @@ const KK_PRIVATE_CORE_READ_ALLOWLIST = Object.freeze({
   '13_Event_Archive':['A1:Z']
 });
 function kkApiPrivateCoreRead_(payload){
-  if(String(PropertiesService.getScriptProperties().getProperty('KK_CORE_PRIVATE_READ_ENABLED')||'')!=='1') throw new Error('PRIVATE_CORE_READ_DISABLED');
-  const ss=kkCanonicalWorkbook_();
-  if(String(payload.coreSheetId||'')!==ss.getId()) throw new Error('PRIVATE_CORE_ID_MISMATCH');
-  const sheet=String(payload.sheet||'');
-  const range=String(payload.range||'');
+  const props=PropertiesService.getScriptProperties();
+  if(String(props.getProperty('KK_CORE_PRIVATE_READ_ENABLED')||'')!=='1') throw new Error('PRIVATE_CORE_READ_DISABLED');
+  const runtimeFlag=String(props.getProperty('KK_CANONICAL_RUNTIME_ENABLED')||'');
+  if(runtimeFlag!=='0' && runtimeFlag!=='1') throw new Error('CANONICAL_RUNTIME_FLAG_INVALID');
+  const boundId=kkCanonicalOwnerBinding_();
+  if(String(payload&&payload.coreSheetId||'')!==boundId) throw new Error('PRIVATE_CORE_ID_MISMATCH');
+  const sheet=String(payload&&payload.sheet||'');
+  const range=String(payload&&payload.range||'');
   if(!Object.prototype.hasOwnProperty.call(KK_PRIVATE_CORE_READ_ALLOWLIST,sheet) ||
      KK_PRIVATE_CORE_READ_ALLOWLIST[sheet].indexOf(range)<0) throw new Error('PRIVATE_CORE_RANGE_DENIED');
-  const sh=ss.getSheetByName(sheet);
-  if(!sh) throw new Error('PRIVATE_CORE_SOURCE_MISSING');
   const match=range.match(/^([A-Z]+)(\d+):([A-Z]+)(\d*)$/);
   if(!match) throw new Error('PRIVATE_CORE_RANGE_INVALID');
+  const ss=SpreadsheetApp.openById(boundId);
+  if(!ss || ss.getId()!==boundId) throw new Error('CANONICAL_WORKBOOK_ID_MISMATCH');
+  const sh=ss.getSheetByName(sheet);
+  if(!sh) throw new Error('PRIVATE_CORE_SOURCE_MISSING');
   const start=Number(match[2]);
   const requestedEnd=match[4]?Number(match[4]):sh.getLastRow();
   // Refuse huge datasets rather than secretly truncating or consuming paid quota.
@@ -1955,9 +1965,12 @@ function doPost(e) {
   try {
     payload = e && e.postData && e.postData.contents ? JSON.parse(e.postData.contents) : {};
     action = String(payload.action || '').trim();
-    if(action==='privateCoreRead') kkApiRequirePrivateReadKey_(payload);
-    else kkApiRequireKey_(payload);
-    kkCanonicalWorkbook_();
+    if(action==='privateCoreRead') {
+      kkApiRequirePrivateReadKey_(payload);
+    } else {
+      kkApiRequireKey_(payload);
+      kkCanonicalWorkbook_();
+    }
     keyOk = true;
     let result;
 

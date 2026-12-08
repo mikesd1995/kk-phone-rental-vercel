@@ -249,6 +249,26 @@ async function buildSystemHealth(payload, env) {
     ));
   }
 
+  rows.push(...await checkPublicDiagnosticFeeds(frontendSheetId));
+
+  const fail = rows.filter(r => r.status === "FAIL").length;
+  const warn = rows.filter(r => r.status === "WARN").length;
+  return {
+    ok: fail === 0,
+    data: {
+      generated_at: new Date().toISOString(),
+      summary: { ok: rows.length - fail - warn, warn, fail, total: rows.length },
+      rows,
+      proxy_version: KK_APP_VERSION,
+      frontend_sheet_id: frontendSheetId,
+      frontend_sheet_id_source: env.sheetIdSource,
+      apps_script_version: upstreamHealth && upstreamHealth.admin_api_version ? upstreamHealth.admin_api_version : ""
+    }
+  };
+}
+
+async function checkPublicDiagnosticFeeds(frontendSheetId) {
+  const rows = [];
   const publicFeeds = [
     ["08_Web_Ready", "A4:K", "Public Event Feed"],
     ["09_Web_Packages", "A4:N", "Public Package/Price Feed"],
@@ -285,21 +305,7 @@ async function buildSystemHealth(payload, env) {
       ));
     }
   }
-
-  const fail = rows.filter(r => r.status === "FAIL").length;
-  const warn = rows.filter(r => r.status === "WARN").length;
-  return {
-    ok: fail === 0,
-    data: {
-      generated_at: new Date().toISOString(),
-      summary: { ok: rows.length - fail - warn, warn, fail, total: rows.length },
-      rows,
-      proxy_version: KK_APP_VERSION,
-      frontend_sheet_id: frontendSheetId,
-      frontend_sheet_id_source: env.sheetIdSource,
-      apps_script_version: upstreamHealth && upstreamHealth.admin_api_version ? upstreamHealth.admin_api_version : ""
-    }
-  };
+  return rows;
 }
 
 module.exports = async function handler(req, res) {
@@ -533,3 +539,5 @@ module.exports = async function handler(req, res) {
     });
   }
 };
+
+module.exports._test = { checkPublicDiagnosticFeeds };

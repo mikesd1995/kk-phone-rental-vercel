@@ -65,13 +65,24 @@ test('all19 Core reader calls cross the existing Apps Script request/response an
   const Script=require('../server/core-sheet-apps-script-reader.js');
   const source=fs.readFileSync(path.join(__dirname,'../apps-script/Code.gs'),'utf8');
   const allow=source.match(/const KK_PRIVATE_CORE_READ_ALLOWLIST = Object\.freeze\([\s\S]*?\n\}\);/);
+  const owner=source.match(/function kkCanonicalOwnerBinding_\(\) \{[\s\S]*?\n\}/);
   const fn=source.match(/function kkApiPrivateCoreRead_\(payload\)\{[\s\S]*?\n\}/);
+  const fixtureCoreId='fixture-core-only-00000001';
+  const fixtureScriptId='fixture-script-only-000001';
+  const localEnv={...env,GOOGLE_SHEET_ID:fixtureCoreId};
   let selection,reads=0;
-  const gas=Function('PropertiesService','kkCanonicalWorkbook_',allow[0]+'\n'+fn[0]+'\nreturn kkApiPrivateCoreRead_;')(
-    {getScriptProperties:()=>({getProperty:()=> '1'})},
-    ()=>({getId:()=>env.GOOGLE_SHEET_ID,getSheetByName:sheet=>({
+  const props={
+    KK_CORE_PRIVATE_READ_ENABLED:'1',
+    KK_CANONICAL_RUNTIME_ENABLED:'0',
+    KK_CANONICAL_WORKBOOK_ID:fixtureCoreId,
+    KK_CANONICAL_VERIFIED_BINDING:fixtureScriptId+':'+fixtureCoreId
+  };
+  const gas=Function('PropertiesService','ScriptApp','SpreadsheetApp',allow[0]+'\n'+owner[0]+'\n'+fn[0]+'\nreturn kkApiPrivateCoreRead_;')(
+    {getScriptProperties:()=>({getProperty:k=>Object.prototype.hasOwnProperty.call(props,k)?props[k]:null})},
+    {getScriptId:()=>fixtureScriptId},
+    {openById:()=>({getId:()=>fixtureCoreId,getSheetByName:sheet=>({
       getLastRow:()=>6,getRange:()=>({getDisplayValues:()=>{reads++;return fixture(selection);}})
-    })}));
+    })})});
   const original=Script.readValues;
   const calls=[];
   Script.readValues=info=>original({...info,fetchImpl:async (url,options)=>{
@@ -79,13 +90,13 @@ test('all19 Core reader calls cross the existing Apps Script request/response an
     const input=JSON.parse(options.body);selection=input;
     calls.push(input.sheet+'!'+input.range);
     assert.equal(input.action,'privateCoreRead');
-    assert.equal(input.readKey,env.KK_CORE_PRIVATE_READ_KEY);
+    assert.equal(input.readKey,localEnv.KK_CORE_PRIVATE_READ_KEY);
     return {ok:true,status:200,url, json:async()=>({ok:true,...gas(input)})};
   }});
   try{
     for(const pair of pairsFromGas()){
       const [sheet,range]=pair.split('!');
-      const values=await Core.readValues({sheetId:env.GOOGLE_SHEET_ID,sheet,range,env});
+      const values=await Core.readValues({sheetId:fixtureCoreId,sheet,range,env:localEnv});
       assert.deepEqual(values,fixture({sheet,range}));
     }
     assert.equal(reads,19);

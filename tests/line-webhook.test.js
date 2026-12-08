@@ -553,3 +553,73 @@ test('WebReady outage shares one failed read per inbound request and never claim
   assert.equal(bodyReads,failure==='body-read'?2:0,failure);
  }
 });
+
+test('LINE verify dummy replyToken and REPLY_ONLY redelivery skip Reply API without failing',async()=>{
+  let outboundCalls=0;
+  const fakeFetch=async()=>{outboundCalls++;throw Error('must not call network');};
+  const baseMsg={type:'text',text:'สนใจเช่า vivo X300 Pro + Lens\nงาน : LYKN REFLEXION CONCERT\nวันที่ : 18 ต.ค. 2026\nสถานที่ : IMPACT Arena\nชื่อเล่น : Demo'};
+
+  for(const dummyToken of ['00000000000000000000000000000000','ffffffffffffffffffffffffffffffff']){
+    const r=await mod._test.processEvent({type:'message',replyToken:dummyToken,message:baseMsg},{LINE_CHANNEL_ACCESS_TOKEN:'SYNTHETIC_TOKEN'},fakeFetch);
+    assert.equal(r.handled,true);
+    assert.equal(r.automation_status,'VERIFY_TOKEN_SKIPPED');
+  }
+
+  const redelivery=await mod._test.processEvent({
+    type:'message',
+    replyToken:'SYNTHETIC_REDELIVERED_TOKEN',
+    deliveryContext:{isRedelivery:true},
+    message:baseMsg
+  },{LINE_CHANNEL_ACCESS_TOKEN:'SYNTHETIC_TOKEN'},fakeFetch);
+  assert.equal(redelivery.handled,true);
+  assert.equal(redelivery.automation_status,'REDELIVERY_REPLY_SKIPPED');
+  assert.equal(outboundCalls,0);
+});
+
+test('webhook handler returns 200 without retry storm on non-retryable LINE Reply HTTP 400 and still completes inbox persistence',async()=>{
+  const crypto=require('node:crypto');
+  const secret='synthetic-webhook-secret';
+  const payload=JSON.stringify({
+    events:[{
+      type:'message',
+      webhookEventId:'EVT_HTTP400_TEST_1',
+      timestamp:1796600000000,
+      replyToken:'EXPIRED_OR_INVALID_REPLY_TOKEN',
+      source:{type:'user',userId:'U11111111111111111111111111111111'},
+      message:{id:'MSG_1',type:'text',text:'สนใจเช่า vivo X300 Pro\nงาน : Test Concert\nวันที่ : 20/12/2026\nสถานที่ : Test Hall\nชื่อเล่น : Demo'}
+    }]
+  });
+  const sig=crypto.createHmac('sha256',secret).update(payload,'utf8').digest('base64');
+  const savedEnv={
+    LINE_CHANNEL_SECRET:process.env.LINE_CHANNEL_SECRET,
+    LINE_CHANNEL_ACCESS_TOKEN:process.env.LINE_CHANNEL_ACCESS_TOKEN,
+    KK_INBOX_SUPABASE_URL:process.env.KK_INBOX_SUPABASE_URL,
+    KK_INBOX_SUPABASE_SERVICE_ROLE_KEY:process.env.KK_INBOX_SUPABASE_SERVICE_ROLE_KEY
+  };
+  const origFetch=global.fetch;
+  const origWarn=console.warn;
+  const warnings=[];
+  process.env.LINE_CHANNEL_SECRET=secret;
+  process.env.LINE_CHANNEL_ACCESS_TOKEN='synthetic-token';
+  delete process.env.KK_INBOX_SUPABASE_URL;
+  delete process.env.KK_INBOX_SUPABASE_SERVICE_ROLE_KEY;
+  console.warn=(...args)=>warnings.push(args.map(String).join(' '));
+  global.fetch=async(url)=>{
+    if(String(url).includes('/api/kk-data')) return {ok:false,status:503,text:async()=>''};
+    if(String(url).endsWith('/reply')) return {ok:false,status:400,text:async()=>'{"message":"Invalid reply token"}'};
+    return {ok:true,status:200,json:async()=>({})};
+  };
+  try{
+    const res={statusCode:0,headers:{},body:'',setHeader(k,v){this.headers[k]=v;},end(b){this.body=String(b||'');}};
+    await mod({method:'POST',headers:{'x-line-signature':sig},body:payload},res);
+    assert.equal(res.statusCode,200);
+    assert.equal(res.body,'OK');
+    assert.ok(warnings.some(w=>w.includes('INVALID_REQUEST_OR_REPLY_TOKEN')));
+  }finally{
+    global.fetch=origFetch;
+    console.warn=origWarn;
+    for(const [k,v] of Object.entries(savedEnv)){
+      if(v===undefined) delete process.env[k]; else process.env[k]=v;
+    }
+  }
+});

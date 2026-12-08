@@ -1,3 +1,8 @@
+---
+name: kk-storefront-art-director
+description: Pre-implementation visual art direction and visual QA acceptance workflow for material KK Phone Rental storefront changes.
+---
+
 # KK Storefront Art Director
 
 Use this skill before implementing material storefront visual changes.

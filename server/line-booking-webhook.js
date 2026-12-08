@@ -270,6 +270,12 @@ async function replyFlex(replyToken, message, token, fetchImpl=fetch){
     throw err;
   }
 }
+function isDummyVerifyReplyToken(token){
+  return /^(?:0{32}|f{32})$/i.test(String(token||'').trim());
+}
+function isRedeliveryEvent(event){
+  return Boolean(event && event.deliveryContext && event.deliveryContext.isRedelivery===true);
+}
 async function processEvent(event, env=process.env, fetchImpl=fetch, options={}){
   const admission=TestAdmission.configuration(env);
   TestAdmission.assertOwnerAllowed(env,admission);
@@ -278,8 +284,13 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
   if(!TestTarget.isEventAllowed(event,target))return {handled:false};
   fetchImpl=TestTarget.guardFetch(fetchImpl,target);
   if(!event || event.type!=='message' || !event.replyToken || !event.message || event.message.type!=='text') return {handled:false};
+  if(isDummyVerifyReplyToken(event.replyToken)) return {handled:true,booking_id:'',automation_status:'VERIFY_TOKEN_SKIPPED'};
   const booking=parseBookingText(event.message.text);
   if(!booking) return {handled:false};
+  const earlyReadiness=OwnerApproval.automationReadiness(env);
+  if(!earlyReadiness.ready && isRedeliveryEvent(event)){
+    return {handled:true,booking_id:'',automation_status:'REDELIVERY_REPLY_SKIPPED'};
+  }
   if(NativeConsent.enabled(env) &&
      (options.signatureVerified!==true || !NativeConsent.ready(env)))
     throw Object.assign(new Error('Signed native consent prerequisites unavailable'),
@@ -508,12 +519,28 @@ module.exports=async function handler(req,res){
         reply:OwnerApproval.replyMessage
       });
       if(nativeConsent.handled) continue;
-      await processEvent(event,process.env,transport,{signatureVerified:true});
+      try{
+        await processEvent(event,process.env,transport,{signatureVerified:true});
+      }catch(eventErr){
+        // LINE Reply API HTTP 400 (expired/used replyToken) is non-retryable.
+        // Returning 500 causes LINE webhook redelivery loops and can drop remaining
+        // batch events or inbox persistence; log redacted diagnostic and continue.
+        if(eventErr && eventErr.code==='LINE_BOOKING_REPLY_FAILED' && eventErr.status===400){
+          console.warn('[line-webhook]',JSON.stringify(safeLineReplyDiagnostic(eventErr)));
+          continue;
+        }
+        throw eventErr;
+      }
     }
     await inboxPromise;
     res.statusCode=200;
     return res.end('OK');
   }
-  catch(err){console.error('[line-webhook]',JSON.stringify(safeLineReplyDiagnostic(err)));res.statusCode=500;return res.end('Processing failed');}
+  catch(err){
+    await inboxPromise.catch(()=>{});
+    console.error('[line-webhook]',JSON.stringify(safeLineReplyDiagnostic(err)));
+    res.statusCode=500;
+    return res.end('Processing failed');
+  }
 };
-module.exports._test={safeLineReplyDiagnostic,inboxPersistFn,rawBody,validSignature,parseBookingText,parseCsv,norm,canonicalDate,resolveEventRow,resolvePoster,resolveCanonicalPackage,templateIdFromWebPackageId,packageLabel,formatCanonicalPrice,replyFlex,processEvent,OwnerApproval};
+module.exports._test={isDummyVerifyReplyToken,isRedeliveryEvent,safeLineReplyDiagnostic,inboxPersistFn,rawBody,validSignature,parseBookingText,parseCsv,norm,canonicalDate,resolveEventRow,resolvePoster,resolveCanonicalPackage,templateIdFromWebPackageId,packageLabel,formatCanonicalPrice,replyFlex,processEvent,OwnerApproval};

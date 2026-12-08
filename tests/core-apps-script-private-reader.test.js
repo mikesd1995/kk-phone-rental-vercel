@@ -95,8 +95,8 @@ test('runtime Apps Script response rejects swapped Booking contact columns with 
 });
 
 test('Apps Script action requires a separate private read key and extra Script Property, exact allowlist, bounded source, and skips request audit logging',()=>{
- assert.match(appSource,/if\(action==='privateCoreRead'\) kkApiRequirePrivateReadKey_\(payload\);/);
- assert.match(appSource,/else kkApiRequireKey_\(payload\);/);
+ assert.match(appSource,/if\(action==='privateCoreRead'\)\s*\{\s*kkApiRequirePrivateReadKey_\(payload\);/);
+ assert.match(appSource,/else\s*\{\s*kkApiRequireKey_\(payload\);\s*kkCanonicalWorkbook_\(\);/);
  assert.match(appSource,/case 'privateCoreRead': result = kkApiPrivateCoreRead_\(payload\); break;/);
  assert.match(appSource,/KK_CORE_PRIVATE_READ_ENABLED/);
  assert.match(appSource,/KK_PRIVATE_CORE_READ_ALLOWLIST/);
@@ -139,28 +139,37 @@ test('ContentService redirect is checked BEFORE following; second GET carries ze
 });
 
 
-function simulateScriptRead({property='1',id='private-core-example',lastRow=6}={}){
+function simulateScriptRead({property='1',runtime='0',id='private-core-example-00001',openedId,scriptId='private-core-script-00001',lastRow=6}={}){
  const acl=appSource.match(/const KK_PRIVATE_CORE_READ_ALLOWLIST = Object\.freeze\([\s\S]*?\n\}\);/);
+ const owner=appSource.match(/function kkCanonicalOwnerBinding_\(\) \{[\s\S]*?\n\}/);
  const fn=appSource.match(/function kkApiPrivateCoreRead_\(payload\)\{[\s\S]*?\n\}/);
- assert.ok(acl&&fn,'private Core Apps Script allowlist or function missing');
- const scriptProps={getScriptProperties(){return {getProperty:()=>property}}};
- const spreadsheet={getId:()=>id,getSheetByName:name=>name==='08_Web_Ready'?{
+ assert.ok(acl&&owner&&fn,'private Core Apps Script allowlist, owner binding or function missing');
+ const propValues={
+   KK_CORE_PRIVATE_READ_ENABLED:property,
+   KK_CANONICAL_RUNTIME_ENABLED:runtime,
+   KK_CANONICAL_WORKBOOK_ID:id,
+   KK_CANONICAL_VERIFIED_BINDING:scriptId+':'+id
+ };
+ const scriptProps={getScriptProperties(){return {getProperty:k=>Object.prototype.hasOwnProperty.call(propValues,k)?propValues[k]:null}}};
+ const spreadsheet={getId:()=>openedId||id,getSheetByName:name=>name==='08_Web_Ready'?{
    getLastRow:()=>lastRow,getRange:a1=>({getDisplayValues:()=>[['event_id','event_name'],['EVT-1','Concert']]})
  }:null};
- const factory=Function('PropertiesService','kkCanonicalWorkbook_',acl[0]+'\n'+fn[0]+'\nreturn kkApiPrivateCoreRead_;');
- return factory(scriptProps,()=>spreadsheet);
+ const factory=Function('PropertiesService','ScriptApp','SpreadsheetApp',acl[0]+'\n'+owner[0]+'\n'+fn[0]+'\nreturn kkApiPrivateCoreRead_;');
+ return factory(scriptProps,{getScriptId:()=>scriptId},{openById:()=>spreadsheet});
 }
 test('Apps Script function itself rejects disabled service, spoofed workbook and arbitrary range',()=>{
- const input={coreSheetId:'private-core-example',sheet:'08_Web_Ready',range:'A4:K'};
+ const input={coreSheetId:'private-core-example-00001',sheet:'08_Web_Ready',range:'A4:K'};
  assert.throws(()=>simulateScriptRead({property:''})(input),/PRIVATE_CORE_READ_DISABLED/);
- assert.throws(()=>simulateScriptRead({id:'other'})(input),/PRIVATE_CORE_ID_MISMATCH/);
+ assert.throws(()=>simulateScriptRead({runtime:''})(input),/CANONICAL_RUNTIME_FLAG_INVALID/);
+ assert.throws(()=>simulateScriptRead({id:'other-canonical-id-0000001'})(input),/PRIVATE_CORE_ID_MISMATCH/);
+ assert.throws(()=>simulateScriptRead({openedId:'other-opened-id-00000001'})(input),/CANONICAL_WORKBOOK_ID_MISMATCH/);
  assert.throws(()=>simulateScriptRead()({...input,sheet:'00_Master_Booking',range:'A1:ZZ'}),/PRIVATE_CORE_RANGE_DENIED/);
  assert.throws(()=>simulateScriptRead()({...input,range:'A1:K'}),/PRIVATE_CORE_RANGE_DENIED/);
  assert.throws(()=>simulateScriptRead({lastRow:4001})(input),/PRIVATE_CORE_RANGE_NOT_READY/);
 });
 test('Apps Script function exact allowed range returns selected display values with canonical identity',()=>{
- const result=simulateScriptRead()({coreSheetId:'private-core-example',sheet:'08_Web_Ready',range:'A4:K'});
- assert.equal(result.data.spreadsheet_id,'private-core-example');
+ const result=simulateScriptRead()({coreSheetId:'private-core-example-00001',sheet:'08_Web_Ready',range:'A4:K'});
+ assert.equal(result.data.spreadsheet_id,'private-core-example-00001');
  assert.equal(result.data.sheet,'08_Web_Ready');
  assert.equal(result.data.range,'A4:K');
  assert.deepEqual(result.data.values,[['event_id','event_name'],['EVT-1','Concert']]);

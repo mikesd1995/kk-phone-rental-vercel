@@ -72,11 +72,15 @@ test('read action authenticates separately and cannot dispatch an Admin write wi
   );
   const response=dispatch({postData:{contents:JSON.stringify({action:'privateCoreRead',readKey:READ_KEY})}});
   assert.equal(response.ok,true);
-  assert.deepEqual(calls,['read-auth','binding','read']);
+  assert.deepEqual(calls,['read-auth','read']);
   calls.length=0;
   const denied=dispatch({postData:{contents:JSON.stringify({action:'createBooking',readKey:READ_KEY})}});
   assert.equal(denied.ok,false);
   assert.deepEqual(calls,['admin-auth']);
+  calls.length=0;
+  const adminAction=dispatch({postData:{contents:JSON.stringify({action:'unknownAdminAction',apiKey:ADMIN_KEY})}});
+  assert.equal(adminAction.ok,false);
+  assert.deepEqual(calls,['admin-auth','binding','error-log']);
 });
 
 test('audit serializer masks protected request fields',()=>{
