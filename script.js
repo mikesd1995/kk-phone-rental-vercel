@@ -1314,7 +1314,9 @@ function availTextFor(c){
 }
 function startingPriceFor(c){
   var min=0;
-  (c&&c.packages||[]).forEach(function(p){
+  var available=(typeof availPkgs==="function")?availPkgs(c):[];
+  var list=available.length?available:(c&&c.packages||[]);
+  list.forEach(function(p){
     var n=toNum(p&&p.price);
     if(n>0&&(min===0||n<min))min=n;
   });
