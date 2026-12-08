@@ -9,6 +9,12 @@ const ENV={LINE_CHANNEL_SECRET:'synthetic-signing-key',LINE_CHANNEL_ACCESS_TOKEN
  KK_INBOX_SUPABASE_URL:'https://example.supabase.co',KK_INBOX_SUPABASE_SERVICE_ROLE_KEY:'synthetic-private-key',
  KK_LINE_BOOKING_AUTOMATION_ENABLED:'true',KK_ADMIN_SCRIPT_URL:'https://script.google.com/macros/s/TEST_ONLY/exec',
  KK_ADMIN_API_KEY:'synthetic-admin-key',KK_OWNER_LINE_USER_ID:'Uaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',KK_OWNER_LINE_TARGET_ID:'Uaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'};
+const CLEARED_ENV_KEYS=[
+ 'KK_CORE_SHEET_REQUIRE_PRIVATE','KK_CORE_PRIVATE_TRANSPORT','KK_CORE_PRIVATE_READ_KEY','GOOGLE_SHEET_ID',
+ 'KK_LINE_INITIAL_OUTBOX_V1_ENABLED','KK_LINE_OWNER_OUTBOX_V1_ENABLED','KK_LINE_NATIVE_CONSENT_V1_ENABLED',
+ 'KK_LINE_INITIAL_OUTBOX_DISPATCH_SECRET','KK_LINE_OWNER_OUTBOX_DISPATCH_SECRET','KK_LINE_NATIVE_CONSENT_DISPATCH_SECRET',
+ 'KK_CUSTOMER_LOGIN_ENABLED','KK_LINE_APPROVAL_SECRET','KK_LINE_BOOKING_TEST_MODE'
+];
 const image={type:'message',webhookEventId:'synthetic-image-event',source:{type:'user',userId:'U'+'d'.repeat(32)},
  message:{type:'image',id:'123456789012345'}};
 const booking={type:'message',webhookEventId:'synthetic-booking-event',replyToken:'synthetic-reply',
@@ -22,8 +28,10 @@ const PNG=Buffer.from([137,80,78,71,13,10,26,10,0]);
 
 function setup(t,fetchImpl){
  const originalFetch=global.fetch,originalWarn=console.warn,originalError=console.error;
- const prior=Object.fromEntries(Object.keys(ENV).map(key=>[key,process.env[key]]));
+ const trackedKeys=[...new Set([...Object.keys(ENV),...CLEARED_ENV_KEYS])];
+ const prior=Object.fromEntries(trackedKeys.map(key=>[key,process.env[key]]));
  const warnings=[],errors=[];
+ for(const key of CLEARED_ENV_KEYS) delete process.env[key];
  Object.assign(process.env,ENV);global.fetch=fetchImpl;
  console.warn=(...args)=>warnings.push(args.map(String).join(' '));
  console.error=(...args)=>errors.push(args.map(String).join(' '));

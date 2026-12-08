@@ -604,13 +604,26 @@ test('webhook handler returns 200 on non-retryable LINE Reply HTTP 400, returns 
     LINE_CHANNEL_SECRET:process.env.LINE_CHANNEL_SECRET,
     LINE_CHANNEL_ACCESS_TOKEN:process.env.LINE_CHANNEL_ACCESS_TOKEN,
     KK_INBOX_SUPABASE_URL:process.env.KK_INBOX_SUPABASE_URL,
-    KK_INBOX_SUPABASE_SERVICE_ROLE_KEY:process.env.KK_INBOX_SUPABASE_SERVICE_ROLE_KEY
+    KK_INBOX_SUPABASE_SERVICE_ROLE_KEY:process.env.KK_INBOX_SUPABASE_SERVICE_ROLE_KEY,
+    KK_LINE_BOOKING_AUTOMATION_ENABLED:process.env.KK_LINE_BOOKING_AUTOMATION_ENABLED,
+    KK_LINE_INITIAL_OUTBOX_V1_ENABLED:process.env.KK_LINE_INITIAL_OUTBOX_V1_ENABLED,
+    KK_LINE_OWNER_OUTBOX_V1_ENABLED:process.env.KK_LINE_OWNER_OUTBOX_V1_ENABLED,
+    KK_LINE_NATIVE_CONSENT_V1_ENABLED:process.env.KK_LINE_NATIVE_CONSENT_V1_ENABLED,
+    KK_CUSTOMER_LOGIN_ENABLED:process.env.KK_CUSTOMER_LOGIN_ENABLED,
+    KK_OWNER_LINE_USER_ID:process.env.KK_OWNER_LINE_USER_ID,
+    KK_OWNER_LINE_TARGET_ID:process.env.KK_OWNER_LINE_TARGET_ID,
+    KK_ADMIN_SCRIPT_URL:process.env.KK_ADMIN_SCRIPT_URL,
+    KK_ADMIN_API_KEY:process.env.KK_ADMIN_API_KEY,
+    KK_CORE_SHEET_REQUIRE_PRIVATE:process.env.KK_CORE_SHEET_REQUIRE_PRIVATE,
+    KK_CORE_PRIVATE_TRANSPORT:process.env.KK_CORE_PRIVATE_TRANSPORT,
+    KK_CORE_PRIVATE_READ_KEY:process.env.KK_CORE_PRIVATE_READ_KEY
   };
   const origFetch=global.fetch;
   const origWarn=console.warn;
   const origErr=console.error;
   const warnings=[];
   const errors=[];
+  for(const k of Object.keys(savedEnv)) delete process.env[k];
   process.env.LINE_CHANNEL_SECRET=secret;
   process.env.LINE_CHANNEL_ACCESS_TOKEN='synthetic-token';
   process.env.KK_INBOX_SUPABASE_URL='https://synthetic.supabase.co';
