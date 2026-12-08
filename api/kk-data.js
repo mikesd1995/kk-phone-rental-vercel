@@ -220,6 +220,86 @@ function filterPastPublicCsv(sheet, text, options = {}) {
   return {text: serializeCsvRows([rows[0], ...kept]), dropped: body.length - kept.length};
 }
 
+function projectPublicFeedSinglePass(sheet, rawText, options = {}) {
+  if (!csvHeaderLooksValid(sheet, rawText)) return { invalidSchema: true };
+  const rows = validatedPublicFeedRows(sheet, rawText);
+  if (!rows) return { invalidSchema: true };
+
+  const header = rows[0].map(v => String(v || '').trim().toLowerCase());
+  const idx = name => header.indexOf(name);
+  let required = [];
+  if (sheet === '08_Web_Ready') required = ['event_id', 'event_name'];
+  if (sheet === '09_Web_Packages') required = ['package_id', 'event_id', 'package_type'];
+  const requiredIndexes = required.map(idx);
+  if (required.length && requiredIndexes.some(i => i < 0)) return { invalidProjection: true };
+
+  const publicTextFields = sheet === '08_Web_Ready'
+    ? ['event_note', 'line_message_template']
+    : ['web_note', 'package_note', 'use_case'];
+  const publicTextIndexes = publicTextFields.map(idx).filter(i => i >= 0);
+
+  const statusIndex = sheet === '09_Web_Packages' ? idx('package_status') : -1;
+  const availableIndex = sheet === '09_Web_Packages' ? idx('available_count') : -1;
+  const priceIndex = sheet === '09_Web_Packages' ? idx('price') : -1;
+  const sortIndex = sheet === '09_Web_Packages' ? idx('sort_order') : -1;
+  const eventIdIndex = idx('event_id');
+  const eventDateIndex = idx('event_date_text');
+  const today = options.showPast ? '' : bangkokTodayISO(options.now);
+
+  const body = rows.slice(1);
+  const kept = [];
+  let dropped = 0;
+  let pastDropped = 0;
+  let redacted = 0;
+
+  for (let r = 0; r < body.length; r++) {
+    const row = body[r];
+    if (required.length && !requiredIndexes.every(i => String(row[i] || '').trim() !== '')) {
+      dropped++;
+      continue;
+    }
+    if (sheet === '09_Web_Packages') {
+      if (statusIndex < 0 || availableIndex < 0 || priceIndex < 0) { dropped++; continue; }
+      const status = String(row[statusIndex] || '').trim().toLowerCase();
+      const available = Number(String(row[availableIndex] || '').replace(/,/g, ''));
+      const price = Number(String(row[priceIndex] || '').replace(/,/g, ''));
+      const sort = sortIndex < 0 || String(row[sortIndex] || '').trim() === '' ? 0 : Number(String(row[sortIndex]).replace(/,/g, ''));
+      if (!['available', 'full', 'hidden', 'open'].includes(status) ||
+          !Number.isFinite(available) || available < 0 ||
+          !Number.isFinite(price) || price < 0 ||
+          !Number.isFinite(sort)) {
+        dropped++;
+        continue;
+      }
+    }
+    if (today && eventIdIndex >= 0) {
+      let date = '';
+      if (sheet === '08_Web_Ready' && eventDateIndex >= 0) date = normalizePublicDate(row[eventDateIndex]);
+      if (!date) date = dateFromEventId(row[eventIdIndex]);
+      if (date && date < today) {
+        pastDropped++;
+        continue;
+      }
+    }
+    const next = row.slice();
+    for (let k = 0; k < publicTextIndexes.length; k++) {
+      const col = publicTextIndexes[k];
+      const before = String(next[col] == null ? '' : next[col]);
+      const after = sanitizePublicTextValue(before);
+      if (before.trim() && !after) redacted++;
+      next[col] = after;
+    }
+    kept.push(next);
+  }
+  return {
+    ok: true,
+    text: serializeCsvRows([rows[0], ...kept]),
+    dropped,
+    redacted,
+    pastDropped
+  };
+}
+
 function escapeHtml(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;')
@@ -468,22 +548,20 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    if (!csvHeaderLooksValid(sheet, rawText) || !validatedPublicFeedRows(sheet, rawText)) {
+    const singlePass = projectPublicFeedSinglePass(sheet, rawText, { showPast });
+    if (singlePass.invalidSchema) {
       return { ok: false, status: 502, source: readSource || 'unknown', message: 'Google Sheets returned an invalid public-data schema.' };
     }
-
-    const sanitized = sanitizePublicCsv(sheet, rawText);
-    if (sanitized.invalid) {
+    if (singlePass.invalidProjection) {
       return { ok: false, status: 502, source: 'invalid-public-projection', message: 'Public-data projection schema rejected.' };
     }
-    const futureOnly = filterPastPublicCsv(sheet, sanitized.text, { showPast });
     const projected = {
       ok: true,
-      text: futureOnly.text,
+      text: singlePass.text,
       source: readSource,
-      dropped: sanitized.dropped,
-      redacted: sanitized.redacted,
-      pastDropped: futureOnly.dropped,
+      dropped: singlePass.dropped,
+      redacted: singlePass.redacted,
+      pastDropped: singlePass.pastDropped,
       ts: Date.now()
     };
     if (cacheEnv && cacheKey) {

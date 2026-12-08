@@ -977,12 +977,12 @@ function cacheSet(k,d){ try{sessionStorage.setItem(k,JSON.stringify({ts:Date.now
 
 async function fetchWebRows(){
   var k="kk_web_v16_7_0_phase3_9_5_4_stock_live:"+SHEET_ID+":"+WEB_SHEET+":"+WEB_RANGE+":"+(USE_API?"api":"direct"); var c=cacheGet(k,CACHE_TTL); if(!DEBUG_MODE&&c)return c;
-  var t=await withRetry(function(){return fetchSheetCsv(WEB_SHEET,WEB_RANGE,9000);},2,700);
+  var t=await withRetry(function(){return fetchSheetCsv(WEB_SHEET,WEB_RANGE,15000);},2,700);
   var d=csvToObjects(parseCsv(t)); if(!DEBUG_MODE)cacheSet(k,d); return d;
 }
 async function fetchPkgRows(){
   var k="kk_pkg_v16_7_0_phase3_6_15_price_source_restore:"+SHEET_ID+":"+PKG_SHEET+":"+PKG_RANGE+":"+(USE_API?"api":"direct"); var c=cacheGet(k,PKG_CACHE_TTL); if(!DEBUG_MODE&&c)return c;
-  var t=await withRetry(function(){return fetchSheetCsv(PKG_SHEET,PKG_RANGE,9000);},2,700);
+  var t=await withRetry(function(){return fetchSheetCsv(PKG_SHEET,PKG_RANGE,15000);},2,700);
   var d=csvToObjects(parseCsv(t)).map(normalizePkgRow); if(!DEBUG_MODE)cacheSet(k,d); return d;
 }
 
@@ -1858,7 +1858,15 @@ document.addEventListener("DOMContentLoaded",function(){
   var eventSearch=document.getElementById("event-search");
   if(eventSearch){
     eventSearch.value=currentSearch;
-    eventSearch.addEventListener("input",function(){setSearch(eventSearch.value,{updateUrl:true});});
+    var searchDebounceTimer=null;
+    eventSearch.addEventListener("input",function(){
+      var nextVal=eventSearch.value;
+      if(searchDebounceTimer)clearTimeout(searchDebounceTimer);
+      searchDebounceTimer=setTimeout(function(){
+        searchDebounceTimer=null;
+        setSearch(nextVal,{updateUrl:true});
+      },120);
+    });
   }
   var clearBrowse=document.getElementById("clear-browse-btn");
   if(clearBrowse)clearBrowse.addEventListener("click",clearBrowseFilters);
@@ -1908,9 +1916,21 @@ document.addEventListener("DOMContentLoaded",function(){
     }
   });
 
+  var SWR_KEY="kk_storefront_swr_v1:"+(SHOW_PAST?"past":"live");
+  var SWR_MAX_AGE_MS=5*60*1000;
+  var paintedFromSwr=false;
+  if(!DEBUG_MODE){
+    var swrSnap=cacheGet(SWR_KEY,SWR_MAX_AGE_MS);
+    if(Array.isArray(swrSnap)&&swrSnap.length){
+      concertsData=swrSnap;
+      renderConcerts(concertsData);
+      paintedFromSwr=true;
+    }
+  }
   loadData().then(function(data){
       concertsData=data;
       lastDataLoadAt=Date.now();
+      if(!DEBUG_MODE&&Array.isArray(data)&&data.length) cacheSet(SWR_KEY,data);
       renderConcerts(concertsData);
       if(REQUESTED_EVENT){
         var target=concertsData.find(function(c){return String(c.id)===REQUESTED_EVENT;});
@@ -1918,7 +1938,10 @@ document.addEventListener("DOMContentLoaded",function(){
         else{ clearEventParam(); }
       }
     })
-    .catch(function(e){ console.error("KK v16.7.0_PHASE3_9_5_BILINGUAL:",e); showError(tr("error_detail")); });
+    .catch(function(e){
+      console.error("KK v16.7.0_PHASE3_9_5_BILINGUAL:",e);
+      if(!paintedFromSwr) showError(tr("error_detail"));
+    });
 });
 
 document.addEventListener("keydown",function(e){
