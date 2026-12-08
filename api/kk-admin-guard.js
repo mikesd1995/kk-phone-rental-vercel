@@ -27,6 +27,7 @@ const InboxContract = require('../server/kk-unified-inbox-contract.js');
 const LineMessaging = require('../server/kk-line-messaging-api.js');
 const DurableLineSend = require('../server/kk-inbox-outbound-delivery.js');
 const InboxMedia = require('../server/kk-inbox-media.js');
+const InboxAiAssist = require('../server/kk-inbox-ai-assist.js');
 
 const GUARD_VERSION = ReservationGuard.VERSION;
 const EVENT_GUARD_VERSION = 'event-create-integrity-lean-3';
@@ -37,7 +38,7 @@ const BOOKING_GUARDED_ACTIONS = new Set(['createBooking','updateBooking']);
 const EVENT_GUARDED_ACTIONS = new Set(['createEvent']);
 const EVENT_VISIBILITY_GUARDED_ACTIONS = new Set(['updateEvent']);
 const AGENT_GATEWAY_ACTIONS = new Set(['agentGateway','agentGatewayHealth']);
-const INBOX_ACTIONS = new Set(['inboxListConversations','inboxListMessages','inboxGetImage','inboxHydrateLineProfiles','inboxSetOwnerLabel','inboxMarkRead','inboxListOutboundAttempts','inboxReviewOutboundAttempt','inboxSendLineMessage']);
+const INBOX_ACTIONS = new Set(['inboxListConversations','inboxListMessages','inboxGetImage','inboxHydrateLineProfiles','inboxSetOwnerLabel','inboxMarkRead','inboxListOutboundAttempts','inboxReviewOutboundAttempt','inboxSendLineMessage','inboxAiSmartAssist']);
 const INBOX_IMAGE_ERROR_STATUS = Object.freeze({
   INBOX_MEDIA_ID_INVALID:400,
   INBOX_MEDIA_NOT_ARCHIVED:404,
@@ -585,6 +586,23 @@ module.exports=async function handler(req,res){
         if(!conversationId) return reply(res,400,{ok:false,error:'conversation_id is required',error_code:'INBOX_CONVERSATION_REQUIRED'});
         const messages=await store.listMessages(conversationId,{limit:payload.limit});
         return reply(res,200,{ok:true,messages,production_writes:0,outbound_enabled:outboundEnabled,profile_hydration_enabled:outboundEnabled});
+      }
+      if(action==='inboxAiSmartAssist'){
+        const conversationId=String(payload.conversation_id||'').trim();
+        if(!conversationId) return reply(res,400,{ok:false,error:'conversation_id is required',error_code:'INBOX_CONVERSATION_REQUIRED',production_writes:0,provider_sends:0});
+        const messages=await store.listMessages(conversationId,{limit:15});
+        const sheetId=String(process.env.GOOGLE_SHEET_ID||'').trim();
+        let webReadyValues=[],webPackageValues=[];
+        if(CorePrivacy.enabled(process.env)&&sheetId){
+          [webReadyValues,webPackageValues]=await Promise.all([
+            CorePrivacy.readValues({sheetId,sheet:'08_Web_Ready',range:'A4:K',env:process.env}).catch(()=>[]),
+            CorePrivacy.readValues({sheetId,sheet:'09_Web_Packages',range:'A4:N',env:process.env}).catch(()=>[])
+          ]);
+        }
+        const assist=await InboxAiAssist.analyzeInboxConversation({
+          messages,webReadyValues,webPackageValues,env:process.env,fetchImpl:global.fetch
+        });
+        return reply(res,200,{ok:true,assist,production_writes:0,provider_sends:0});
       }
       if(action==='inboxListConversations'){
         const conversations=await store.listConversations({channel:payload.channel,status:payload.status,search:payload.search,limit:payload.limit});
