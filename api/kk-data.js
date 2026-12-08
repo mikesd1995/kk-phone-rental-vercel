@@ -516,7 +516,7 @@ module.exports = async function handler(req, res) {
     return send(res, 500, 'Public data source is not configured.');
   }
 
-  const bypassCache = isTrue(requestQueryValue(req, '_fresh'));
+  const bypassCache = lineTestConfigured || isTrue(requestQueryValue(req, '_fresh'));
   const cacheEnv = bypassCache ? null : feedCacheStore();
   const cacheKey = cacheEnv
     ? [sheetId, sheet, range, showPast ? '1' : '0', requirePrivate ? '1' : '0', privateState.authMode, corePrivateStrict ? coreState.transport : 'legacy'].join('|')

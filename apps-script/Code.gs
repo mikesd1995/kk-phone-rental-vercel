@@ -2083,7 +2083,7 @@ function doPost(e) {
       (action==='createLineBookingPending' && payload && (payload.initial_notification || payload.initial_dispatch_key ||
         (typeof kkLineInitialOutboxEnabled_==='function' && kkLineInitialOutboxEnabled_())));
   };
-  const assertTestWriter=function(workbook){
+  const assertTestWriter=function(){
     if(!['createLineBookingPending','acceptLineBookingTerms','decideLineBookingPending',
       'lineNativeConsentReadiness','lineInitialOutboxReadiness','lineOwnerOutboxReadiness',
       'claimLineBookingInitialDelivery','settleLineBookingInitialDelivery',
@@ -2091,6 +2091,7 @@ function doPost(e) {
     const configured=PropertiesService.getScriptProperties().getProperty('KK_LINE_BOOKING_TEST_SHEET_ID');
     const requested=payload.line_test_sheet_id;
     if(!configured && requested===undefined)return false;
+    const workbook=kkCanonicalWorkbook_();
     if(typeof configured!=='string'||!/^[A-Za-z0-9_-]{20,200}$/.test(configured)||
         requested!==configured||workbook.getId()!==configured||!kkLineNativeConsentEnabled_())
       throw new Error('LINE_BOOKING_TEST_WRITER_UNVERIFIED');
@@ -2104,8 +2105,8 @@ function doPost(e) {
       kkApiRequirePrivateReadKey_(payload);
     } else {
       kkApiRequireKey_(payload);
-      const workbook=kkCanonicalWorkbook_();
-      testWriter=assertTestWriter(workbook);
+      kkCanonicalWorkbook_();
+      testWriter=assertTestWriter();
     }
     keyOk = true;
     let result;
