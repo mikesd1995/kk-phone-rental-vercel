@@ -33,7 +33,7 @@ function fixture(overrides={}){
     assert.equal(index,5);
     return {
       getValues(){return [col===1?row.slice():[row[col-1]]]},
-      setValue(value){assert.equal(col,20);writes++;row[19]=value;},
+      setValue(value){assert.equal(col,20);writes++;row[19]=overrides.rewriteNote?overrides.rewriteNote(value):value;},
     };
   }};
   const context={
@@ -91,6 +91,31 @@ test('real GAS acceptance rejects foreign LINE actors, wrong request, revoked fl
     assert.equal(h.stats().releases,[0,1,6].includes(caseIndex)?1:0,
       'all acquired locks must release; early authorization rejects never acquire');
   }
+});
+
+test('already-decided LINE bookings acknowledge an exact consent replay without changing the row',()=>{
+  const h=fixture();
+  h.accept(h.payload());
+  const note=h.row[19];
+  for(const status of ['confirmed','prepared','completed','cancelled']){
+    h.row[2]=status;
+    const replay=h.accept(h.payload());
+    assert.equal(replay.booking_status,status);
+    assert.equal(replay.terms_confirmed,true);
+    assert.equal(replay.idempotent_replay,true);
+    assert.equal(h.row[19],note);
+    assert.throws(()=>h.accept(h.payload({source_user_id:'U'+'a'.repeat(32)})),/IDENTITY_OR_STATUS_MISMATCH/);
+  }
+  assert.equal(h.stats().writes,1);
+  assert.equal(h.stats().flushes,1);
+
+  const cancelled=fixture({status:'cancelled'});
+  const closed=cancelled.accept(cancelled.payload());
+  assert.equal(closed.booking_status,'cancelled');
+  assert.equal(closed.terms_confirmed,false);
+  assert.equal(closed.idempotent_replay,true);
+  assert.doesNotMatch(cancelled.row[19],/TERMS_AT/);
+  assert.deepEqual(cancelled.stats(),{writes:0,flushes:0,releases:1});
 });
 test('GAS owner approval only enables Confirm after authenticated receipt; Reject remains possible',()=>{
   const h=fixture();
@@ -186,4 +211,45 @@ test('native direct GAS decision entrypoint denies unsafe ACL and missing outbox
     assert.equal(privateChecks,c.native&&c.initial&&c.owner?1:0,
       'private ACL checked only when native mode and both outboxes are enabled');
   }
+});
+
+const BACKEND_ACK='TERMS_ACK_BACKEND:KK-TERMS-2026-11-06';
+const VALID_UTC='TERMS_AT:2026-11-24T01:00:00.000Z';
+
+test('native Approve does not accept legacy, malformed, ambiguous or detached consent evidence',()=>{
+  for(const incomplete of [BACKEND_ACK,
+    BACKEND_ACK+' | TERMS_AT:2026-02-30T01:00:00.000Z',
+    BACKEND_ACK+' | TERMS_AT:2026-11-24T08:00:00.000+07:00',
+    BACKEND_ACK+' | '+BACKEND_ACK+' | '+VALID_UTC,
+    BACKEND_ACK+' | '+VALID_UTC+' | TERMS_AT:garbled',
+    BACKEND_ACK+' | unrelated | '+VALID_UTC]){
+    const h=fixture();
+    h.row[19]+=' | '+incomplete;
+    assert.equal(h.approvalReady(h.row[19],'approve'),false,incomplete);
+    assert.equal(h.approvalReady(h.row[19],'reject'),true);
+    assert.equal(h.stats().writes,0);
+  }
+});
+
+test('only a fresh authenticated postback replaces incomplete pending proof, once',()=>{
+  const h=fixture();
+  h.row[19]+=' | '+BACKEND_ACK+' | TERMS_AT:garbled | retain this note';
+  assert.throws(()=>h.accept(h.payload({native_consent_dispatch_key:'bad'})));
+  assert.equal(h.stats().writes,0);
+  const fresh=h.accept(h.payload());
+  assert.equal(fresh.idempotent_replay,false);
+  assert.match(h.row[19],/retain this note/);
+  assert.equal(h.row[19].split(' | ').filter(x=>x===BACKEND_ACK).length,1);
+  assert.doesNotMatch(h.row[19],/garbled/);
+  assert.equal(h.approvalReady(h.row[19],'approve'),true);
+  assert.equal(h.accept(h.payload()).idempotent_replay,true);
+  assert.equal(h.stats().writes,1);
+});
+
+test('canonical readback must contain the timestamp just written, not a different valid receipt',()=>{
+  const h=fixture({rewriteNote(value){
+    return value.replace(/TERMS_AT:[^ |]+/,VALID_UTC);
+  }});
+  assert.throws(()=>h.accept(h.payload()),/LINE_NATIVE_CONSENT_EXACT_READBACK_FAILED/);
+  assert.deepEqual(h.stats(),{writes:1,flushes:1,releases:1});
 });

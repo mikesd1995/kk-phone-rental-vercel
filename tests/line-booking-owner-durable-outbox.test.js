@@ -503,6 +503,7 @@ function cancelGasHarness(row,options={}){
   };
   vm.createContext(context);
   for(const name of ['kkAssertCancellationSafety_','kkAssertCancellationReceiptReadback_',
+    'kkLineNativeConsentEnabled_','kkAssertNativeLineBookingEdit_',
     'kkApiDecideLineBookingPending_','kkApiCreateBooking_','kkApiUpdateBooking_']){
     const start=source.indexOf('function '+name+'('),end=source.indexOf('\nfunction ',start+1);
     assert.ok(start>=0&&end>start,name);

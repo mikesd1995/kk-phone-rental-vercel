@@ -12,10 +12,11 @@ const {installRuntimeWarningTracer}=require('../server/runtime-warning-tracer');
 installRuntimeWarningTracer('kk-data');
 const privateSheets = require('./lib/private-google-sheets');
 const CorePrivacy = require('../server/core-sheet-private-reader.js');
+const TestTarget = require('../server/kk-line-booking-test-target');
 const lineBookingWebhook = require('../server/line-booking-webhook');
 
 const KK_APP_VERSION = 'v16.7.0_CRM_PRO_PHASE3_9_5_4_BOOKING_STOCK_RESERVATION_FIX';
-const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
+const DEFAULT_SHEET_ID = TestTarget.PRODUCTION_SHEET_ID;
 
 // Warm-instance SWR cache + single-flight coalescing ONLY for the two public
 // derived feeds (08_Web_Ready & 09_Web_Packages). Scoped per global.fetch
@@ -474,6 +475,15 @@ module.exports = async function handler(req, res) {
   const envSheetId = String(process.env.GOOGLE_SHEET_ID || '').trim();
   const privateEnvSheetId = String(process.env.KK_CRM_SHEET_ID || '').trim();
   const corePrivateStrict=CorePrivacy.enabled(process.env);
+  // A scoped rehearsal must not reach the storefront's default workbook or
+  // public GViz fallback, even when inherited deployment config is incomplete.
+  const lineTestMode=process.env.KK_LINE_BOOKING_TEST_MODE;
+  const lineTestSheet=process.env.KK_LINE_BOOKING_TEST_SHEET_ID;
+  const lineTestConfigured=(lineTestMode!==undefined && lineTestMode!=='false') || lineTestSheet!==undefined;
+  if(lineTestConfigured && !TestTarget.workbookId(process.env)){
+    res.setHeader('X-KK-Sheet-Source', 'line-test-source-unverified');
+    return send(res, 503, 'LINE test data source is not verified.');
+  }
   if(!corePrivateStrict && envSheetId && privateEnvSheetId && envSheetId!==privateEnvSheetId){
     res.setHeader('X-KK-Sheet-Source', 'sheet-id-config-conflict');
     return send(res, 503, 'Public-data reader Sheet ID configuration conflicts.');

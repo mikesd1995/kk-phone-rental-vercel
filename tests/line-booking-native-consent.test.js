@@ -1,12 +1,15 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
+const {createHmac}=require('node:crypto');
 const fs=require('node:fs');
 const path=require('node:path');
 const Native=require('../server/line-booking-native-consent');
 const OWNER='U'+'a'.repeat(32),CUSTOMER='U'+'b'.repeat(32),STRANGER='U'+'c'.repeat(32);
+const BOT='U'+'e'.repeat(32);
 const BID='BK-SYNTHETIC-2026-001';
 const RID='line:'+'d'.repeat(48);
+const STAGING_SHEET='1SyntheticOnlyWorkbook1234567890';
 const NOW=Date.now();
 function env(){
   return {
@@ -23,11 +26,27 @@ function env(){
   };
 }
 function event(data,userId=CUSTOMER){
-  return {type:'postback',replyToken:'SYNTHETIC_REPLY',
+  return {type:'postback',replyToken:'SYNTHETIC_REPLY',timestamp:NOW,
     source:{type:'user',userId},postback:{data}};
 }
 function issue(e=env()){
   return Native.issue({bookingId:BID,requestId:RID,userId:CUSTOMER,timestamp:NOW},e,NOW);
+}
+function stagingEnv(){
+  return {...env(),
+    KK_LINE_BOOKING_TEST_MODE:'true',
+    KK_LINE_BOOKING_TEST_BOT_ID:BOT,
+    KK_LINE_BOOKING_TEST_USER_IDS:OWNER+','+CUSTOMER,
+    KK_LINE_BOOKING_TEST_ORIGIN:'https://line-preview.example',
+    KK_LINE_BOOKING_TEST_SCOPE:'synthetic_scope_one',
+    KK_LINE_BOOKING_TEST_WINDOW_START:new Date(NOW-60000).toISOString(),
+    KK_LINE_BOOKING_TEST_WINDOW_END:new Date(NOW+60000).toISOString(),
+    KK_LINE_BOOKING_TEST_EVENT_IDS:'EVT-SYNTHETIC',
+    KK_LINE_BOOKING_TEST_SHEET_ID:STAGING_SHEET,
+    GOOGLE_SHEET_ID:STAGING_SHEET,
+    KK_CORE_SHEET_REQUIRE_PRIVATE:'1',
+    KK_LINE_APPROVAL_SECRET:'synthetic_approval_secret_scope_only'
+  };
 }
 test('native consent is default-OFF and needs separate durable owner/initial dispatcher gates',()=>{
   assert.equal(Native.enabled({}),false);
@@ -59,6 +78,138 @@ test('signed consent token is per-booking, per-request, per-LINE user and time-b
   assert.equal(Native.parse(t,userEvent,e,NOW+7*86400000+1),null);
   assert.throws(()=>Native.issue({bookingId:BID,requestId:RID,userId:CUSTOMER,
     timestamp:NOW-7*86400000-1},e,NOW),{code:'LINE_NATIVE_CONSENT_TIME_INVALID'});
+});
+test('staging consent is isolated by each approved target setting and its time window',()=>{
+  const staging=stagingEnv(),data=issue(staging),click=event(data);
+  assert.equal(Native.parse(data,click,staging,NOW).request_id,RID);
+  assert.equal(Native.parse(data,click,env(),NOW),null);
+  assert.equal(Native.parse(issue(),event(issue()),staging,NOW),null);
+  for(const patch of [
+    {KK_LINE_BOOKING_TEST_ORIGIN:'https://other-preview.example'},
+    {KK_LINE_BOOKING_TEST_SCOPE:'synthetic_scope_two'},
+    {KK_LINE_BOOKING_TEST_WINDOW_END:new Date(NOW+120000).toISOString()},
+    {KK_LINE_BOOKING_TEST_EVENT_IDS:'EVT-OTHER-SYNTHETIC'}
+  ]){
+    const other={...staging,...patch};
+    assert.notEqual(issue(other),data);
+    assert.equal(Native.parse(data,click,other,NOW),null);
+  }
+  assert.equal(Native.parse(data,click,staging,NOW+60001),null);
+  assert.equal(Native.parse(data,{...click,timestamp:NOW-60001},staging,NOW),null);
+  assert.throws(()=>Native.issue({bookingId:BID,requestId:RID,userId:CUSTOMER,
+    timestamp:NOW-60001},staging,NOW),{code:'LINE_NATIVE_CONSENT_TIME_INVALID'});
+  assert.throws(()=>issue({...staging,KK_LINE_NATIVE_CONSENT_DISPATCH_SECRET:staging.KK_LINE_APPROVAL_SECRET}),
+    {code:'LINE_BOOKING_TEST_TARGET_INVALID'});
+});
+test('native consent Terms links use the authorized staging origin and preserve production',()=>{
+  const staging=stagingEnv();
+  assert.equal(Native.consentFooter(issue(staging),staging).contents[2].action.uri,
+    'https://line-preview.example/terms/');
+  assert.equal(Native.consentFooter(issue(),env()).contents[2].action.uri,
+    'https://kk-phone-rental.vercel.app/terms/');
+});
+test('native staging consent stops before mutation or reply if the Apps Script writer cannot prove its binding',async()=>{
+  const e=stagingEnv(),click=event(issue(e));
+  const writer=require('../server/line-booking-owner-approval');
+  const calls=[];
+  const fetchImpl=async (_url,request)=>{
+    const body=JSON.parse(request.body);
+    calls.push(body.action);
+    assert.equal(body.line_test_sheet_id,STAGING_SHEET);
+    return {ok:true,status:200,text:async()=>JSON.stringify({ok:true,
+      native_consent_ready:true,native_consent_version:'KK_LINE_NATIVE_CONSENT_V1',
+      terms_version:'KK-TERMS-2026-11-06'
+    })};
+  };
+  const options={signatureVerified:true,appsScriptCall:writer.appsScriptCall,
+    reply:async()=>assert.fail('no LINE reply without exact writer binding')};
+  await assert.rejects(Native.processPostback(click,{...e,GOOGLE_SHEET_ID:'synthetic-different-sheet-01'},
+    fetchImpl,options),{code:'LINE_BOOKING_TEST_WRITER_UNVERIFIED'});
+  assert.deepEqual(calls,[]);
+  await assert.rejects(Native.processPostback(click,e,fetchImpl,options),{code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
+  assert.deepEqual(calls,['lineNativeConsentReadiness']);
+});
+test('signed native staging HTTP route reaches the pinned writer without sending data to an inherited Inbox',async t=>{
+  const e={...stagingEnv(),
+    KK_INBOX_SUPABASE_URL:'https://inherited-inbox.example',
+    KK_INBOX_SUPABASE_SERVICE_ROLE_KEY:'synthetic-unused-inbox-key'
+  },originalEnv=process.env;
+  process.env={...e};
+  t.after(()=>{process.env=originalEnv;});
+  const actions=[],replies=[],destinations=[];
+  t.mock.method(globalThis,'fetch',async (url,request)=>{
+    destinations.push(url);
+    if(url==='https://api.line.me/v2/bot/info'){
+      assert.equal(request.method,'GET');
+      assert.equal(request.headers.Authorization,'Bearer '+e.LINE_CHANNEL_ACCESS_TOKEN);
+      assert.equal(request.redirect,'error');
+      return Response.json({userId:BOT});
+    }
+    const body=JSON.parse(request.body);
+    if(url===e.KK_ADMIN_SCRIPT_URL){
+      actions.push(body.action);
+      assert.equal(body.line_test_sheet_id,STAGING_SHEET);
+      if(body.action==='lineNativeConsentReadiness'){
+        return {ok:true,status:200,text:async()=>JSON.stringify({ok:true,data:{
+          native_consent_ready:true,native_consent_version:'KK_LINE_NATIVE_CONSENT_V1',
+          terms_version:'KK-TERMS-2026-11-06',line_test_writer_version:'KK_LINE_TEST_WRITER_V1'
+        }})};
+      }
+      assert.equal(body.booking_id,BID);
+      assert.equal(body.request_id,RID);
+      assert.equal(body.source_user_id,CUSTOMER);
+      return {ok:true,status:200,text:async()=>JSON.stringify({ok:true,data:{
+        booking_id:BID,request_id:RID,terms_version:'KK-TERMS-2026-11-06',
+        booking_status:'pending',terms_confirmed:true,idempotent_replay:false
+      }})};
+    }
+    assert.equal(url,'https://api.line.me/v2/bot/message/reply');
+    replies.push(body);
+    return {ok:true,status:200};
+  });
+  const handler=require('../api/line-webhook');
+  const response=await receiveStaging(e,{destination:BOT,events:[
+    {type:'message',webhookEventId:'synthetic-staging-image-event',timestamp:NOW,
+      source:{type:'user',userId:CUSTOMER},message:{type:'image',id:'123456789012345'}},
+    event('unsupported-staging-postback'),
+    event(issue(e))
+  ]},handler);
+
+  assert.equal(response.statusCode,200);
+  assert.equal(response.body,'OK');
+  assert.deepEqual(actions,['lineNativeConsentReadiness',Native.CONSENT_ACTION]);
+  assert.deepEqual(destinations,['https://api.line.me/v2/bot/info',e.KK_ADMIN_SCRIPT_URL,e.KK_ADMIN_SCRIPT_URL,
+    'https://api.line.me/v2/bot/message/reply']);
+  assert.equal(replies.length,1);
+  assert.match(replies[0].messages[0].text,/บันทึกการยอมรับเงื่อนไข/);
+});
+async function receiveStaging(env,payload,handler=require('../api/line-webhook')){
+  const rawBody=Buffer.from(JSON.stringify(payload));
+  const signature=createHmac('sha256',env.LINE_CHANNEL_SECRET).update(rawBody).digest('base64');
+  const response={setHeader(){},end(value){this.body=value;}};
+  await handler({method:'POST',rawBody,
+    headers:{host:new URL(env.KK_LINE_BOOKING_TEST_ORIGIN).host,'x-line-signature':signature}
+  },response);
+  return response;
+}
+test('native staging rejects a foreign destination or a mismatched token before the writer and delivery',async t=>{
+  const e=stagingEnv(),originalEnv=process.env;
+  process.env={...e};
+  t.after(()=>{process.env=originalEnv;});
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (url,request)=>{
+    calls.push([url,request.method]);
+    return Response.json({userId:STRANGER});
+  });
+  const events=[event(issue(e))];
+  delete process.env.KK_LINE_BOOKING_TEST_BOT_ID;
+  assert.equal((await receiveStaging(e,{destination:BOT,events})).statusCode,503);
+  process.env.KK_LINE_BOOKING_TEST_BOT_ID=BOT;
+  for(const destination of [undefined,STRANGER])
+    assert.equal((await receiveStaging(e,{destination,events})).statusCode,403);
+  assert.deepEqual(calls,[]);
+  assert.equal((await receiveStaging(e,{destination:BOT,events})).statusCode,503);
+  assert.deepEqual(calls,[['https://api.line.me/v2/bot/info','GET']]);
 });
 test('accepted native postback writes one exact authenticated canonical receipt, reply only after readback',async()=>{
   const e=env(),data=issue(),calls=[],replies=[];
@@ -99,14 +250,20 @@ test('invalid, unsigned and foreign LINE postbacks never touch canonical data or
 });
 test('idempotent canonical replay never emits a duplicate customer confirmation',async()=>{
   const e=env(),data=issue();let sent=0;
-  const r=await Native.processPostback(event(data),e,async()=>{},{
+  const process=(status,confirmed,replay=true)=>Native.processPostback(event(data),e,async()=>{},{
     signatureVerified:true,
     appsScriptCall:async()=>({ok:true,data:{booking_id:BID,request_id:RID,
-      terms_version:'KK-TERMS-2026-11-06',booking_status:'pending',
-      terms_confirmed:true,idempotent_replay:true}}),
+      terms_version:'KK-TERMS-2026-11-06',booking_status:status,
+      terms_confirmed:confirmed,idempotent_replay:replay}}),
     reply:async()=>{sent++;}
   });
-  assert.equal(r.status,'ALREADY_ACCEPTED');assert.equal(sent,0);
+  for(const status of ['pending','confirmed','prepared','completed','cancelled'])
+    assert.equal((await process(status,true)).status,'ALREADY_ACCEPTED');
+  assert.equal((await process('cancelled',false)).status,'BOOKING_CLOSED');
+  await assert.rejects(()=>process('confirmed',true,false),{code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
+  await assert.rejects(()=>process('confirmed',false),{code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
+  await assert.rejects(()=>process('archived',true),{code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
+  assert.equal(sent,0);
 });
 test('canonical response mismatch fails closed before replying to the customer',async()=>{
   const e=env(),t=issue();let replies=0;
@@ -130,7 +287,7 @@ test('canonical GAS accepts same LINE customer only under document lock and bloc
   assert.match(body,/kkAcquireDocumentLock_\('LINE native consent receipt',12000\)/);
   assert.match(body,/String\(current\[5\]\|\|''\)\.trim\(\)!==userId/);
   assert.match(body,/kkBookingRequestIdFromNote_\(note\)!==requestId/);
-  assert.match(body,/kkLineNativeConsentAccepted_\(after\[19\]\)/);
+  assert.match(body,/kkLineNativeConsentReceiptTime_\(after\[19\]\)!==expectedTime/);
   assert.match(source,/kkLineNativeConsentApprovalReady_\(canonical\.current\[19\],decision\)/);
   assert.match(source,/kkLineNativeConsentApprovalReady_\(current\[19\],decision\)/);
   assert.match(source,/terms_confirmation_required:true,idempotent_replay:true/);
@@ -181,4 +338,15 @@ test('native GAS version mismatch blocks Pending before canonical writer or owne
   await assert.rejects(()=>Webhook.processEvent(event,e,fetchImpl,{signatureVerified:true}),
     {code:'LINE_BOOKING_UPSTREAM_FAILED'});
   assert.deepEqual(actions,['lineNativeConsentReadiness']);
+});
+
+
+test('native consent cannot be issued when the configured owner target is not the enrolled private owner',()=>{
+ const e=env();
+ assert.equal(Native.ready(e),true);
+ assert.equal(Native.ready({...e,KK_OWNER_LINE_TARGET_ID:OWNER}),true);
+ for(const patch of [{KK_OWNER_LINE_USER_ID:'UINVALID'},{KK_OWNER_LINE_TARGET_ID:CUSTOMER},{KK_OWNER_LINE_TARGET_ID:'C'+'b'.repeat(32)},{KK_OWNER_LINE_TARGET_ID:'R'+'b'.repeat(32)}]){
+   assert.equal(Native.ready({...e,...patch}),false);
+   assert.throws(()=>issue({...e,...patch}),{code:'LINE_NATIVE_CONSENT_NOT_READY'});
+ }
 });

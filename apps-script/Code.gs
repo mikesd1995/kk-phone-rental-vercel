@@ -2083,14 +2083,29 @@ function doPost(e) {
       (action==='createLineBookingPending' && payload && (payload.initial_notification || payload.initial_dispatch_key ||
         (typeof kkLineInitialOutboxEnabled_==='function' && kkLineInitialOutboxEnabled_())));
   };
+  const assertTestWriter=function(workbook){
+    if(!['createLineBookingPending','acceptLineBookingTerms','decideLineBookingPending',
+      'lineNativeConsentReadiness','lineInitialOutboxReadiness','lineOwnerOutboxReadiness',
+      'claimLineBookingInitialDelivery','settleLineBookingInitialDelivery',
+      'claimLineBookingDecisionDelivery','settleLineBookingDecisionDelivery'].includes(action))return false;
+    const configured=PropertiesService.getScriptProperties().getProperty('KK_LINE_BOOKING_TEST_SHEET_ID');
+    const requested=payload.line_test_sheet_id;
+    if(!configured && requested===undefined)return false;
+    if(typeof configured!=='string'||!/^[A-Za-z0-9_-]{20,200}$/.test(configured)||
+        requested!==configured||workbook.getId()!==configured||!kkLineNativeConsentEnabled_())
+      throw new Error('LINE_BOOKING_TEST_WRITER_UNVERIFIED');
+    return true;
+  };
   try {
     payload = e && e.postData && e.postData.contents ? JSON.parse(e.postData.contents) : {};
     action = String(payload.action || '').trim();
+    let testWriter = false;
     if(action==='privateCoreRead') {
       kkApiRequirePrivateReadKey_(payload);
     } else {
       kkApiRequireKey_(payload);
-      kkCanonicalWorkbook_();
+      const workbook=kkCanonicalWorkbook_();
+      testWriter=assertTestWriter(workbook);
     }
     keyOk = true;
     let result;
@@ -2112,7 +2127,10 @@ function doPost(e) {
       case 'createBooking': result = kkApiCreateBooking_(payload); break;
       case 'createLineBookingPending': result = kkApiCreateLineBookingPending_(payload); break;
       case 'acceptLineBookingTerms': result = kkApiAcceptLineBookingTerms_(payload); break;
-      case 'lineNativeConsentReadiness': result = kkApiLineNativeConsentReadiness_(payload); break;
+      case 'lineNativeConsentReadiness':
+        result = kkApiLineNativeConsentReadiness_(payload);
+        if(testWriter)result.line_test_writer_version='KK_LINE_TEST_WRITER_V1';
+        break;
       case 'decideLineBookingPending': result = kkApiDecideLineBookingPending_(payload); break;
       case 'lineOwnerOutboxReadiness': result = kkApiLineOwnerOutboxReadiness_(payload); break;
       case 'claimLineBookingDecisionDelivery': result = kkApiClaimLineBookingDecisionDelivery_(payload); break;
@@ -2159,6 +2177,9 @@ function doPost(e) {
     if (keyOk && (action === 'acceptLineBookingTerms' || action === 'lineNativeConsentReadiness')) {
       kkErrorLog_(action,{booking_id:String(payload.booking_id||'').trim()},
         new Error('LINE_NATIVE_CONSENT_ACTION_FAILED'),startedAt);
+    } else if (keyOk && action === 'updateBooking' &&
+        ['LINE_BOOKING_CONTACT_PINNED','LINE_BOOKING_CONTACT_READBACK_FAILED','LINE_OWNER_DECISION_REQUIRED'].includes(err?.message)) {
+      kkErrorLog_(action,{booking_id:String(payload.booking_id||'').trim()},err,startedAt);
     } else if (keyOk && (action === 'lineOwnerOutboxReadiness' || action === 'claimLineBookingDecisionDelivery' || action === 'settleLineBookingDecisionDelivery')) {
       kkErrorLog_(action, {booking_id: String(payload.booking_id || '').trim()}, 
         new Error('LINE_OWNER_OUTBOX_ACTION_FAILED'), startedAt);
@@ -3240,12 +3261,20 @@ function kkBookingNoteWithTemplate_(note, templateId, quotedPrice) {
 
 function kkBookingNoteForUpdate_(note, previous) {
   const old=String(previous||'');
+  const isReceiptSegment=v=>/^(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(v);
+  note=String(note||'').split(' | ').map(v=>v.replace(/(?:TERMS_ACK_BACKEND|TERMS_AT):[^\s|]*/g,'').trim()).filter(Boolean).join(' | ');
   const clean=kkBookingNoteWithTemplate_(kkBookingNoteWithRequest_(note,kkBookingRequestIdFromNote_(old)),
     kkBookingTemplateIdFromNote_(old),kkBookingQuotedPriceFromNote_(old));
-  const segments=old.split(' | ');
-  const ack=segments.includes('TERMS_ACK_BACKEND:KK-TERMS-2026-11-06');
-  const at=segments.filter(v=>/^TERMS_AT:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v));
-  return clean+(ack?' | TERMS_ACK_BACKEND:KK-TERMS-2026-11-06'+(at.length===1?' | '+at[0]:''):'');
+  // Only old receipt fields are immutable. Free-text remarks remain editable.
+  // Preserve a separator for detached historical fields so editing remarks
+  // cannot make incomplete evidence eligible for approval.
+  const receipt=[];let previousIndex=-1;
+  old.split(' | ').forEach((segment,index)=>{
+    if(!isReceiptSegment(segment))return;
+    if(previousIndex>=0&&index>previousIndex+1)receipt.push('');
+    receipt.push(segment);previousIndex=index;
+  });
+  return receipt.length?[clean].concat(receipt).join(' | '):clean;
 }
 
 function kkBookingBindingMatches_(row, claim) {
@@ -3839,9 +3868,17 @@ function kkLineInitialOutboxReplay_(payload,claim,initial) {
   const contact=marked?claim.initial_customer_contact:String(payload.customer_contact||'').trim();
   const requestId=String(payload.request_id||'').trim(),bookingId=String(claim.booking_id||'');
   kkLineInitialOutboxMatchCustomer_(initial.context,String(payload.customer_name||'').trim(),String(payload.customer_phone||'').trim(),String(payload.pickup_time||'').trim(),contact);
-  const canonical=kkLineInitialOutboxCanonical_(claim,requestId,initial.context,contact);
   let records=kkLineInitialOutboxRecords_(initial,bookingId,requestId,contact,marked);
-  if(records){
+  // A decided booking can acknowledge redelivery only when neither initial
+  // notification needs work. Reuse settlement's exact decided-row binding.
+  const complete=claim.status==='OK' && records && records.every(record=>record.cells[3]==='SENT');
+  const canonical=kkLineInitialOutboxCanonical_(claim,requestId,initial.context,contact,complete);
+  const status=String(canonical.row[2]||'').toLowerCase().trim();
+  if(status!=='pending'){
+    const match=kkFindBookingByRequestId_(requestId);
+    if(!match || match.row_number!==canonical.row_number || kkFindBookingRow_('',bookingId)!==canonical.row_number)
+      throw new Error('LINE_INITIAL_OUTBOX_CANONICAL_BOOKING_UNVERIFIED');
+  }else if(records){
     records=records.map(function(record){
       if(record.cells[3]!=='INTENT')return record;
       const next=record.cells.slice();next[3]='READY';return kkLineInitialOutboxWrite_(initial.ledger,record.row,next);
@@ -3849,7 +3886,9 @@ function kkLineInitialOutboxReplay_(payload,claim,initial) {
     if(claim.status==='PENDING')PropertiesService.getScriptProperties().setProperty(kkLineBookingRequestKey_(requestId),
       kkLineInitialOutboxClaimJson_(Object.assign({},claim,{status:'OK',completed_at:new Date().toISOString(),reconciled:true})));
   }
-  return {row_number:canonical.row_number,booking_id:bookingId,booking_status:'pending',payment_status:'unpaid',phone_asset_id:'',lens_asset_id:'',
+  return {row_number:canonical.row_number,booking_id:bookingId,booking_status:status,
+    payment_status:String(canonical.row[13]||'').toLowerCase().trim(),
+    phone_asset_id:String(canonical.row[9]||'').trim(),lens_asset_id:String(canonical.row[10]||'').trim(),
     request_id:requestId,idempotent_replay:true,delivery_review_required:!records,
     initial_outbox:{mode:KK_LINE_INITIAL_OUTBOX_VERSION_,booking_id:bookingId,request_id:requestId,
       context_json:initial.contextJson,context_hash:initial.contextHash,owner_target:initial.ownerTarget,
@@ -4251,11 +4290,18 @@ function kkLineNativeConsentEnabled_(){
   return String(PropertiesService.getScriptProperties().getProperty('KK_LINE_NATIVE_CONSENT_V1_ENABLED')||'')==='true';
 }
 function kkLineNativeConsentMarker_(){return 'TERMS_ACK_BACKEND:KK-TERMS-2026-11-06';}
-function kkLineNativeConsentAccepted_(note){
-  return String(note||'').split(' | ').indexOf(kkLineNativeConsentMarker_())>=0;
+function kkLineNativeConsentReceiptTime_(note){
+  const segments=String(note||'').split(' | ');
+  const reserved=segments.filter(v=>/^(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(v));
+  if(reserved.length!==2 || reserved[0]!==kkLineNativeConsentMarker_() ||
+      segments[segments.indexOf(reserved[0])+1]!==reserved[1])return '';
+  const match=/^TERMS_AT:(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)$/.exec(reserved[1]);
+  if(!match)return '';
+  const time=Date.parse(match[1]);
+  return Number.isFinite(time)&&new Date(time).toISOString()===match[1]?match[1]:'';
 }
 function kkLineNativeConsentApprovalReady_(note,decision){
-  return !kkLineNativeConsentEnabled_() || decision!=='approve' || kkLineNativeConsentAccepted_(note);
+  return !kkLineNativeConsentEnabled_() || decision!=='approve' || Boolean(kkLineNativeConsentReceiptTime_(note));
 }
 function kkLineNativeConsentRequireDispatch_(payload){
   if(!kkLineNativeConsentEnabled_())throw new Error('LINE_NATIVE_CONSENT_DISABLED');
@@ -4347,27 +4393,37 @@ function kkApiAcceptLineBookingTerms_(payload){
     const sh=kkSheet_(KK.bookings);
     const current=sh.getRange(row,1,1,20).getValues()[0];
     const note=String(current[19]||'');
+    const status=String(current[2]||'').toLowerCase().trim();
     if(String(current[0]||'').trim()!==bookingId ||
-        String(current[2]||'').toLowerCase().trim()!=='pending' ||
+        !['pending','confirmed','prepared','picked_up','returned','uploaded','completed','no_show','cancelled'].includes(status) ||
         String(current[7]||'').toUpperCase().trim()!=='LINE' ||
         String(current[5]||'').trim()!==userId ||
         kkBookingRequestIdFromNote_(note)!==requestId)
       throw new Error('LINE_NATIVE_CONSENT_BOOKING_IDENTITY_OR_STATUS_MISMATCH');
-    const replay=kkLineNativeConsentAccepted_(note);
+    const existingTime=kkLineNativeConsentReceiptTime_(note);
+    if(status==='cancelled'&&!existingTime)
+      return {booking_id:bookingId,request_id:requestId,booking_status:status,
+        terms_version:version,terms_confirmed:false,idempotent_replay:true};
+    if(status!=='pending'&&!existingTime)
+      throw new Error('LINE_NATIVE_CONSENT_BOOKING_IDENTITY_OR_STATUS_MISMATCH');
+    const replay=Boolean(existingTime);
+    const expectedTime=existingTime||new Date().toISOString();
     if(!replay){
-      if(note.length>1200)throw new Error('LINE_NATIVE_CONSENT_NOTE_CAPACITY');
-      sh.getRange(row,20).setValue(note+' | '+kkLineNativeConsentMarker_()+
-        ' | TERMS_AT:'+new Date().toISOString());
+      // Only the verified affirmative postback can replace incomplete evidence.
+      const clean=note.split(' | ').filter(v=>!/^(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(v)).join(' | ');
+      if(clean.length>1200)throw new Error('LINE_NATIVE_CONSENT_NOTE_CAPACITY');
+      sh.getRange(row,20).setValue(clean+' | '+kkLineNativeConsentMarker_()+' | TERMS_AT:'+expectedTime);
       SpreadsheetApp.flush();
     }
     const after=sh.getRange(row,1,1,20).getValues()[0];
     if(String(after[0]||'').trim()!==bookingId ||
-        String(after[2]||'').toLowerCase().trim()!=='pending' ||
+        String(after[2]||'').toLowerCase().trim()!==status ||
         String(after[5]||'').trim()!==userId ||
         kkBookingRequestIdFromNote_(after[19])!==requestId ||
-        !kkLineNativeConsentAccepted_(after[19]))
+        String(after[7]||'').toUpperCase().trim()!=='LINE' ||
+        kkLineNativeConsentReceiptTime_(after[19])!==expectedTime)
       throw new Error('LINE_NATIVE_CONSENT_EXACT_READBACK_FAILED');
-    return {booking_id:bookingId,request_id:requestId,booking_status:'pending',
+    return {booking_id:bookingId,request_id:requestId,booking_status:status,
       terms_version:version,terms_confirmed:true,idempotent_replay:replay};
   }finally{lock.releaseLock();}
 }
@@ -4529,6 +4585,20 @@ function kkApiCreateBooking_(payload) {
   }
 }
 
+function kkAssertNativeLineBookingEdit_(current, next) {
+  if(!kkLineNativeConsentEnabled_() || !/\[KK_REQ:line:[a-f0-9]{48}\]/.test(String(current[19]||'')))return false;
+  // Consent and delivery receipts bind the original private LINE recipient.
+  if(String(next[5]||'').trim()!==String(current[5]||'').trim() ||
+      String(next[7]||'').trim().toUpperCase()!==String(current[7]||'').trim().toUpperCase())
+    throw new Error('LINE_BOOKING_CONTACT_PINNED');
+  const status=String(current[2]||'').toLowerCase().trim();
+  const nextStatus=String(next[2]||'').toLowerCase().trim();
+  if(['pending','cancelled'].includes(status) && status!==nextStatus &&
+      !(status==='pending'&&nextStatus==='cancelled'))
+    throw new Error('LINE_OWNER_DECISION_REQUIRED');
+  return true;
+}
+
 function kkApiUpdateBooking_(payload) {
   const lock = kkAcquireDocumentLock_('write operation', 12000);
   try {
@@ -4543,7 +4613,6 @@ function kkApiUpdateBooking_(payload) {
 
     if (!['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded', 'completed', 'no_show', 'cancelled'].includes(nextStatus)) throw new Error('Invalid booking_status');
     if (!['unpaid', 'partial', 'paid', 'refunded'].includes(paymentStatus)) throw new Error('Invalid payment_status');
-
     const next = current.slice();
     if (payload.booking_status !== undefined && payload.booking_status !== '') next[2] = nextStatus;
     if (payload.customer_name !== undefined && payload.customer_name !== '') next[4] = String(payload.customer_name || '').trim();
@@ -4557,6 +4626,11 @@ function kkApiUpdateBooking_(payload) {
     if (payload.amount_received !== undefined && payload.amount_received !== '') next[14] = amountReceived;
     if (payload.booking_note !== undefined) {
       next[19] = kkBookingNoteForUpdate_(payload.booking_note || '',current[19]);
+    }
+    const nativeLineBooking=kkAssertNativeLineBookingEdit_(current,next);
+    if (nativeLineBooking) {
+      next[5] = current[5];
+      next[7] = current[7];
     }
     kkAssertCancellationSafety_(current,next,false);
     if (!String(next[4] || '').trim()) throw new Error('customer_name is required');
@@ -4599,6 +4673,8 @@ function kkApiUpdateBooking_(payload) {
     SpreadsheetApp.flush();
     const persisted = sh.getRange(row, 1, 1, 20).getValues()[0];
     if (String(persisted[0] || '').trim() !== bookingId) throw new Error('Booking identity readback failed: ' + bookingId);
+    if (nativeLineBooking && (persisted[5] !== current[5] || persisted[7] !== current[7]))
+      throw new Error('LINE_BOOKING_CONTACT_READBACK_FAILED');
     if (String(persisted[2] || '').toLowerCase().trim() !== String(next[2] || '').toLowerCase().trim()) throw new Error('Booking status readback failed: ' + bookingId);
     if (String(persisted[13] || '').toLowerCase().trim() !== String(next[13] || '').toLowerCase().trim()) throw new Error('Booking payment readback failed: ' + bookingId);
     kkAssertCancellationReceiptReadback_(next,persisted);

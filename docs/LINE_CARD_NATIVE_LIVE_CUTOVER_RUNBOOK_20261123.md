@@ -6,6 +6,21 @@
 
 > **เอกสารนี้แทนที่ขั้นตอน LINE Login + Supabase customer-auth ของ `PR875_OWNER_RELEASE_GATES_TH_20261113.md` สำหรับเส้นทาง `KK_LINE_NATIVE_CONSENT_V1_ENABLED=true` เท่านั้น** ห้ามเปิดสองเส้นทางพร้อมกัน กฎ Source Owner Locks, Booking, ราคา, consent, outbox, ป้องกันส่งซ้ำ และ independent review ยังคงบังคับทุกข้อ
 
+ตรวจ source ของ **GAS version ที่ deploy จริง** เทียบกับ commit และ manifest ที่ review แล้วด้วย [ตัวตรวจ source parity แบบ offline](LINE_APPS_SCRIPT_SOURCE_PARITY.md) ก่อนเริ่มทดสอบ LINE จริง หากไม่มีหลักฐานครบหรือ source ไม่ตรงให้ HOLD; HTTP ตอบได้ไม่ใช่หลักฐานว่าโค้ดตรงกัน
+
+### แยก staging รุ่นเก่าจากการตรวจรับ Native Consent
+
+- เมื่อเปิด LINE test mode ให้ใช้เว็บทดสอบที่ไม่สืบทอดค่าจาก production ตั้ง `KK_CORE_SHEET_REQUIRE_PRIVATE=1` และระบุ `GOOGLE_SHEET_ID` ตรงกับ `KK_LINE_BOOKING_TEST_SHEET_ID` ของชีตจำลองที่ตรวจสิทธิ์แล้ว ถ้าไม่ตรงหรือ reader ไม่พร้อม ต้องได้ 503 ไม่อ่านชีตจริงหรือ fallback ไป GViz การ pin นี้ตรวจเฉพาะ reader ยังต้องตรวจ writer, LINE channel และสิทธิ์แยกต่างหาก
+- 6 ธ.ค. 2026 ให้ตั้ง `KK_LINE_BOOKING_TEST_SHEET_ID` ใน Script Properties ของ GAS ทดสอบเป็น ID เดียวกับชีตอ่านของเว็บ ระบบตรวจ ID ของชีตที่ GAS ผูกไว้จริงและต้องได้ `line_test_writer_version=KK_LINE_TEST_WRITER_V1` จาก readiness ก่อนสร้าง Pending, บันทึก consent หรือทำ owner decision ไม่มีการส่ง ID กลับในหลักฐาน readiness
+- Native staging ไม่ส่งเหตุการณ์เข้า Inbox ก่อนทดสอบปุ่มจองบนเว็บ ให้ตรวจปลายทางว่าเปิดแชต LINE OA ทดสอบจริง ลิงก์จากโค้ด storefront ปกติเปิด OA ของร้าน
+- การ์ดยอมรับเงื่อนไขสำหรับทดสอบใช้ลิงก์ `/terms/` ของเว็บทดสอบและผูกลายเซ็นกับ origin, scope, ช่วงเวลา และรายการอีเวนต์ที่อนุมัติ เมื่อเปลี่ยนรอบทดสอบให้ใช้การ์ดของรอบใหม่
+- ตัวซ้อมแบบเดิมที่ใช้ quota สำหรับ flow ก่อนมี native consent ไม่ใช่ตัวทดสอบสำหรับ flow ปัจจุบัน หาก source ของ quota ระบุให้ปิด native consent ให้เก็บรุ่นเดิมไว้สำหรับตรวจย้อนหลังเท่านั้น ห้ามปิด consent หรือเอาโค้ด quota เดิมมาทับ candidate เพื่อให้ทดสอบผ่าน
+- ทดสอบลำดับจริงบนช่อง LINE และชีตทดสอบที่แยกจากลูกค้า: Pre-booking → Pending และการ์ดถึงร้าน → กด Approve ก่อนยอมรับเงื่อนไขต้องคง Pending → ลูกค้ายอมรับจาก LINE → อ่านหลักฐานและเวลา UTC จากแถวเดิม → Approve จึง Confirmed → ทำซ้ำแล้วต้องไม่มีแถวหรือข้อความยืนยันเพิ่ม หากส่งผลไม่ชัดเจนห้ามกดส่งซ้ำ ให้เทียบหลักฐาน outbox กับผู้ให้บริการก่อน
+- ในสถานะ Pending หลักฐานที่มีเฉพาะเครื่องหมาย Terms, เวลาผิดรูปแบบ หรือมีหลายชุดไม่นับเป็น consent ต้องรับ postback ยืนยันใหม่จากเจ้าของบุกกิ้งก่อน Approve การกด Reject ไม่ขึ้นกับการยอมรับเงื่อนไข และไม่ย้อนแก้สถานะของบุกกิ้งที่ปิดไปแล้ว
+- 6 ธ.ค. 2026 การแก้รายการจอง LINE แบบ Native ใน Admin จะคงผู้รับและช่องทางเดิมที่ใช้ยืนยันเงื่อนไขและส่งการ์ด เมื่อส่งฟอร์มซ้ำ ระบบเทียบค่าหลังตัดช่องว่างและเทียบชื่อช่องทางโดยไม่แยกตัวพิมพ์ แล้วเก็บค่าเดิมของรายการจอง
+- 6 ธ.ค. 2026 ถ้า LINE ส่งคำยืนยันเดิมหลังร้านตัดสินใจ ให้ตรวจ Booking ID, Request ID และ LINE user เดิม แล้วตอบรับโดยรักษาเวลา consent เดิม รายการที่ยกเลิกก่อนลูกค้ายืนยันยังคงไม่มีหลักฐาน consent และไม่มีข้อความเพิ่ม
+- ถ้า LINE ส่งคำขอเริ่มต้นซ้ำหลังสถานะเป็น Confirmed หรือ Cancelled ให้ตรวจแถวเดิม, คำขอเดิม และหลักฐานส่งการ์ดเริ่มต้นทั้งสองรายการเป็น `SENT` ก่อนตอบรับการส่งซ้ำโดยไม่สร้างรายการหรือส่งการ์ดเพิ่ม
+
 ## 0. Mandatory canonical GAS runtime migration (24 พ.ย. 2026)
 
 **Scope:** PR #886 stacks on #875 and includes a candidate correction for the deployed-Web-App runtime, not just the isolated staging reader. Review and reconcile the existing #883 package/model/quote candidate before a combined release. Do not deploy either PR directly to Production.
@@ -72,8 +87,9 @@ outbox_id | booking_id | decision | state | retry_key | provider_message_id | re
 
 **Staging Vercel (server-only, ไม่ใส่ค่าลง Frontend):**
 - `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` ของ carrier ทดสอบที่เจ้าของอนุมัติ
+- 7 ธ.ค. 2026 ตั้ง `KK_LINE_BOOKING_TEST_BOT_ID` เป็น Bot User ID ของ LINE OA ทดสอบที่เจ้าของยืนยัน ระบบตรวจ `destination` จาก webhook ที่เซ็นแล้ว และตรวจ `userId` จาก `GET /v2/bot/info` ด้วย access token เดียวกับที่จะส่งการ์ด ทั้งสองค่าต้องตรงกับ Bot User ID ที่กำหนดไว้ก่อนประมวลผลอีเวนต์จอง
 - `KK_ADMIN_SCRIPT_URL` = exact GAS **staging** deployed `/exec`; `KK_ADMIN_API_KEY` ตรงกับ GAS
-- `KK_OWNER_LINE_USER_ID` = **U+32 lowercase hex** จากกระบวนการยืนยันเจ้าของเท่านั้น; optional `KK_OWNER_LINE_TARGET_ID` เมื่อจงใจใช้ target อีกประเภทที่ตรวจแล้ว
+- `KK_OWNER_LINE_USER_ID` = **U+32 lowercase hex** จากกระบวนการยืนยันเจ้าของเท่านั้น หากตั้ง `KK_OWNER_LINE_TARGET_ID` ต้องตรงกับ LINE user ID ของเจ้าของที่ยืนยันไว้
 - `KK_LINE_BOOKING_AUTOMATION_ENABLED=true`
 - `KK_LINE_INITIAL_OUTBOX_V1_ENABLED=true`; `KK_LINE_OWNER_OUTBOX_V1_ENABLED=true`
 - `KK_LINE_NATIVE_CONSENT_V1_ENABLED=true`; `KK_CUSTOMER_LOGIN_ENABLED=false`
@@ -105,6 +121,7 @@ outbox_id | booking_id | decision | state | retry_key | provider_message_id | re
 | Owner Confirm ก่อน consent | ไม่เขียน Booking, ไม่ Push ผลยืนยันลูกค้า, owner ได้ WAITING |
 | Customer Terms postback | ตรง actor/request/booking/version; UTC receipt + canonical note readback; กดซ้ำไม่เขียนซ้ำ |
 | Owner Confirm หลัง consent | เฉพาะ owner signed U-ID; `confirmed`, outbox one-time, ลูกค้าได้รับสถานะจริง |
+| Ordinary staff edit | แก้หรือเพิ่มหมายเหตุได้โดยรักษาหลักฐาน consent เดิม; native pending ใช้ owner decision workflow สำหรับขั้นยืนยัน และรายการที่ Reject แล้วต้องตรวจทานแยกก่อนเปิดใหม่ |
 | Owner Reject | `cancelled` และแจ้งลูกค้าผ่าน controlled outbox; opposing decision/replay ไม่มีการเขียนซ้ำ |
 | Unauthorized/expired/forged | กลุ่ม/บุคคลอื่น, token หมดอายุ/แก้ไข, event ซ้ำ, ราคาหรือแพ็กเกจ drift → fail closed |
 | Network timeout/lost ACK | `CLAIMED`/`UNCERTAIN` ไม่ auto-resend; reconcile manual with provider evidence |

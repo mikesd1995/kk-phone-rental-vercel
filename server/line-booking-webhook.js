@@ -31,14 +31,18 @@ function inboxPersistFn(env=process.env, fetchImpl=fetch){
 }
 
 function rawBody(req) {
-  if (typeof req.body === 'string') return req.body;
-  if (Buffer.isBuffer(req.body)) return req.body.toString('utf8');
-  if (req.rawBody) return Buffer.isBuffer(req.rawBody) ? req.rawBody.toString('utf8') : String(req.rawBody);
-  return req.body && typeof req.body === 'object' ? JSON.stringify(req.body) : '';
+  // Prefer the captured wire bytes, never reconstruct a signed body from a
+  // parsed object. Do not decode malformed UTF-8 before verifying its HMAC.
+  if (Buffer.isBuffer(req.rawBody)) return req.rawBody;
+  if (typeof req.rawBody === 'string') return Buffer.from(req.rawBody,'utf8');
+  if (req.rawBody!==undefined && req.rawBody!==null) return null;
+  if (Buffer.isBuffer(req.body)) return req.body;
+  if (typeof req.body === 'string') return Buffer.from(req.body,'utf8');
+  return null;
 }
 function validSignature(body, signature, secret) {
-  if (!body || !signature || !secret) return false;
-  const expected = crypto.createHmac('sha256', secret).update(body, 'utf8').digest('base64');
+  if ((!Buffer.isBuffer(body)&&typeof body!=='string') || !body.length || typeof signature!=='string' || !/^[A-Za-z0-9+/]{43}=$/.test(signature) || !secret) return false;
+  const expected = crypto.createHmac('sha256', secret).update(body).digest('base64');
   const a=Buffer.from(expected), b=Buffer.from(String(signature));
   return a.length===b.length && crypto.timingSafeEqual(a,b);
 }
@@ -86,40 +90,32 @@ function norm(value){ return String(value||'').normalize('NFKC').replace(/\s+/g,
 function canonicalDate(value){
   const s=String(value||'').normalize('NFKC').trim();
   if(!s) return '';
-  let m=s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
-  if(m){
-    let y=Number(m[3]); if(y>2500)y-=543;
-    return String(y).padStart(4,'0')+'-'+String(Number(m[2])).padStart(2,'0')+'-'+String(Number(m[1])).padStart(2,'0');
-  }
-  m=s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
-  if(m){
-    let y=Number(m[1]); if(y>2500)y-=543;
-    return String(y).padStart(4,'0')+'-'+String(Number(m[2])).padStart(2,'0')+'-'+String(Number(m[3])).padStart(2,'0');
-  }
-  const en={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
-  m=s.match(/^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})$/i);
-  if(m){
-    const mo=en[m[2].toLowerCase().slice(0,3)];
-    if(mo){ let y=Number(m[3]); if(y>2500)y-=543; return String(y).padStart(4,'0')+'-'+String(mo).padStart(2,'0')+'-'+String(Number(m[1])).padStart(2,'0'); }
-  }
+  const date=(y,m,d)=>{
+    y=Number(y);m=Number(m);d=Number(d);if(y>2500)y-=543;
+    if(!Number.isInteger(y)||y<1900||y>2199||!Number.isInteger(m)||m<1||m>12||!Number.isInteger(d)||d<1||d>31)return '';
+    const dt=new Date(Date.UTC(y,m-1,d));
+    return dt.getUTCFullYear()===y&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===d
+      ? [String(y).padStart(4,'0'),String(m).padStart(2,'0'),String(d).padStart(2,'0')].join('-'):'';
+  };
+  let m=s.match(/^(\d{1,2})([\/-])(\d{1,2})\2(\d{4})$/);
+  if(m)return date(m[4],m[3],m[1]);
+  m=s.match(/^(\d{4})([\/-])(\d{1,2})\2(\d{1,2})$/);
+  if(m)return date(m[1],m[3],m[4]);
+  const en={jan:1,january:1,feb:2,february:2,mar:3,march:3,apr:4,april:4,may:5,jun:6,june:6,jul:7,july:7,aug:8,august:8,sep:9,september:9,sept:9,oct:10,october:10,nov:11,november:11,dec:12,december:12};
+  m=s.match(/^(\d{1,2})\s+([A-Za-z]{3,})\.?\s+(\d{4})$/i);
+  if(m)return date(m[3],en[m[2].toLowerCase()],m[1]);
   const th={'ม.ค.':1,'มกราคม':1,'ก.พ.':2,'กุมภาพันธ์':2,'มี.ค.':3,'มีนาคม':3,'เม.ย.':4,'เมษายน':4,'พ.ค.':5,'พฤษภาคม':5,'มิ.ย.':6,'มิถุนายน':6,'ก.ค.':7,'กรกฎาคม':7,'ส.ค.':8,'สิงหาคม':8,'ก.ย.':9,'กันยายน':9,'ต.ค.':10,'ตุลาคม':10,'พ.ย.':11,'พฤศจิกายน':11,'ธ.ค.':12,'ธันวาคม':12};
-  for(const key of Object.keys(th).sort((a,b)=>b.length-a.length)){
-    if(!s.includes(key)) continue;
-    const parts=s.split(key);
-    const day=Number(String(parts[0]||'').replace(/\D/g,''));
-    const ym=String(parts[1]||'').match(/\d{4}/);
-    if(!day||!ym) return '';
-    let y=Number(ym[0]); if(y>2500)y-=543;
-    return String(y).padStart(4,'0')+'-'+String(th[key]).padStart(2,'0')+'-'+String(day).padStart(2,'0');
-  }
-  return '';
+  m=s.match(/^(\d{1,2})\s*([^\d\s]+)\s*(\d{4})$/u);
+  return m&&Object.hasOwn(th,m[2])?date(m[3],th[m[2]],m[1]):'';
 }
 function resolveEventRow(rows,booking){
   const candidates=(rows||[]).filter(x=>
     norm(x.event_name)===norm(booking&&booking.event_name) &&
     norm(x.venue)===norm(booking&&booking.venue)
   );
-  const wantedDate=canonicalDate(booking&&booking.event_date);
+  const suppliedDate=String(booking&&booking.event_date||'').trim();
+  const wantedDate=canonicalDate(suppliedDate);
+  if(suppliedDate&&!wantedDate)return null;
   if(wantedDate){
     const dated=candidates.filter(x=>canonicalDate(x.event_date_text||x.event_date)===wantedDate);
     return dated.length===1?dated[0]:null;
@@ -227,6 +223,7 @@ function safeLineReplyDiagnostic(err){
   // arbitrary err.message, err.code, URLs, recipient IDs or provider bodies.
   const SAFE_INTERNAL_FAILURES={
     LINE_BOOKING_AUTOMATION_NOT_READY:'BOOKING_CONFIGURATION',
+    LINE_BOOKING_TEST_WRITER_UNVERIFIED:'BOOKING_CONFIGURATION',
     LINE_BOOKING_UPSTREAM_TRANSPORT_FAILED:'BOOKING_UPSTREAM',
     LINE_BOOKING_UPSTREAM_NON_JSON:'BOOKING_UPSTREAM',
     LINE_BOOKING_UPSTREAM_FAILED:'BOOKING_UPSTREAM',
@@ -430,7 +427,7 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
           customerCard.contents.footer=NativeConsent.consentFooter(NativeConsent.issue({
             bookingId:pending.booking_id,requestId:pending.initial_outbox.request_id,
             userId:senderUserId,timestamp:event.timestamp
-          },env));
+          },env),env);
         }
         return InitialOutbox.deliver({envelope:pending.initial_outbox,replyToken:event.replyToken,
           expected:{bookingId:pending.booking_id,requestId:pending.request_id,
@@ -498,7 +495,11 @@ module.exports=async function handler(req,res){
   const body=rawBody(req);
   const sig=req.headers && (req.headers['x-line-signature']||req.headers['X-Line-Signature']);
   if(!validSignature(body,sig,secret)){res.statusCode=401; return res.end('Invalid signature');}
-  let payload; try{payload=JSON.parse(body);}catch(_){res.statusCode=400;return res.end('Invalid JSON');}
+  let payload;
+  try{
+    payload=JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(body));
+    if(!payload||typeof payload!=='object'||Array.isArray(payload)||!Array.isArray(payload.events))throw new Error('Invalid envelope');
+  }catch(_){res.statusCode=400;return res.end('Invalid JSON');}
   let admission,target;
   try{
     admission=TestAdmission.configuration(process.env);
@@ -510,8 +511,23 @@ module.exports=async function handler(req,res){
   const events=(Array.isArray(payload.events)?payload.events:[])
     .filter(event=>TestAdmission.isEventAllowed(event,admission)&&TestTarget.isEventAllowed(event,target));
   const transport=TestTarget.guardFetch(fetch,target);
+  const nativeTest=target.enabled && NativeConsent.enabled(process.env);
+  if(nativeTest){
+    const botId=process.env.KK_LINE_BOOKING_TEST_BOT_ID;
+    if(!LineIdentity.isUserId(botId)||botId.trim()!==botId){
+      res.statusCode=503;return res.end('LINE test bot is not configured');
+    }
+    if(payload.destination!==botId){
+      res.statusCode=403;return res.end('LINE test destination refused');
+    }
+    if(events.length && await LineMessaging.getBotUserId(token,transport)!==botId){
+      res.statusCode=503;return res.end('LINE test token is not verified');
+    }
+  }
+  // Native staging accepts only the isolated booking and delivery flow.
+  const inboxStore=nativeTest ? null : inboxPersistFn(process.env,transport);
   // Persist only verified events; Inbox failure remains isolated from the existing booking reply path.
-  const inboxPromise=InboxTee.persistVerifiedEvents(events,inboxPersistFn(process.env,transport),{
+  const inboxPromise=InboxTee.persistVerifiedEvents(events,inboxStore,{
     profileFn:async userId=>LineMessaging.getProfile(userId,token,transport),
     mediaFn:async (event,message)=>InboxMedia.capture(event,message,{
       token,fetchImpl:transport
@@ -522,13 +538,14 @@ module.exports=async function handler(req,res){
   }).catch(err=>({status:'FAILED_ISOLATED',error:err&&err.message?err.message:'inbox failed'}));
   try{
     for(const event of events){
-      const ownerDecision=await OwnerApproval.processOwnerPostback(event,process.env,transport);
-      if(ownerDecision.handled) continue;
+      // The owner handler consumes unrecognized staging postbacks.
       const nativeConsent=await NativeConsent.processPostback(event,process.env,transport,{
         signatureVerified:true,appsScriptCall:OwnerApproval.appsScriptCall,
         reply:OwnerApproval.replyMessage
       });
       if(nativeConsent.handled) continue;
+      const ownerDecision=await OwnerApproval.processOwnerPostback(event,process.env,transport);
+      if(ownerDecision.handled) continue;
       try{
         await processEvent(event,process.env,transport,{signatureVerified:true});
       }catch(eventErr){

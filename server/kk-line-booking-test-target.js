@@ -2,8 +2,11 @@
 const crypto=require('node:crypto');
 const {isIP}=require('node:net');
 const Admission=require('./kk-line-booking-test-admission');
+const CorePrivacy=require('./core-sheet-private-reader');
 const VERSION='KK_LINE_BOOKING_TEST_TARGET_V1';
 const PRODUCTION_ORIGIN='https://kk-phone-rental.vercel.app';
+const PRODUCTION_SHEET_ID='12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
+const WRITER_VERSION='KK_LINE_TEST_WRITER_V1';
 const FIELDS=['ORIGIN','SCOPE','WINDOW_START','WINDOW_END','EVENT_IDS'].map(s=>'KK_LINE_BOOKING_TEST_'+s);
 function fail(code='LINE_BOOKING_TEST_TARGET_INVALID'){throw Object.assign(new Error(code),{code});}
 function configuration(env={}){
@@ -31,7 +34,8 @@ function configuration(env={}){
   ||eventIds.some(id=>!/^EVT-[A-Za-z0-9-]{3,180}$/.test(id)))fail();
  const key=env.KK_LINE_APPROVAL_SECRET;
  if(typeof key!=='string'||!/^[A-Za-z0-9_-]{32,128}$/.test(key)
-  ||['LINE_CHANNEL_SECRET','KK_ADMIN_API_KEY','KK_LINE_INITIAL_OUTBOX_DISPATCH_SECRET','KK_LINE_OWNER_OUTBOX_DISPATCH_SECRET'].some(name=>key===String(env[name]??'').trim()))fail();
+  ||['LINE_CHANNEL_SECRET','KK_ADMIN_API_KEY','KK_LINE_INITIAL_OUTBOX_DISPATCH_SECRET','KK_LINE_OWNER_OUTBOX_DISPATCH_SECRET',
+   'KK_LINE_NATIVE_CONSENT_DISPATCH_SECRET'].some(name=>key===String(env[name]??'').trim()))fail();
  const cfg={enabled:true,origin:url.origin,scope,start,end,eventIds:Object.freeze(eventIds),admission};
  Object.defineProperty(cfg,'signingKey',{value:key});
  return Object.freeze(cfg);
@@ -74,5 +78,11 @@ function validReadResponse(response,cfg){
  if(response?.url){try{if(new URL(response.url).origin!==cfg.origin)return false;}catch(_){return false;}}
  return true;
 }
-module.exports={VERSION,PRODUCTION_ORIGIN,configuration,withinWindow,assertNow,assertHost,guardFetch,isEventAllowed,isCanonicalAllowed,
+function workbookId(env){
+ const id=env.KK_LINE_BOOKING_TEST_SHEET_ID;
+ return env.KK_LINE_BOOKING_TEST_MODE==='true'&&CorePrivacy.enabled(env)&&
+  typeof id==='string'&&/^[A-Za-z0-9_-]{20,200}$/.test(id)&&
+  id===String(env.GOOGLE_SHEET_ID||'').trim()&&id!==PRODUCTION_SHEET_ID?id:'';
+}
+module.exports={VERSION,PRODUCTION_ORIGIN,PRODUCTION_SHEET_ID,WRITER_VERSION,workbookId,configuration,withinWindow,assertNow,assertHost,guardFetch,isEventAllowed,isCanonicalAllowed,
  assertDurable,signature,scopedEvent,posterSource,readOptions,validReadResponse};

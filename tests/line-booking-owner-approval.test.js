@@ -286,3 +286,42 @@ test('owner signed Confirm cannot reach canonical decision when deployed GAS nat
   assert.deepEqual(actions,['lineNativeConsentReadiness']);
   assert.equal(providerSends,0);
 });
+
+
+test('owner Flex uses bounded valid Unicode for all display fields without altering signed booking identity',()=>{
+ const huge='ไทย📱\uD800A\uDC00\r\n'.repeat(8000),id='BK-SYNTHETIC-OWNER';
+ const card=Approval.ownerApprovalMessage({booking_id:id,event_name:huge,event_date:huge,package_name:huge,price_display:huge,nickname:huge,phone:huge,pickup_time:huge},env());
+ assert.ok(Buffer.byteLength(JSON.stringify(card),'utf8')<30*1024);
+ assert.ok(card.altText.length<=400);
+ for(const field of card.contents.body.contents.filter(x=>x.type==='text')){
+   assert.ok(Array.from(field.text).length<=220);
+   assert.doesNotMatch(field.text,/[\u0000-\u001F\u007F]/);
+   assert.doesNotMatch(field.text,/[\uD800-\uDFFF]/u);
+ }
+ for(const [i,decision] of ['approve','reject'].entries()){
+   const action=card.contents.footer.contents[i].action;
+   assert.deepEqual(Approval.parseDecisionData(action.data,env()),{decision,booking_id:id});
+ }
+});
+test('owner decision rejects malformed and oversized booking identities instead of truncating action data',()=>{
+ for(const id of ['BK|BAD','BK\\nBAD','BK😀','B'.repeat(129)]){
+   assert.throws(()=>Approval.decisionData('approve',id,env()),{code:'LINE_APPROVAL_DATA_INCOMPLETE'});
+   assert.throws(()=>Approval.ownerApprovalMessage({booking_id:id},env()),{code:'LINE_APPROVAL_DATA_INCOMPLETE'});
+ }
+});
+test('native owner cards require exact private owner recipient and direct user postback before any provider call',async()=>{
+ const native={...env(),KK_LINE_NATIVE_CONSENT_V1_ENABLED:'true'};
+ for(const target of ['C'+'b'.repeat(32),'R'+'b'.repeat(32),FOREIGN]){
+   const invalid={...native,KK_OWNER_LINE_TARGET_ID:target};
+   assert.equal(Approval.automationReadiness(invalid).ready,false);
+   assert.ok(Approval.automationReadiness(invalid).reasons.includes('NATIVE_PRIVATE_OWNER_TARGET_REQUIRED'));
+ }
+ let calls=0;
+ for(const source of [{type:'group',userId:OWNER},{type:'room',userId:OWNER},{userId:OWNER}]){
+   const result=await Approval.processOwnerPostback({type:'postback',source,postback:{data:Approval.decisionData('approve','BK-TEST',native)}},native,async()=>{calls++;throw Error('must not dispatch');});
+   assert.equal(result.status,'NATIVE_PRIVATE_OWNER_REQUIRED');assert.equal(result.customer_notifications,0);
+ }
+ const wrong={...native,KK_OWNER_LINE_TARGET_ID:FOREIGN};
+ const result=await Approval.processOwnerPostback({type:'postback',source:{type:'user',userId:OWNER},postback:{data:Approval.decisionData('reject','BK-TEST',wrong)}},wrong,async()=>{calls++;throw Error('must not dispatch');});
+ assert.equal(result.status,'NATIVE_PRIVATE_OWNER_REQUIRED');assert.equal(calls,0);
+});

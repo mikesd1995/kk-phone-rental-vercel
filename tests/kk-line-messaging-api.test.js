@@ -3,6 +3,46 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const Line=require('../server/kk-line-messaging-api.js');
 
+const BOT_ID='U'+'b'.repeat(32);
+
+test('getBotUserId performs one authenticated read of the fixed provider identity endpoint',async()=>{
+ const calls=[];
+ const id=await Line.getBotUserId('synthetic-token',async(url,options)=>{
+  calls.push({url,options});
+  return new Response(JSON.stringify({userId:BOT_ID,basicId:'@synthetic',displayName:'Test Bot'}));
+ });
+ assert.equal(id,BOT_ID);
+ assert.equal(calls.length,1);
+ const {url,options}=calls[0];
+ assert.equal(url,'https://api.line.me/v2/bot/info');
+ assert.equal(options.method,'GET');
+ assert.equal(options.redirect,'error');
+ assert.deepEqual(options.headers,{Authorization:'Bearer synthetic-token'});
+ assert.equal(options.body,undefined);
+ assert.equal(options.signal.aborted,false);
+});
+
+test('getBotUserId treats every unavailable provider identity as unverified without retry',async()=>{
+ let calls=0,unexpectedBodyReads=0;
+ const denyBody=async()=>{unexpectedBodyReads++;return {userId:BOT_ID};};
+ const unverified=[
+  ()=>({ok:false,status:401,json:denyBody}),
+  ()=>({ok:true,redirected:true,json:denyBody}),
+  ()=>new Response('{invalid json'),
+  ()=>new Response(JSON.stringify({basicId:'@synthetic'})),
+  ()=>new Response(JSON.stringify({userId:'C'+'b'.repeat(32)})),
+  ()=>new Response(JSON.stringify({userId:'U'+'B'.repeat(32)})),
+  ()=>new Response(JSON.stringify({userId:123})),
+  ()=>{throw Error('Synthetic provider failure');}
+ ];
+ for(const outcome of unverified){
+  assert.equal(await Line.getBotUserId('synthetic-token',async()=>{calls++;return outcome();}),'');
+ }
+ assert.equal(await Line.getBotUserId('',async()=>{calls++;return denyBody();}),'');
+ assert.equal(calls,unverified.length);
+ assert.equal(unexpectedBodyReads,0);
+});
+
 test('getProfile returns display name for LINE user',async()=>{
  let seen;
  const p=await Line.getProfile('U12345678901234567890123456789012','token',async(url,opt)=>{

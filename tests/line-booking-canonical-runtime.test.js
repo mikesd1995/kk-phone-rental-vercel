@@ -121,6 +121,48 @@ test('opened workbook ID is checked and private read denial never echoes source 
   assert.equal(spoof.counters.reads,0);
 });
 
+test('staging LINE writer binds readiness and mutations to the same owner-configured workbook',()=>{
+  const dispatchKey='synthetic_native_consent_dispatch_key';
+  const request={action:'lineNativeConsentReadiness',apiKey:ADMIN,
+    native_consent_dispatch_key:dispatchKey,line_test_sheet_id:SHEET_ID};
+  const props={KK_LINE_NATIVE_CONSENT_V1_ENABLED:'true',KK_LINE_INITIAL_OUTBOX_V1_ENABLED:'true',
+    KK_LINE_OWNER_OUTBOX_V1_ENABLED:'true',KK_LINE_NATIVE_CONSENT_DISPATCH_SECRET:dispatchKey,
+    KK_LENS_COMPAT_PATCH_VERSION:LENS_VERSION};
+  const f=fixture({props}),c=f.context;
+  c.DriveApp={Access:{PRIVATE:'PRIVATE'},getFileById(id){
+    assert.equal(id,SHEET_ID);
+    return {getSharingAccess:()=> 'PRIVATE'};
+  }};
+  let audits=0, writes=0;
+  c.kkAuditLog_=()=>{audits++;};
+  c.kkErrorLog_=()=>{audits++;};
+  c.kkApiAcceptLineBookingTerms_=()=>{writes++;return {terms_confirmed:true};};
+  assert.equal(f.post(request).ok,false,'ordinary canonical runtime cannot claim staging');
+  f.props.KK_LINE_BOOKING_TEST_SHEET_ID=SHEET_ID;
+  for(const supplied of [undefined,'synthetic-different-sheet-01']){
+    assert.equal(f.post({...request,line_test_sheet_id:supplied}).ok,false);
+    assert.equal(f.post({...request,action:'acceptLineBookingTerms',line_test_sheet_id:supplied}).ok,false);
+  }
+  f.props.KK_LINE_BOOKING_TEST_SHEET_ID='synthetic-different-sheet-01';
+  assert.equal(f.post({...request,line_test_sheet_id:f.props.KK_LINE_BOOKING_TEST_SHEET_ID}).ok,false);
+  assert.equal(writes,0);
+  assert.equal(audits,0);
+  assert.equal(f.counters.scriptLock,0);
+
+  f.props.KK_LINE_BOOKING_TEST_SHEET_ID=SHEET_ID;
+  const ready=f.post(request);
+  assert.equal(ready.ok,true);
+  assert.equal(ready.line_test_writer_version,'KK_LINE_TEST_WRITER_V1');
+  assert.equal(JSON.stringify(ready).includes(SHEET_ID),false);
+  assert.equal(f.post({...request,action:'acceptLineBookingTerms'}).ok,true);
+  assert.equal(writes,1);
+
+  delete f.props.KK_LINE_BOOKING_TEST_SHEET_ID;
+  const production=f.post({...request,line_test_sheet_id:undefined});
+  assert.equal(production.ok,true);
+  assert.equal(production.line_test_writer_version,undefined);
+});
+
 test('owner editor attestation works only disabled, validates parent/schema, and preserves exact prior marker',()=>{
   const disabled={KK_CANONICAL_RUNTIME_ENABLED:'0',KK_CANONICAL_VERIFIED_BINDING:''};
   const f=fixture({editor:true,props:disabled,lensMarker:LENS_VERSION});
@@ -441,6 +483,87 @@ test('manual booking update rejects wrong shape and legacy wildcard before canon
   current=row.slice();c.kkFindAvailableAsset_=()=> '';
   assert.throws(()=>c.kkApiUpdateBooking_({booking_status:'prepared'}),/BOOKING_ASSET_SHAPE_INVALID/);
   assert.equal(writes,2);assert.equal(f.mutex.held,false);
+});
+
+test('native pending booking edit policy preserves decision ownership and ordinary manual-booking behavior',()=>{
+  const f=fixture({props:{KK_LINE_NATIVE_CONSENT_V1_ENABLED:'true'}}),c=f.context;
+  const governed=Array(20).fill('');
+  governed[2]='pending';governed[7]='LINE';
+  governed[19]=c.kkBookingNoteWithRequest_('Synthetic pending booking','line:'+'a'.repeat(48));
+  function assertEdit(row,status){
+    const next=row.slice();
+    next[2]=status;
+    return c.kkAssertNativeLineBookingEdit_(row,next);
+  }
+  for(const status of ['pending','cancelled'])
+    assert.doesNotThrow(()=>assertEdit(governed,status));
+  for(const status of ['confirmed','prepared','picked_up','returned','uploaded','completed','no_show'])
+    assert.throws(()=>assertEdit(governed,status),/LINE_OWNER_DECISION_REQUIRED/);
+  const manual=governed.slice();manual[19]=c.kkBookingNoteWithRequest_('Manual booking','manual-synthetic');
+  assert.doesNotThrow(()=>assertEdit(manual,'confirmed'));
+  const rejected=governed.slice();rejected[2]='cancelled';
+  assert.doesNotThrow(()=>assertEdit(rejected,'cancelled'));
+  for(const status of ['pending','confirmed','prepared','picked_up','returned','uploaded','completed','no_show'])
+    assert.throws(()=>assertEdit(rejected,status),/LINE_OWNER_DECISION_REQUIRED/);
+  manual[2]='cancelled';
+  assert.doesNotThrow(()=>assertEdit(manual,'confirmed'));
+  const alreadyDecided=governed.slice();alreadyDecided[2]='confirmed';
+  assert.doesNotThrow(()=>assertEdit(alreadyDecided,'prepared'));
+  f.props.KK_LINE_NATIVE_CONSENT_V1_ENABLED='false';
+  assert.doesNotThrow(()=>assertEdit(governed,'confirmed'));
+  assert.equal(f.counters.writes,0);
+});
+
+test('ordinary booking update preserves the LINE recipient and channel used for consent and delivery',()=>{
+  const f=fixture({props:{KK_LINE_NATIVE_CONSENT_V1_ENABLED:'true'}}),c=f.context;
+  const contact='U'+'a'.repeat(32);
+  const row=Array(20).fill('');
+  row[0]='BKG-SYNTHETIC';row[2]='pending';row[3]='EVT-SYNTHETIC';row[4]='SYNTHETIC';
+  row[5]=contact;row[7]='LINE';row[8]='phone_only';row[13]='unpaid';row[14]=0;
+  row[19]=c.kkBookingNoteWithRequest_('Synthetic pending booking','line:'+'a'.repeat(48));
+  let current=row.slice(), writes=0, drift=false;
+  c.kkFindBookingRow_=()=>5;
+  c.kkSheet_=()=>({getRange(){return {
+    getValues:()=>[current.slice()],
+    setValues(values){writes++;current=values[0].slice();if(drift)current[7]='Phone';}
+  };}});
+  c.kkGetEventById_=()=>({event_date:'2027-01-01'});
+  c.kkBookedAssetIdsForDate_=()=>({phone:{},lens:{}});
+
+  for(const status of ['pending','confirmed','cancelled']){
+    current[2]=status;
+    for(const edit of [{customer_contact:'U'+'b'.repeat(32)},{customer_contact:''},{contact_channel:'Phone'}])
+      assert.throws(()=>c.kkApiUpdateBooking_(edit),/LINE_BOOKING_CONTACT_PINNED/);
+  }
+  assert.equal(writes,0);
+  assert.equal(f.counters.flush,0);
+  assert.equal(f.mutex.held,false);
+
+  current=row.slice();
+  let logged;
+  c.kkErrorLog_=(action,payload)=>{logged={action,...payload};};
+  const denied=f.post({apiKey:ADMIN,action:'updateBooking',booking_id:row[0],customer_contact:'synthetic-replacement',customer_phone:'synthetic-phone',booking_note:'private remarks'});
+  assert.equal(denied.ok,false);
+  assert.match(denied.error,/LINE_BOOKING_CONTACT_PINNED/);
+  assert.deepEqual(logged,{action:'updateBooking',booking_id:row[0]});
+  assert.equal(writes,0);
+
+  current=row.slice();
+  c.kkApiUpdateBooking_({customer_contact:' '+contact+' ',contact_channel:' line ',customer_phone:'synthetic-new-phone',booking_note:'Updated remark'});
+  assert.equal(writes,1);
+  assert.equal(current[5],contact);
+  assert.equal(current[6],'synthetic-new-phone');
+  assert.equal(current[7],'LINE');
+  assert.match(current[19],/^Updated remark/);
+  drift=true;
+  assert.throws(()=>c.kkApiUpdateBooking_({customer_name:'Updated name'}),/LINE_BOOKING_CONTACT_READBACK_FAILED/);
+  assert.equal(f.mutex.held,false);
+
+  drift=false;
+  current=row.slice();current[19]='Manual booking';
+  c.kkApiUpdateBooking_({customer_contact:'synthetic-manual-contact',contact_channel:'Phone'});
+  assert.equal(current[5],'synthetic-manual-contact');
+  assert.equal(current[7],'Phone');
 });
 
 test('physical holds with ambiguous or orphan event dates reserve only their IDs across dates',()=>{

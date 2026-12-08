@@ -50,6 +50,17 @@ test('real candidate Node/GAS pair persists, claims and settles two initial rece
  assert.doesNotMatch(JSON.stringify({ledger:f.h.ledger.rows,claims:requestClaims}),/PRIVATE_SYNTHETIC_REPLY_TOKEN|synthetic-token|synthetic_initial_dispatch_secret/);
 });
 
+test('Node acknowledges original intake redelivery after a decision without reclaiming delivery',async()=>{
+ const f=integration();await f.run();f.h.bookings.rows[4][2]='confirmed';
+ const before=f.h.stats(),actions=f.actions.length;
+ const replay=await f.run();
+ assert.equal(replay.booking_id,BID);
+ assert.equal(replay.initial_delivery_status,'SENT');
+ assert.deepEqual(f.actions.slice(actions),['lineInitialOutboxReadiness','createLineBookingPending']);
+ assert.equal(f.provider.length,2);
+ assert.deepEqual(f.h.stats(),before);
+});
+
 test('crash after actual canonical Booking flush recovers only original two durable intents',async()=>{
  const f=integration();f.h.crashAt(3);
  await assert.rejects(()=>f.run(),e=>e.code==='LINE_BOOKING_UPSTREAM_FAILED');
