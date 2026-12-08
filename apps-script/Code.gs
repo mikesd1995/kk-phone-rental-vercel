@@ -1899,8 +1899,9 @@ const KK_PRIVATE_CORE_READ_ALLOWLIST = Object.freeze({
 });
 const KK_PRIVATE_CORE_CACHE_TTL_SEC_ = 300;
 const KK_PRIVATE_CORE_ADMIN_CACHE_TTL_SEC_ = 120;
-const KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_ = 85000;
-const KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_ = 16;
+const KK_PRIVATE_CORE_CACHE_ASCII_CHUNK_ = 80000;
+const KK_PRIVATE_CORE_CACHE_RAW_CHUNK_ = 28000;
+const KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_ = 20;
 const KK_PRIVATE_CORE_CACHEABLE_SHEETS_ = Object.freeze({
   '08_Web_Ready': 300,
   '09_Web_Packages': 300,
@@ -1916,7 +1917,7 @@ const KK_PRIVATE_CORE_CACHEABLE_SHEETS_ = Object.freeze({
 
 function kkPrivateCoreCacheKey_(boundId, sheet, range) {
   if (!Object.prototype.hasOwnProperty.call(KK_PRIVATE_CORE_CACHEABLE_SHEETS_, sheet)) return '';
-  return 'KK_PCR_V1:' + String(boundId || '').slice(0, 16) + ':' + sheet + ':' + range;
+  return 'KK_PCR_V2:' + String(boundId || '').slice(0, 16) + ':' + sheet + ':' + range;
 }
 
 function kkPrivateCoreCacheTtl_(sheet) {
@@ -1934,10 +1935,15 @@ function kkPrivateCoreCacheGet_(cacheKey, boundId) {
     const keys = [];
     for (let i = 0; i < meta.chunks; i++) keys.push(cacheKey + ':c' + i);
     const map = cache.getAll(keys);
-    let raw = '';
+    let encoded = '';
     for (let i = 0; i < keys.length; i++) {
       if (typeof map[keys[i]] !== 'string') return null;
-      raw += map[keys[i]];
+      encoded += map[keys[i]];
+    }
+    let raw = encoded;
+    if (meta.enc === 'gz64') {
+      if (typeof Utilities === 'undefined' || !Utilities || typeof Utilities.ungzip !== 'function' || typeof Utilities.base64Decode !== 'function' || typeof Utilities.newBlob !== 'function') return null;
+      raw = Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(encoded), 'application/x-gzip')).getDataAsString('UTF-8');
     }
     const parsed = JSON.parse(raw);
     if (!parsed || parsed.spreadsheet_id !== boundId || !Array.isArray(parsed.values)) return null;
@@ -1951,13 +1957,21 @@ function kkPrivateCoreCachePut_(cacheKey, data, ttlSec) {
   if (!cacheKey || typeof CacheService === 'undefined' || !CacheService || typeof CacheService.getScriptCache !== 'function') return;
   try {
     const raw = JSON.stringify(data);
-    const chunks = Math.ceil(raw.length / KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_);
+    let encoded = raw;
+    let enc = 'raw';
+    let chunkSize = KK_PRIVATE_CORE_CACHE_RAW_CHUNK_;
+    if (typeof Utilities !== 'undefined' && Utilities && typeof Utilities.gzip === 'function' && typeof Utilities.newBlob === 'function' && typeof Utilities.base64Encode === 'function') {
+      encoded = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(raw, 'application/json')).getBytes());
+      enc = 'gz64';
+      chunkSize = KK_PRIVATE_CORE_CACHE_ASCII_CHUNK_;
+    }
+    const chunks = Math.ceil(encoded.length / chunkSize);
     if (chunks < 1 || chunks > KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_) return;
     const batch = {};
     for (let i = 0; i < chunks; i++) {
-      batch[cacheKey + ':c' + i] = raw.slice(i * KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_, (i + 1) * KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_);
+      batch[cacheKey + ':c' + i] = encoded.slice(i * chunkSize, (i + 1) * chunkSize);
     }
-    batch[cacheKey + ':m'] = JSON.stringify({ spreadsheet_id: data.spreadsheet_id, chunks: chunks });
+    batch[cacheKey + ':m'] = JSON.stringify({ spreadsheet_id: data.spreadsheet_id, chunks: chunks, enc: enc });
     CacheService.getScriptCache().putAll(batch, Number(ttlSec) || KK_PRIVATE_CORE_CACHE_TTL_SEC_);
   } catch (_) {}
 }
