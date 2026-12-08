@@ -12,7 +12,7 @@ const {installRuntimeWarningTracer}=require('../server/runtime-warning-tracer');
 installRuntimeWarningTracer('kk-data');
 const privateSheets = require('./lib/private-google-sheets');
 const CorePrivacy = require('../server/core-sheet-private-reader.js');
-const lineBookingWebhook = require('../server/line-booking-webhook');
+// Load LINE-only dependencies only for the legacy webhook route, not public feed reads.
 
 const KK_APP_VERSION = 'v16.7.0_CRM_PRO_PHASE3_9_5_4_BOOKING_STOCK_RESERVATION_FIX';
 const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
@@ -455,7 +455,8 @@ async function readPublicGvizCsv(sheetId, sheet, range) {
 }
 
 module.exports = async function handler(req, res) {
-  if (requestQueryValue(req, '__kk_line_webhook') === '1') return lineBookingWebhook(req, res);
+  const requestStarted = Date.now();
+  if (requestQueryValue(req, '__kk_line_webhook') === '1') return require('../server/line-booking-webhook')(req, res);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -512,6 +513,7 @@ module.exports = async function handler(req, res) {
     : '';
 
   const fetchAndProject = async () => {
+    const upstreamStarted = Date.now();
     let rawText = '';
     let readSource = '';
     let readPrivateError = null;
@@ -548,7 +550,10 @@ module.exports = async function handler(req, res) {
       }
     }
 
+    const upstreamMs = Date.now() - upstreamStarted;
+    const projectStarted = Date.now();
     const singlePass = projectPublicFeedSinglePass(sheet, rawText, { showPast });
+    const projectMs = Date.now() - projectStarted;
     if (singlePass.invalidSchema) {
       return { ok: false, status: 502, source: readSource || 'unknown', message: 'Google Sheets returned an invalid public-data schema.' };
     }
@@ -562,6 +567,8 @@ module.exports = async function handler(req, res) {
       dropped: singlePass.dropped,
       redacted: singlePass.redacted,
       pastDropped: singlePass.pastDropped,
+      upstreamMs,
+      projectMs,
       ts: Date.now()
     };
     if (cacheEnv && cacheKey) {
@@ -620,6 +627,13 @@ module.exports = async function handler(req, res) {
 
   res.setHeader('X-KK-Sheet-Source', source);
   res.setHeader('X-KK-Feed-Cache', cacheStatus);
+  // Only durations and bounded cache classifications; never expose credentials or row data.
+  const timings = ['handler;dur=' + (Date.now() - requestStarted)];
+  if (cacheStatus === 'miss') {
+    if (Number.isFinite(result.upstreamMs)) timings.push('upstream;dur=' + result.upstreamMs);
+    if (Number.isFinite(result.projectMs)) timings.push('projection;dur=' + result.projectMs);
+  }
+  res.setHeader('Server-Timing', timings.join(', '));
   if (eventShareId) {
     res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
     res.setHeader('X-Robots-Tag', 'noindex, follow');
