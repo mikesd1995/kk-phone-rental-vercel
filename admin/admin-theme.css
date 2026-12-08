@@ -53,3 +53,67 @@
 :root[data-admin-theme="dark"] :is(a:not(.btn),.link){color:var(--kk-admin-blue)}
 :root[data-admin-theme="dark"] :is(button,input,select,textarea,a):focus-visible{outline:2px solid #93c5fd!important;outline-offset:2px}
 :root[data-admin-theme="dark"] #tab-today #todayTable td[colspan]{background:var(--kk-admin-soft)!important;color:var(--kk-admin-muted)!important}
+
+/* 2026-12-08: semantic surface repair for legacy high-specificity CRM rules.
+   Keep theme preference, app layout, status semantics and booking logic unchanged. */
+:root[data-admin-theme="dark"] {
+  --kk-admin-canvas:#0f1725; --kk-admin-panel:#182334; --kk-admin-soft:#223149;
+  --kk-admin-line:#35465f; --kk-admin-text:#f1f5fb; --kk-admin-muted:#bdc9d9;
+  --ux4-bg:var(--kk-admin-canvas); --ux4-surface:var(--kk-admin-panel);
+}
+:root[data-admin-theme="dark"] :is(.shell,main){
+  background:var(--kk-admin-canvas)!important;color:var(--kk-admin-text)!important;
+}
+:root[data-admin-theme="dark"] :is(#statsGrid,#actionStats,#todayStats) .stat,
+:root[data-admin-theme="dark"] :is(.rental-analytics-kpis,.rental-analytics-snapshot)>div,
+:root[data-admin-theme="dark"] :is(.rental-analytics-hero,.rental-analytics-quality .insight-item,.snapshot-detail-body){
+  background:var(--kk-admin-panel)!important;color:var(--kk-admin-text)!important;
+  border-color:var(--kk-admin-line)!important;box-shadow:none!important;
+}
+:root[data-admin-theme="dark"] :is(#statsGrid,#actionStats,#todayStats) .stat strong,
+:root[data-admin-theme="dark"] :is(.rental-analytics-kpis,.rental-analytics-snapshot) strong,
+:root[data-admin-theme="dark"] .rental-analytics-quality .insight-item strong{
+  color:var(--kk-admin-text)!important;
+}
+:root[data-admin-theme="dark"] :is(#statsGrid,#actionStats,#todayStats) .stat span,
+:root[data-admin-theme="dark"] :is(.rental-analytics-kpis,.rental-analytics-snapshot) span,
+:root[data-admin-theme="dark"] :is(.rental-bar-label,.rental-analytics-quality .insight-item span,.snapshot-technical){
+  color:var(--kk-admin-muted)!important;
+}
+:root[data-admin-theme="dark"] :is(#actionTable,#eventControlTable,#todayTable,#systemGuardTable) th{
+  background:var(--kk-admin-soft)!important;color:var(--kk-admin-text)!important;border-color:var(--kk-admin-line)!important;
+}
+:root[data-admin-theme="dark"] :is(#actionTable,#eventControlTable) td{
+  background:var(--kk-admin-panel)!important;color:var(--kk-admin-text)!important;border-color:var(--kk-admin-line)!important;
+}
+:root[data-admin-theme="dark"] :is(#actionTable,#eventControlTable) tr:hover td{
+  background:var(--kk-admin-soft)!important;
+}
+:root[data-admin-theme="dark"] :is(#actionTable,#eventControlTable) td::before{
+  color:var(--kk-admin-muted)!important;
+}
+:root[data-admin-theme="dark"] :is(#actionTable,#eventControlTable) tr{border-color:var(--kk-admin-line)!important}
+:root[data-admin-theme="dark"] :is(.snapshot-inline-meta>span,.snapshot-details>summary,.snapshot-counts span,.eyebrow,.action-filter-buttons .mini-btn span){
+  background:var(--kk-admin-soft)!important;color:var(--kk-admin-text)!important;border-color:var(--kk-admin-line)!important;
+}
+:root[data-admin-theme="dark"] .snapshot-inline-meta .snapshot-warning-count{
+  background:var(--kk-admin-yellow-soft)!important;color:var(--kk-admin-yellow)!important;border-color:#98782e!important;
+}
+:root[data-admin-theme="dark"] .snapshot-warning-list{border-color:var(--kk-admin-line)!important}
+:root[data-admin-theme="dark"] .snapshot-warning-list :is(strong,span){color:var(--kk-admin-yellow)!important}
+:root[data-admin-theme="dark"] .snapshot-counts b{color:var(--kk-admin-text)!important}
+:root[data-admin-theme="dark"] .rental-bar-track{background:var(--kk-admin-soft)!important}
+:root[data-admin-theme="dark"] .rental-bar-value{color:var(--kk-admin-blue)!important}
+:root[data-admin-theme="dark"] .table-wrap::-webkit-scrollbar-thumb{background:#536783}
+:root[data-admin-theme="dark"] .table-wrap::-webkit-scrollbar-track{background:var(--kk-admin-canvas)}
+
+/* Shared readable scale; no global layout reset or new fonts/dependencies. */
+:root[data-admin-theme] #statsGrid .stat{padding:12px 14px!important;border-radius:12px!important;min-height:76px!important}
+:root[data-admin-theme] #statsGrid .stat strong{font-size:25px!important;font-variant-numeric:tabular-nums}
+:root[data-admin-theme] :is(#statsGrid,#actionStats) .stat span{font-size:12px!important;line-height:1.4!important}
+:root[data-admin-theme] #actionStats .stat{padding:10px 12px!important;min-height:64px!important;border-radius:10px!important}
+:root[data-admin-theme] #actionTable th{font-size:12px!important}
+:root[data-admin-theme] #actionTable td{font-size:13px!important;line-height:1.5!important}
+:root[data-admin-theme] .action-card .card-head .hint{font-size:12px!important}
+:root[data-admin-theme] .action-filter-buttons .mini-btn{font-size:12px!important;min-height:36px!important}
+:root[data-admin-theme] .action-search .mini-search{font-size:12px!important;min-height:36px!important}
