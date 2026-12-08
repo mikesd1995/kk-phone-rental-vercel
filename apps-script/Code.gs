@@ -762,9 +762,20 @@ function kkPhone004StartDay_() {
   return 20261122; // verified owner asset record, 2026-11-24
 }
 
+function kkX300RetireDay_() {
+  return 20270101; // OWNER_RETIRE_X300_20261208: last rental 2026-12-31, non-rentable from 2027-01-01
+}
+
 function kkAssetDateEligible_(assetId,assetType,eventDate) {
-  return !(assetType==='phone'&&assetId==='PHONE-004') ||
-    Number(kkDateKey_(eventDate))>=kkPhone004StartDay_();
+  const day = Number(kkDateKey_(eventDate));
+  if (assetType === 'phone' && assetId === 'PHONE-004') {
+    return day >= kkPhone004StartDay_();
+  }
+  if (assetType === 'phone' && assetId === 'PHONE-001') {
+    const retireDay = (typeof kkX300RetireDay_ === 'function') ? kkX300RetireDay_() : 20270101;
+    return day < retireDay;
+  }
+  return true;
 }
 
 // Each active hold reserves its selected model/lens across ALL events on the
@@ -795,8 +806,10 @@ function kkFormulaPhoneRawCount_(rowNumber) {
   // Keep the event-day eligibility gate in the generator (not generated cells).
   // Never deduct PHONE-003 or change same-day booking/lens holds.
   const phone004PublicStartYmd = kkPhone004StartDay_();
+  const x300RetireYmd = (typeof kkX300RetireDay_ === 'function') ? kkX300RetireDay_() : 20270101;
   const preStart = `IF(AND(D${r}="VIVO_X500_PRO_MAX",IFERROR(VALUE(MID(B${r},5,8)),0)<${phone004PublicStartYmd}),COUNTIFS('02_Assets'!$A$5:$A,"PHONE-004",'02_Assets'!$B$5:$B,"phone",'02_Assets'!$C$5:$C,"VIVO_X500_PRO_MAX",'02_Assets'!$E$5:$E,"available",'02_Assets'!$G$5:$G,TRUE),0)`;
-  return `(COUNTIFS('02_Assets'!$B$5:$B,"phone",'02_Assets'!$C$5:$C,D${r},'02_Assets'!$E$5:$E,"available",'02_Assets'!$G$5:$G,TRUE)-${preStart}-${booked})`;
+  const retiredX300 = `IF(AND(D${r}="VIVO_X300_PRO",IFERROR(VALUE(MID(B${r},5,8)),0)>=${x300RetireYmd}),COUNTIFS('02_Assets'!$B$5:$B,"phone",'02_Assets'!$C$5:$C,"VIVO_X300_PRO",'02_Assets'!$E$5:$E,"available",'02_Assets'!$G$5:$G,TRUE),0)`;
+  return `(COUNTIFS('02_Assets'!$B$5:$B,"phone",'02_Assets'!$C$5:$C,D${r},'02_Assets'!$E$5:$E,"available",'02_Assets'!$G$5:$G,TRUE)-${preStart}-${retiredX300}-${booked})`;
 }
 
 function kkFormulaWebPackageAvailable_(rowNumber, rawMode) {
@@ -1006,7 +1019,9 @@ function kkFormulaWebPackageStatus_(rowNumber) {
   const lockedById = `COUNTIFS('18_Event_Visibility_Locks'!$B$2:$B,B${r},'18_Event_Visibility_Locks'!$G$2:$G,"LOCKED")>0`;
   const lockedByIdentity = `COUNTIFS('18_Event_Visibility_Locks'!$C$2:$C,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,2,FALSE),""),'18_Event_Visibility_Locks'!$D$2:$D,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,3,FALSE),""),'18_Event_Visibility_Locks'!$E$2:$E,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,4,FALSE),""),'18_Event_Visibility_Locks'!$G$2:$G,"LOCKED")>0`;
   const historicalDifferentId = `COUNTIFS('18_Event_Visibility_Locks'!$C$2:$C,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,2,FALSE),""),'18_Event_Visibility_Locks'!$D$2:$D,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,3,FALSE),""),'18_Event_Visibility_Locks'!$E$2:$E,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,4,FALSE),""),'18_Event_Visibility_Locks'!$B$2:$B,"<>"&B${r})>0`;
-  return `=ARRAY_CONSTRAIN(ARRAYFORMULA(IF(B${r}="","",IF(OR(${lockedById},${lockedByIdentity},${historicalDifferentId},IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,9,FALSE),"")<>"OK",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,6,FALSE),"")<>"open",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,7,FALSE),FALSE)<>TRUE,INDEX('03_Packages'!$H$5:$H,1+MOD(ROW()-5,MAX(1,COUNTA('03_Packages'!$A$5:$A))))<>TRUE,COUNTIFS('04_Event_Overrides'!$A$5:$A,B${r},'04_Event_Overrides'!$B$5:$B,${templateExpr},'04_Event_Overrides'!$D$5:$D,FALSE)>0,AND(C${r}="lens_only",${activePhoneOnly}=0)),"hidden",IF(I${r}>0,"available","full")))),1,1)`;
+  const x300RetireYmd = (typeof kkX300RetireDay_ === 'function') ? kkX300RetireDay_() : 20270101;
+  const retiredX300Pkg = `AND(D${r}="VIVO_X300_PRO",IFERROR(VALUE(MID(B${r},5,8)),0)>=${x300RetireYmd})`;
+  return `=ARRAY_CONSTRAIN(ARRAYFORMULA(IF(B${r}="","",IF(OR(${lockedById},${lockedByIdentity},${historicalDifferentId},${retiredX300Pkg},IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,9,FALSE),"")<>"OK",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,6,FALSE),"")<>"open",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,7,FALSE),FALSE)<>TRUE,INDEX('03_Packages'!$H$5:$H,1+MOD(ROW()-5,MAX(1,COUNTA('03_Packages'!$A$5:$A))))<>TRUE,COUNTIFS('04_Event_Overrides'!$A$5:$A,B${r},'04_Event_Overrides'!$B$5:$B,${templateExpr},'04_Event_Overrides'!$D$5:$D,FALSE)>0,AND(C${r}="lens_only",${activePhoneOnly}=0)),"hidden",IF(I${r}>0,"available","full")))),1,1)`;
 }
 
 function kkFormulaWebReadyAction_(rowNumber) {
