@@ -17,6 +17,33 @@ const lineBookingWebhook = require('../server/line-booking-webhook');
 const KK_APP_VERSION = 'v16.7.0_CRM_PRO_PHASE3_9_5_4_BOOKING_STOCK_RESERVATION_FIX';
 const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
 
+// Warm-instance SWR cache + single-flight coalescing ONLY for the two public
+// derived feeds (08_Web_Ready & 09_Web_Packages). Scoped per global.fetch
+// reference via WeakMap so unit tests that stub global.fetch never collide.
+// Errors are NEVER cached (fail-closed preserved).
+const FEED_CACHE_FRESH_MS = 20000;
+const FEED_CACHE_STALE_MS = 180000;
+const FEED_CACHE_MAX_ENTRIES = 16;
+const FEED_CACHE_BY_FETCH = new WeakMap();
+const FEED_INFLIGHT_BY_FETCH = new WeakMap();
+
+function feedCacheStore() {
+  const fn = typeof global.fetch === 'function' ? global.fetch : null;
+  if (!fn || isTrue(process.env.KK_PUBLIC_DATA_CACHE_DISABLED)) return null;
+  let store = FEED_CACHE_BY_FETCH.get(fn);
+  if (!store) { store = new Map(); FEED_CACHE_BY_FETCH.set(fn, store); }
+  let inflight = FEED_INFLIGHT_BY_FETCH.get(fn);
+  if (!inflight) { inflight = new Map(); FEED_INFLIGHT_BY_FETCH.set(fn, inflight); }
+  return { store, inflight };
+}
+
+function clearFeedCache() {
+  const fn = typeof global.fetch === 'function' ? global.fetch : null;
+  if (!fn) return;
+  FEED_CACHE_BY_FETCH.delete(fn);
+  FEED_INFLIGHT_BY_FETCH.delete(fn);
+}
+
 const ALLOWED = {
   // Customer-facing derived feeds only. Internal package templates and event override tables
   // must never be exposed through this unauthenticated endpoint.
@@ -398,73 +425,123 @@ module.exports = async function handler(req, res) {
     return send(res, 500, 'Public data source is not configured.');
   }
 
-  let text = '';
-  let source = '';
-  let privateError = null;
+  const bypassCache = isTrue(requestQueryValue(req, '_fresh'));
+  const cacheEnv = bypassCache ? null : feedCacheStore();
+  const cacheKey = cacheEnv
+    ? [sheetId, sheet, range, showPast ? '1' : '0', requirePrivate ? '1' : '0', privateState.authMode, corePrivateStrict ? coreState.transport : 'legacy'].join('|')
+    : '';
 
-  if (hasPrivateReader) {
-    try {
-      text = corePrivateStrict
-        ? await CorePrivacy.readCsv({sheetId,sheet,range})
-        : await readPrivateCsv(sheetId, sheet, range);
-      source = corePrivateStrict && coreState.transport==='apps-script' ? 'private-owner-apps-script' : 'private-service-account';
-    } catch (err) {
-      privateError = err;
+  const fetchAndProject = async () => {
+    let rawText = '';
+    let readSource = '';
+    let readPrivateError = null;
+
+    if (hasPrivateReader) {
+      try {
+        rawText = corePrivateStrict
+          ? await CorePrivacy.readCsv({sheetId,sheet,range})
+          : await readPrivateCsv(sheetId, sheet, range);
+        readSource = corePrivateStrict && coreState.transport==='apps-script' ? 'private-owner-apps-script' : 'private-service-account';
+      } catch (err) {
+        readPrivateError = err;
+        if (requirePrivate) {
+          return { ok: false, status: 503, source: 'private-read-failed', message: 'Private public-data reader is unavailable.' };
+        }
+      }
+    } else if (requirePrivate) {
+      return { ok: false, status: 503, source: 'private-not-configured', message: 'Private public-data reader is not configured.' };
+    }
+
+    if (!rawText) {
       if (requirePrivate) {
-        res.setHeader('X-KK-Sheet-Source', 'private-read-failed');
-        return send(res, 503, 'Private public-data reader is unavailable.');
+        return { ok: false, status: 503, source: 'private-empty', message: 'Private public-data reader returned no usable data.' };
+      }
+      try {
+        rawText = await readPublicGvizCsv(sheetId, sheet, range);
+        readSource = readPrivateError ? 'public-gviz-fallback-after-private-error' : 'public-gviz-fallback';
+      } catch (err) {
+        const status = Number(err && err.httpStatus) || 502;
+        const message = err && err.name === 'AbortError'
+          ? 'Google Sheets public-data proxy timed out.'
+          : 'Public data source is unavailable.';
+        return { ok: false, status, source: 'unavailable', message };
       }
     }
-  } else if (requirePrivate) {
-    res.setHeader('X-KK-Sheet-Source', 'private-not-configured');
-    return send(res, 503, 'Private public-data reader is not configured.');
-  }
 
-  if (!text) {
-    // Both strict Core cutover and the historical public-feed private-only flag
-    // must prohibit public GViz fallback. An empty but successful private read
-    // is NOT proof that the public source may be queried anonymously.
-    if (requirePrivate) {
-      res.setHeader('X-KK-Sheet-Source', 'private-empty');
-      return send(res, 503, 'Private public-data reader returned no usable data.');
+    if (!csvHeaderLooksValid(sheet, rawText) || !validatedPublicFeedRows(sheet, rawText)) {
+      return { ok: false, status: 502, source: readSource || 'unknown', message: 'Google Sheets returned an invalid public-data schema.' };
     }
-    try {
-      text = await readPublicGvizCsv(sheetId, sheet, range);
-      source = privateError ? 'public-gviz-fallback-after-private-error' : 'public-gviz-fallback';
-    } catch (err) {
-      const status = Number(err && err.httpStatus) || 502;
-      const message = err && err.name === 'AbortError'
-        ? 'Google Sheets public-data proxy timed out.'
-        : 'Public data source is unavailable.';
-      res.setHeader('X-KK-Sheet-Source', 'unavailable');
-      return send(res, status, message);
+
+    const sanitized = sanitizePublicCsv(sheet, rawText);
+    if (sanitized.invalid) {
+      return { ok: false, status: 502, source: 'invalid-public-projection', message: 'Public-data projection schema rejected.' };
     }
+    const futureOnly = filterPastPublicCsv(sheet, sanitized.text, { showPast });
+    const projected = {
+      ok: true,
+      text: futureOnly.text,
+      source: readSource,
+      dropped: sanitized.dropped,
+      redacted: sanitized.redacted,
+      pastDropped: futureOnly.dropped,
+      ts: Date.now()
+    };
+    if (cacheEnv && cacheKey) {
+      if (cacheEnv.store.size >= FEED_CACHE_MAX_ENTRIES && !cacheEnv.store.has(cacheKey)) {
+        const oldestKey = cacheEnv.store.keys().next().value;
+        if (oldestKey !== undefined) cacheEnv.store.delete(oldestKey);
+      }
+      cacheEnv.store.set(cacheKey, projected);
+    }
+    return projected;
+  };
+
+  const runCoalesced = () => {
+    if (!cacheEnv || !cacheKey) return fetchAndProject();
+    let pending = cacheEnv.inflight.get(cacheKey);
+    if (!pending) {
+      pending = fetchAndProject().finally(() => {
+        if (cacheEnv.inflight.get(cacheKey) === pending) cacheEnv.inflight.delete(cacheKey);
+      });
+      cacheEnv.inflight.set(cacheKey, pending);
+    }
+    return pending;
+  };
+
+  let result;
+  let cacheStatus = 'miss';
+  const cached = cacheEnv && cacheKey ? cacheEnv.store.get(cacheKey) : null;
+  const ageMs = cached ? (Date.now() - cached.ts) : Infinity;
+  if (cached && ageMs < FEED_CACHE_FRESH_MS) {
+    result = cached;
+    cacheStatus = 'hit';
+  } else if (cached && ageMs < FEED_CACHE_STALE_MS) {
+    result = cached;
+    cacheStatus = 'stale';
+    runCoalesced().catch(() => {});
+  } else {
+    result = await runCoalesced();
   }
 
-  if (!csvHeaderLooksValid(sheet, text) || !validatedPublicFeedRows(sheet,text)) {
-    res.setHeader('X-KK-Sheet-Source', source || 'unknown');
-    return send(res, 502, 'Google Sheets returned an invalid public-data schema.');
+  if (!result || !result.ok) {
+    res.setHeader('X-KK-Sheet-Source', (result && result.source) || 'unavailable');
+    return send(res, (result && result.status) || 503, (result && result.message) || 'Public data source is unavailable.');
   }
 
-  const sanitized = sanitizePublicCsv(sheet, text);
-  if(sanitized.invalid){
-    res.setHeader('X-KK-Sheet-Source','invalid-public-projection');
-    return send(res,502,'Public-data projection schema rejected.');
+  const text = result.text;
+  const source = result.source;
+  if (result.dropped > 0) {
+    res.setHeader('X-KK-Public-Rows-Dropped', String(result.dropped));
   }
-  text = sanitized.text;
-  if (sanitized.dropped > 0) {
-    res.setHeader('X-KK-Public-Rows-Dropped', String(sanitized.dropped));
+  if (result.redacted > 0) {
+    res.setHeader('X-KK-Public-Fields-Redacted', String(result.redacted));
   }
-  if (sanitized.redacted > 0) {
-    res.setHeader('X-KK-Public-Fields-Redacted', String(sanitized.redacted));
-  }
-  const futureOnly = filterPastPublicCsv(sheet, text, {showPast});
-  text = futureOnly.text;
-  if (futureOnly.dropped > 0) {
-    res.setHeader('X-KK-Past-Rows-Dropped', String(futureOnly.dropped));
+  if (result.pastDropped > 0) {
+    res.setHeader('X-KK-Past-Rows-Dropped', String(result.pastDropped));
   }
 
   res.setHeader('X-KK-Sheet-Source', source);
+  res.setHeader('X-KK-Feed-Cache', cacheStatus);
   if (eventShareId) {
     res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
     res.setHeader('X-Robots-Tag', 'noindex, follow');
@@ -479,6 +556,7 @@ module.exports = async function handler(req, res) {
 
 module.exports._test = {
   ALLOWED,
+  clearFeedCache,
   validatedPublicFeedRows,
   isTrue,
   parseCsvRows,

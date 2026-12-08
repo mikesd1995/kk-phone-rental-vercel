@@ -954,7 +954,7 @@ async function fetchValidatedSheetCsv(url,name,range,ms,sourceLabel){
 }
 async function fetchSheetCsv(name,range,ms){
   if(USE_API){
-    try{ return await fetchValidatedSheetCsv(apiSheetUrl(name,range),name,range,ms||9000,"/api/kk-data"); }
+    try{ return await fetchValidatedSheetCsv(apiSheetUrl(name,range),name,range,ms||15000,"/api/kk-data"); }
     catch(e){
       // Emergency public restore: never let package cards lose all prices because the Vercel
       // package proxy failed. Direct fallback may not include the newest override, but it is safer

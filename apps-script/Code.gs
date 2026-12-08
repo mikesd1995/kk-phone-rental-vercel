@@ -1897,6 +1897,70 @@ const KK_PRIVATE_CORE_READ_ALLOWLIST = Object.freeze({
   '_Rental_Dashboard_Data':['A1:O'],
   '13_Event_Archive':['A1:Z']
 });
+const KK_PRIVATE_CORE_CACHE_TTL_SEC_ = 60;
+const KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_ = 85000;
+const KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_ = 16;
+
+function kkPrivateCoreCacheKey_(boundId, sheet, range) {
+  if (sheet !== '08_Web_Ready' && sheet !== '09_Web_Packages') return '';
+  return 'KK_PCR_V1:' + String(boundId || '').slice(0, 16) + ':' + sheet + ':' + range;
+}
+
+function kkPrivateCoreCacheGet_(cacheKey, boundId) {
+  if (!cacheKey || typeof CacheService === 'undefined' || !CacheService || typeof CacheService.getScriptCache !== 'function') return null;
+  try {
+    const cache = CacheService.getScriptCache();
+    const metaRaw = cache.get(cacheKey + ':m');
+    if (!metaRaw) return null;
+    const meta = JSON.parse(metaRaw);
+    if (!meta || meta.spreadsheet_id !== boundId || !Number.isInteger(meta.chunks) || meta.chunks < 1 || meta.chunks > KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_) return null;
+    const keys = [];
+    for (let i = 0; i < meta.chunks; i++) keys.push(cacheKey + ':c' + i);
+    const map = cache.getAll(keys);
+    let raw = '';
+    for (let i = 0; i < keys.length; i++) {
+      if (typeof map[keys[i]] !== 'string') return null;
+      raw += map[keys[i]];
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.spreadsheet_id !== boundId || !Array.isArray(parsed.values)) return null;
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
+
+function kkPrivateCoreCachePut_(cacheKey, data) {
+  if (!cacheKey || typeof CacheService === 'undefined' || !CacheService || typeof CacheService.getScriptCache !== 'function') return;
+  try {
+    const raw = JSON.stringify(data);
+    const chunks = Math.ceil(raw.length / KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_);
+    if (chunks < 1 || chunks > KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_) return;
+    const batch = {};
+    for (let i = 0; i < chunks; i++) {
+      batch[cacheKey + ':c' + i] = raw.slice(i * KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_, (i + 1) * KK_PRIVATE_CORE_CACHE_CHUNK_CHARS_);
+    }
+    batch[cacheKey + ':m'] = JSON.stringify({ spreadsheet_id: data.spreadsheet_id, chunks: chunks });
+    CacheService.getScriptCache().putAll(batch, KK_PRIVATE_CORE_CACHE_TTL_SEC_);
+  } catch (_) {}
+}
+
+function kkPrivateCoreCacheInvalidate_() {
+  if (typeof CacheService === 'undefined' || !CacheService || typeof CacheService.getScriptCache !== 'function') return;
+  try {
+    const boundId = String(PropertiesService.getScriptProperties().getProperty('KK_CANONICAL_WORKBOOK_ID') || '').trim();
+    if (!boundId) return;
+    const targets = [
+      ['08_Web_Ready', 'A4:K'],
+      ['09_Web_Packages', 'A4:N'],
+      ['09_Web_Packages', 'A4:M'],
+      ['09_Web_Packages', 'A4:L']
+    ];
+    const keys = targets.map(function (pair) { return kkPrivateCoreCacheKey_(boundId, pair[0], pair[1]) + ':m'; });
+    CacheService.getScriptCache().removeAll(keys);
+  } catch (_) {}
+}
+
 function kkApiPrivateCoreRead_(payload){
   const props=PropertiesService.getScriptProperties();
   if(String(props.getProperty('KK_CORE_PRIVATE_READ_ENABLED')||'')!=='1') throw new Error('PRIVATE_CORE_READ_DISABLED');
@@ -1910,6 +1974,9 @@ function kkApiPrivateCoreRead_(payload){
      KK_PRIVATE_CORE_READ_ALLOWLIST[sheet].indexOf(range)<0) throw new Error('PRIVATE_CORE_RANGE_DENIED');
   const match=range.match(/^([A-Z]+)(\d+):([A-Z]+)(\d*)$/);
   if(!match) throw new Error('PRIVATE_CORE_RANGE_INVALID');
+  const cacheKey=(typeof kkPrivateCoreCacheKey_==='function')?kkPrivateCoreCacheKey_(boundId,sheet,range):'';
+  const cached=(cacheKey&&typeof kkPrivateCoreCacheGet_==='function')?kkPrivateCoreCacheGet_(cacheKey,boundId):null;
+  if(cached) return {data:cached};
   const ss=SpreadsheetApp.openById(boundId);
   if(!ss || ss.getId()!==boundId) throw new Error('CANONICAL_WORKBOOK_ID_MISMATCH');
   const sh=ss.getSheetByName(sheet);
@@ -1919,8 +1986,27 @@ function kkApiPrivateCoreRead_(payload){
   // Refuse huge datasets rather than secretly truncating or consuming paid quota.
   if(requestedEnd>4000 || requestedEnd<start) throw new Error('PRIVATE_CORE_RANGE_NOT_READY');
   const safeRange=match[1]+start+':'+match[3]+requestedEnd;
-  const values=sh.getRange(safeRange).getDisplayValues();
-  return {data:{spreadsheet_id:ss.getId(),sheet:sheet,range:range,values:values}};
+  const rng=sh.getRange(safeRange);
+  let values;
+  if(sheet==='09_Web_Packages' && typeof rng.getValues==='function'){
+    // 09_Web_Packages has ~3,900 rows of plain text/integers with no date formatting;
+    // getValues() is ~3-4x faster than getDisplayValues() on large formula ranges.
+    const tz=(typeof Session!=='undefined'&&Session&&typeof Session.getScriptTimeZone==='function')?Session.getScriptTimeZone():'Asia/Bangkok';
+    values=rng.getValues().map(function(row){
+      return row.map(function(v){
+        if(v===null||v===undefined) return '';
+        if(v instanceof Date && typeof Utilities!=='undefined' && Utilities && typeof Utilities.formatDate==='function'){
+          return Utilities.formatDate(v, tz, 'dd/MM/yyyy');
+        }
+        return String(v);
+      });
+    });
+  } else {
+    values=rng.getDisplayValues();
+  }
+  const result={spreadsheet_id:ss.getId(),sheet:sheet,range:range,values:values};
+  if(cacheKey&&typeof kkPrivateCoreCachePut_==='function') kkPrivateCoreCachePut_(cacheKey,result);
+  return {data:result};
 }
 
 
@@ -2025,6 +2111,9 @@ function doPost(e) {
         booking_id: result.booking_id, outbox_id: result.outbox_id, outbox_state: result.outbox_state
       }, startedAt);
     } else if (action && action !== 'snapshot' && action !== 'phase1Health' && action !== 'privateCoreRead') kkAuditLog_(action, payload, result, startedAt);
+    if (action && typeof kkPrivateCoreCacheInvalidate_ === 'function' && ['snapshot', 'phase1Health', 'privateCoreRead', 'lineNativeConsentReadiness', 'lineOwnerOutboxReadiness', 'lineInitialOutboxReadiness'].indexOf(action) < 0) {
+      kkPrivateCoreCacheInvalidate_();
+    }
     return kkApiJson_(kkApiOk_(Object.assign({ admin_api_version: KK_ADMIN_VERSION }, result || {})));
   } catch (err) {
     if (isInitialAction()) {
