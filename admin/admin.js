@@ -30,7 +30,7 @@
     data: null, customerArchive: null, loading: false, posterWarning: "", selectedCustomerKey: "", editBookingId: "",
     actionFilter: "all", actionSearch: "", reportRange: "all", reportStart: "", reportEnd: "",
     reportStatusMode: "active_revenue", systemHealth: null, pricingEventFilter: "", pricingSearch: "",
-    pricingScope: "selected", rentalAnalytics: null, rentalAnalyticsError: "", rentalAnalyticsLoading: false,
+    pricingScope: "selected", rentalAnalytics: null, rentalAnalyticsError: "", rentalAnalyticsLoading: false, rentalAnalyticsSnapshot: null,
     actionLimit:60, eventLimit:50, bookingLimit:50, pricingLimit:120,
     eventControlLimit:30, eventControlFilter:"needs_action", eventControlSearch:"",
     eventControlMonth:safeSessionGet("kk_admin_event_control_month") || "", eventControlSort:"date_asc",
@@ -352,6 +352,7 @@
       try{ history.replaceState(null,"",location.pathname+location.search+"#"+id); }catch(_){}
     }
     if(scroll) window.scrollTo({top:0,behavior:"smooth"});
+    if(id==="reports" && state.data && !snapshotState.stale && state.rentalAnalyticsSnapshot!==state.data) void loadRentalAnalytics();
     return true;
   }
   function setBusy(btn, busy){
@@ -1262,16 +1263,25 @@
   }
   async function loadRentalAnalytics(){
     if(!state.pin || state.rentalAnalyticsLoading) return;
+    const snapshot=state.data, pin=state.pin;
+    if(!snapshot || snapshotState.stale) return;
     state.rentalAnalyticsLoading=true;
     state.rentalAnalyticsError="";
     renderRentalAnalytics();
     try{
-      state.rentalAnalytics=await rentalAnalyticsApi();
+      const data=await rentalAnalyticsApi();
+      if(state.data===snapshot && state.pin===pin && !snapshotState.stale){
+        state.rentalAnalytics=data;
+        state.rentalAnalyticsSnapshot=snapshot;
+      }
     }catch(err){
-      state.rentalAnalyticsError=err && err.message ? err.message : String(err);
+      if(state.data===snapshot && state.pin===pin){
+        state.rentalAnalyticsError=err && err.message ? err.message : String(err);
+      }
     }finally{
       state.rentalAnalyticsLoading=false;
       renderRentalAnalytics();
+      if(state.data && state.data!==snapshot && !snapshotState.stale && activeTabId()==="reports") void loadRentalAnalytics();
     }
   }
 
@@ -3009,6 +3019,9 @@
       if(!health.ok) throw new Error("Snapshot rejected: "+health.issues.join("; "));
       state.data=data.data;
       state.customerArchive=null;
+      state.rentalAnalytics=null;
+      state.rentalAnalyticsError="";
+      state.rentalAnalyticsSnapshot=null;
       snapshotState.stale=false;
       snapshotState.error="";
       snapshotState.goodAt=snapshotState.checkedAt;
@@ -3016,7 +3029,7 @@
       hideAdminClientRecovery();
       renderSnapshotStatus();
       render();
-      loadRentalAnalytics();
+      if(activeTabId()==="reports") void loadRentalAnalytics();
       void loadCustomerArchive(state.data);
       const backendVersion = state.data.admin_api_version || (state.data.phase1_diagnostics && state.data.phase1_diagnostics.admin_api_version) || "";
       if(state.data.phase1_diagnostics?.fallback_mode!==true && backendVersion && !(typeof KKSnapshotHealth.isSupportedBackend==="function"?KKSnapshotHealth.isSupportedBackend(backendVersion):backendVersion===EXPECTED_BACKEND_VERSION)){
