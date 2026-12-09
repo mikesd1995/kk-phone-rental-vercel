@@ -175,6 +175,7 @@ test('Dynamic sitemap.xml renders valid XML with core TH/EN routes and visible e
   assert.ok(adminHtml.includes('id="editCopyHandoverEnBtn"'));
   assert.match(adminJs, /function renderDriveExpiryCard\(d\)/);
   assert.match(adminJs, /function renderSocialPromoCard\(d\)/);
+  assert.match(adminJs, /const rawDate=ev\.event_date \|\| ev\.event_date_text \|\| ""/);
   assert.match(adminJs, /function crmHandoverChecklist\(b, lang, netAmount\)/);
 });
 

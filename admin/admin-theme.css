@@ -47,7 +47,7 @@
 :root[data-admin-theme="dark"] :is(.pill.ok,.risk-chip.ok,.meta-chip.live,.trust-badge.vip){background:var(--kk-admin-green-soft)!important;color:var(--kk-admin-green)!important;border-color:#388064!important}
 :root[data-admin-theme="dark"] :is(.pill.warn,.risk-chip.warn,.trust-badge.verify){background:var(--kk-admin-yellow-soft)!important;color:var(--kk-admin-yellow)!important;border-color:#98782e!important}
 :root[data-admin-theme="dark"] :is(.pill.bad,.risk-chip.bad,.risk-chip.risk,.trust-badge.risk,.notice.bad){background:var(--kk-admin-red-soft)!important;color:var(--kk-admin-red)!important;border-color:#a85b69!important}
-:root[data-admin-theme="dark"] :is(.trust-badge.good,.trust-badge.new,.pill,.top-badge,.nav .mini-btn){background:var(--kk-admin-blue-soft);color:var(--kk-admin-blue);border-color:var(--kk-admin-line)}
+:root[data-admin-theme="dark"] :is(.trust-badge.good,.trust-badge.new,.pill,.top-badge,.nav .mini-btn){background:var(--kk-admin-blue-soft)!important;color:var(--kk-admin-blue)!important;border-color:var(--kk-admin-line)!important}
 :root[data-admin-theme="dark"] :is(.notice:not(.bad),.risk-chip,.snapshot-status,.admin-client-recovery){background:var(--kk-admin-soft);color:var(--kk-admin-text);border-color:var(--kk-admin-line)}
 :root[data-admin-theme="dark"] :is(.track,.bar-track){background:var(--kk-admin-soft)!important}
 :root[data-admin-theme="dark"] :is(a:not(.btn),.link){color:var(--kk-admin-blue)}

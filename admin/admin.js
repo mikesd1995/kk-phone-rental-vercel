@@ -4124,14 +4124,16 @@
       const status=String(ev.booking_status_for_web||"").toLowerCase();
       const phones=toNum(ev.available_phone_count), lenses=toNum(ev.available_lens_count);
       if(!eid || action==="hide" || status==="full" || (phones<=0 && lenses<=0)) return null;
-      const evDate=parseLocalDate(ev.event_date_text);
+      const rawDate=ev.event_date || ev.event_date_text || "";
+      const evDate=parseLocalDate(rawDate);
       if(!evDate || !today) return null;
       const daysAway=Math.round((evDate.getTime()-today.getTime())/86400000);
       if(daysAway<0 || daysAway>14) return null;
       const minPrice=pkgByEvent[eid] && Number.isFinite(pkgByEvent[eid].minPrice) ? pkgByEvent[eid].minPrice : 0;
-      return { event_id:eid, event_name:ev.event_name||eid, event_date:ev.event_date_text||"", venue:ev.venue||"", days_away:daysAway, phones, lenses, min_price:minPrice };
+      const dateLabel=fmtDate(rawDate) || rawDate;
+      return { event_id:eid, event_name:ev.event_name||eid, event_date:dateLabel, venue:ev.venue||"", days_away:daysAway, phones, lenses, min_price:minPrice };
     }).filter(Boolean).sort((a,b)=>a.days_away-b.days_away || b.phones-a.phones);
-    if(badge){ badge.className="pill "+(rows.length?"ok":""); badge.textContent=rows.length+" งาน"; }
+    if(badge){ badge.className="pill "+(rows.length?"warn":"ok"); badge.textContent=rows.length+" งาน"; }
     if(statusEl){ statusEl.textContent=rows.length ? `พบ ${rows.length} งานใน 14 วันข้างหน้าที่ยังมีคิวว่าง · กด Copy โพสต์ TH/EN เพื่อแชร์ลง X ได้ทันที` : "ไม่มีงานใน 14 วันข้างหน้าที่ยังมีคิวว่าง (เต็มครบทุกงานแล้ว)"; }
     table(tableEl, [
       {label:"วันงาน",render:r=>`<strong>${esc(r.event_date)}</strong><br><small>${r.days_away===0?"วันนี้":(r.days_away===1?"พรุ่งนี้":"อีก "+r.days_away+" วัน")}</small>`},
