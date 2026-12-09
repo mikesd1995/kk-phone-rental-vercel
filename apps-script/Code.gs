@@ -1978,14 +1978,40 @@ const KK_PRIVATE_CORE_CACHEABLE_SHEETS_ = Object.freeze({
   '10_Admin_Health_Check': 1800,
   '11_Customer_Stats': 1800,
   '18_Event_Visibility_Locks': 1800,
-  'Model_Master': 1800
+  'Model_Master': 1800,
+  '_Rental_Dashboard_Data': 1800,
+  '13_Event_Archive': 1800
 });
 // Keep getDisplayValues() for tabs with leading-zero phone numbers or custom time formats;
 // use 3-4x faster getValues() + deterministic formatting for reference/catalog tabs.
 const KK_PRIVATE_CORE_DISPLAY_ONLY_SHEETS_ = Object.freeze({
   '00_Master_Booking': true,
-  '11_Customer_Stats': true
+  '11_Customer_Stats': true,
+  '_Rental_Dashboard_Data': true
 });
+
+function kkPrivateCoreEffectiveEnd_(sh, sheet, start, requestedEnd) {
+  // 00_Master_Booking has pre-filled empty-string formulas in Y..AM down to row 1000;
+  // scanning cols A:D via getValues() avoids calling getDisplayValues() on ~880 blank rows.
+  if (sheet !== '00_Master_Booking' || requestedEnd <= start + 200) return requestedEnd;
+  try {
+    const probeRng = sh.getRange('A' + start + ':D' + requestedEnd);
+    if (!probeRng || typeof probeRng.getValues !== 'function') return requestedEnd;
+    const probe = probeRng.getValues();
+    let lastIdx = 0;
+    for (let i = probe.length - 1; i >= 1; i--) {
+      const r = probe[i];
+      if (r && (r[0] !== '' && r[0] !== null && r[0] !== undefined ||
+                r[3] !== '' && r[3] !== null && r[3] !== undefined)) {
+        lastIdx = i;
+        break;
+      }
+    }
+    return start + lastIdx;
+  } catch (_) {
+    return requestedEnd;
+  }
+}
 
 function kkPrivateCoreTrimTrailingEmpty_(rows) {
   if (!Array.isArray(rows) || rows.length <= 1) return rows;
@@ -2061,6 +2087,63 @@ function kkPrivateCoreCacheGet_(cacheKey, boundId) {
   }
 }
 
+function kkPrivateCoreCacheGetMany_(cacheKeys, boundId) {
+  const out = {};
+  if (!Array.isArray(cacheKeys) || !cacheKeys.length || typeof CacheService === 'undefined' || !CacheService || typeof CacheService.getScriptCache !== 'function') return out;
+  try {
+    const cache = CacheService.getScriptCache();
+    const uniqueKeys = [];
+    const seen = {};
+    for (let i = 0; i < cacheKeys.length; i++) {
+      const k = cacheKeys[i];
+      if (k && !seen[k]) { seen[k] = true; uniqueKeys.push(k); }
+    }
+    if (!uniqueKeys.length) return out;
+    const metaKeys = uniqueKeys.map(function(k) { return k + ':m'; });
+    const metaMap = cache.getAll(metaKeys) || {};
+    const parsedMetas = [];
+    const chunkKeys = [];
+    for (let i = 0; i < uniqueKeys.length; i++) {
+      const k = uniqueKeys[i];
+      const metaRaw = metaMap[k + ':m'];
+      if (!metaRaw) continue;
+      let meta;
+      try { meta = JSON.parse(metaRaw); } catch (_) { continue; }
+      if (!meta || meta.spreadsheet_id !== boundId || !Number.isInteger(meta.chunks) || meta.chunks < 1 || meta.chunks > KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_) continue;
+      const keys = [];
+      for (let c = 0; c < meta.chunks; c++) {
+        const ck = k + ':c' + c;
+        keys.push(ck);
+        chunkKeys.push(ck);
+      }
+      parsedMetas.push({ key: k, meta: meta, chunkKeys: keys });
+    }
+    if (!parsedMetas.length) return out;
+    const chunkMap = cache.getAll(chunkKeys) || {};
+    for (let i = 0; i < parsedMetas.length; i++) {
+      const item = parsedMetas[i];
+      let encoded = '';
+      let complete = true;
+      for (let c = 0; c < item.chunkKeys.length; c++) {
+        const piece = chunkMap[item.chunkKeys[c]];
+        if (typeof piece !== 'string') { complete = false; break; }
+        encoded += piece;
+      }
+      if (!complete) continue;
+      let raw = encoded;
+      if (item.meta.enc === 'gz64') {
+        if (typeof Utilities === 'undefined' || !Utilities || typeof Utilities.ungzip !== 'function' || typeof Utilities.base64Decode !== 'function' || typeof Utilities.newBlob !== 'function') continue;
+        raw = Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(encoded), 'application/x-gzip')).getDataAsString('UTF-8');
+      }
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.spreadsheet_id === boundId && Array.isArray(parsed.values)) {
+        out[item.key] = parsed;
+      }
+    }
+  } catch (_) {}
+  return out;
+}
+
 function kkPrivateCoreCachePut_(cacheKey, data, ttlSec) {
   if (!cacheKey || typeof CacheService === 'undefined' || !CacheService || typeof CacheService.getScriptCache !== 'function') return;
   try {
@@ -2130,7 +2213,8 @@ function kkApiPrivateCoreRead_(payload){
   const requestedEnd=match[4]?Number(match[4]):sh.getLastRow();
   // Refuse huge datasets rather than secretly truncating or consuming paid quota.
   if(requestedEnd>4000 || requestedEnd<start) throw new Error('PRIVATE_CORE_RANGE_NOT_READY');
-  const safeRange=match[1]+start+':'+match[3]+requestedEnd;
+  const effectiveEnd=(!match[4] && typeof kkPrivateCoreEffectiveEnd_==='function')?kkPrivateCoreEffectiveEnd_(sh,sheet,start,requestedEnd):requestedEnd;
+  const safeRange=match[1]+start+':'+match[3]+effectiveEnd;
   const rng=sh.getRange(safeRange);
   const tz=(typeof Session!=='undefined'&&Session&&typeof Session.getScriptTimeZone==='function')?Session.getScriptTimeZone():'Asia/Bangkok';
   const values=(typeof kkPrivateCoreReadRangeValues_==='function')?kkPrivateCoreReadRangeValues_(rng,sheet,tz):rng.getDisplayValues();
@@ -2159,8 +2243,13 @@ function kkApiPrivateCoreReadBatch_(payload){
     const match=range.match(/^([A-Z]+)(\d+):([A-Z]+)(\d*)$/);
     if(!match) throw new Error('PRIVATE_CORE_RANGE_INVALID');
     const cacheKey=(typeof kkPrivateCoreCacheKey_==='function')?kkPrivateCoreCacheKey_(boundId,sheet,range):'';
-    const cached=(cacheKey&&typeof kkPrivateCoreCacheGet_==='function')?kkPrivateCoreCacheGet_(cacheKey,boundId):null;
-    return {sheet:sheet,range:range,match:match,cacheKey:cacheKey,cached:cached};
+    return {sheet:sheet,range:range,match:match,cacheKey:cacheKey,cached:null};
+  });
+  const cacheHits=(typeof kkPrivateCoreCacheGetMany_==='function')
+    ? kkPrivateCoreCacheGetMany_(parsed.map(function(e){return e.cacheKey;}),boundId)
+    : {};
+  parsed.forEach(function(entry){
+    if(entry.cacheKey && cacheHits[entry.cacheKey]) entry.cached=cacheHits[entry.cacheKey];
   });
   let ss=null;
   const tz=(typeof Session!=='undefined'&&Session&&typeof Session.getScriptTimeZone==='function')?Session.getScriptTimeZone():'Asia/Bangkok';
@@ -2175,7 +2264,8 @@ function kkApiPrivateCoreReadBatch_(payload){
     const start=Number(entry.match[2]);
     const requestedEnd=entry.match[4]?Number(entry.match[4]):sh.getLastRow();
     if(requestedEnd>4000 || requestedEnd<start) throw new Error('PRIVATE_CORE_RANGE_NOT_READY');
-    const safeRange=entry.match[1]+start+':'+entry.match[3]+requestedEnd;
+    const effectiveEnd=(!entry.match[4] && typeof kkPrivateCoreEffectiveEnd_==='function')?kkPrivateCoreEffectiveEnd_(sh,entry.sheet,start,requestedEnd):requestedEnd;
+    const safeRange=entry.match[1]+start+':'+entry.match[3]+effectiveEnd;
     const rng=sh.getRange(safeRange);
     const values=kkPrivateCoreReadRangeValues_(rng,entry.sheet,tz);
     const result={spreadsheet_id:ss.getId(),sheet:entry.sheet,range:entry.range,values:values};

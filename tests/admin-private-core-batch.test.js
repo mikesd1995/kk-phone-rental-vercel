@@ -159,3 +159,59 @@ test('GAS kkApiPrivateCoreReadBatch_ opens workbook once and uses private cache 
   assert.equal(r3.data.items.length, 3);
   assert.equal(openCalls, 2, 'mixed batch opens workbook only once for all uncached admin tabs');
 });
+
+test('GAS 00_Master_Booking bounds getDisplayValues to populated rows instead of 1000 formula rows', () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
+  const requestedRanges = [];
+  const sandbox = {
+    console,
+    Logger: { log: () => {} },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: k => ({
+          KK_CORE_PRIVATE_READ_ENABLED: '1',
+          KK_CANONICAL_RUNTIME_ENABLED: '1',
+          KK_CORE_PRIVATE_READ_KEY: READ_KEY,
+          KK_CANONICAL_WORKBOOK_ID: SHEET_ID,
+          KK_CANONICAL_VERIFIED_BINDING: '1dSxVSGm8GJvAxdCqacY7-lzT6IhbGC5cqcq0Wh9j1d3z4Hsz_Fhw4vL9:' + SHEET_ID
+        }[k] || '')
+      })
+    },
+    CacheService: { getScriptCache: () => ({ get: () => null, getAll: () => ({}), putAll: () => {} }) },
+    Utilities: {
+      computeDigest: (_alg, s) => Array.from(Buffer.from(s)),
+      DigestAlgorithm: { SHA_256: 'SHA_256' },
+      Charset: { UTF_8: 'UTF_8' },
+      formatDate: () => '09/12/2026'
+    },
+    Session: { getScriptTimeZone: () => 'Asia/Bangkok' },
+    ScriptApp: { getScriptId: () => '1dSxVSGm8GJvAxdCqacY7-lzT6IhbGC5cqcq0Wh9j1d3z4Hsz_Fhw4vL9' },
+    SpreadsheetApp: {
+      openById: id => ({
+        getId: () => id,
+        getSheetByName: () => ({
+          getLastRow: () => 1000,
+          getRange: a1 => {
+            requestedRanges.push(a1);
+            if (a1 === 'A4:D1000') {
+              const rows = Array.from({ length: 997 }, () => ['', '', '', '']);
+              rows[0] = ['booking_id', 'created_at', 'booking_status', 'event_id'];
+              rows[117] = ['BK-20261220-003', '09/12/2026', 'confirmed', 'EVT-TEST'];
+              return { getValues: () => rows };
+            }
+            return { getDisplayValues: () => [['booking_id'], ['BK-20261220-003']] };
+          }
+        })
+      })
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(code, sandbox);
+
+  const res = sandbox.kkApiPrivateCoreReadBatch_({
+    coreSheetId: SHEET_ID,
+    items: [{ sheet: '00_Master_Booking', range: 'A4:X' }]
+  });
+  assert.equal(res.data.items.length, 1);
+  assert.deepEqual(requestedRanges, ['A4:D1000', 'A4:X121']);
+});
