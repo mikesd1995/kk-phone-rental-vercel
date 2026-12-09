@@ -1,0 +1,305 @@
+/* ==========================================================================
+   KK Phone Rental — Professional UX/UI Polish Layer (2026-12-09)
+   Layered cleanly after kk-storefront-v5.css (preserves all Hero V10.2 &
+   mobile card contracts and enables 1-line rollback if ever needed).
+   1. Single crisp SVG chevron on Month selector (fixes double-arrow overlap).
+   2. Sticky header + padded 44px/16px mobile-safe quick inputs + sticky footer
+      inside flex Booking & FAQ modals (preserves 26px rounded corners).
+   3. Refined Dark Mode native color-scheme, modal close button & scrollbars.
+   4. Clean desktop heading spacing & subtle tactile card/row micro-interactions.
+   ========================================================================== */
+
+/* 1. Single crisp chevron on Month <select> (desktop & mobile) */
+html .month-select-wrap::after,
+html .status-filter-bar .month-select-wrap::after,
+html .browse-controls-shell .month-select-wrap::after{
+  display:none!important;
+  content:none!important;
+}
+html .month-select,
+html .status-filter-bar .month-select{
+  appearance:none!important;
+  -webkit-appearance:none!important;
+  -moz-appearance:none!important;
+  background-color:var(--v6-paper)!important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")!important;
+  background-repeat:no-repeat!important;
+  background-position:right 11px center!important;
+  background-size:13px 13px!important;
+  padding:0 30px 0 14px!important;
+  text-align:left!important;
+  text-align-last:left!important;
+}
+html[data-theme="dark"] .month-select,
+html[data-theme="dark"] .status-filter-bar .month-select{
+  background-color:var(--v6-paper)!important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")!important;
+}
+@media(max-width:700px){
+  html .status-filter-bar{
+    grid-template-columns:minmax(108px,32fr) 22fr 20fr 26fr!important;
+  }
+  html .status-filter-bar .month-select{
+    padding:0 26px 0 11px!important;
+    background-position:right 9px center!important;
+    font-size:16px!important;
+  }
+}
+
+/* 2. Desktop Events Heading spacing (when <br> is hidden on >=701px) */
+@media(min-width:701px){
+  html .v3-events-heading h2 em{
+    margin-left:.22em!important;
+  }
+}
+
+/* 3. Native Dark Mode color-scheme + refined modal close button */
+html[data-theme="dark"]{
+  color-scheme:dark;
+}
+html[data-theme="dark"] .modal-x{
+  background:rgba(255,255,255,.10)!important;
+  color:#e2e8f0!important;
+  border:1px solid rgba(255,255,255,.12)!important;
+}
+html[data-theme="dark"] .modal-x:hover{
+  background:rgba(255,255,255,.18)!important;
+  color:#fff!important;
+}
+
+/* 4. Executive Booking & FAQ Modal: Flex Sticky Header + Scrollable Body + Sticky Footer */
+html .overlay .modal,
+html .faq-overlay .modal{
+  display:flex!important;
+  flex-direction:column!important;
+  overflow:hidden!important;
+  padding:0!important;
+  max-height:min(88dvh,840px)!important;
+}
+html .overlay .modal-handle,
+html .faq-overlay .modal-handle{
+  flex:0 0 auto!important;
+}
+html .overlay .modal-header,
+html .faq-overlay .modal-header{
+  flex:0 0 auto!important;
+  padding:16px 64px 12px 22px!important;
+}
+html .modal-avail-pill{
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:6px!important;
+  margin-top:8px!important;
+  padding:4px 10px!important;
+  border-radius:999px!important;
+  font-size:12px!important;
+  font-weight:700!important;
+  line-height:1.25!important;
+}
+html .modal-avail-pill[hidden]{
+  display:none!important;
+}
+html .modal-avail-pill::before{
+  content:"";
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  flex:0 0 auto;
+}
+html .modal-avail-pill.is-open{
+  background:rgba(16,185,129,.12)!important;
+  color:#047857!important;
+}
+html .modal-avail-pill.is-open::before{
+  background:#10b981;
+}
+html .modal-avail-pill.is-full{
+  background:rgba(245,158,11,.14)!important;
+  color:#b45309!important;
+}
+html .modal-avail-pill.is-full::before{
+  background:#f59e0b;
+}
+html[data-theme="dark"] .modal-avail-pill.is-open{
+  background:rgba(16,185,129,.18)!important;
+  color:#6ee7b7!important;
+}
+html[data-theme="dark"] .modal-avail-pill.is-full{
+  background:rgba(245,158,11,.20)!important;
+  color:#fcd34d!important;
+}
+
+/* Quick customer bar: proper padding, 44px touch targets, 16px mobile anti-zoom */
+html .kk-modal-quick-customer{
+  flex:0 0 auto!important;
+  display:grid!important;
+  grid-template-columns:1fr 1fr!important;
+  gap:10px!important;
+  padding:10px 22px 12px!important;
+  border-top:1px solid var(--v6-line)!important;
+  border-bottom:1px solid var(--v6-line)!important;
+  background:rgba(248,250,252,.78)!important;
+}
+html[data-theme="dark"] .kk-modal-quick-customer{
+  background:rgba(15,31,52,.65)!important;
+}
+html .kk-modal-input{
+  width:100%!important;
+  min-width:0!important;
+  min-height:44px!important;
+  box-sizing:border-box!important;
+  padding:10px 12px!important;
+  border-radius:12px!important;
+  border:1px solid rgba(148,163,184,.42)!important;
+  background:#fff!important;
+  color:var(--v6-ink)!important;
+  font-family:inherit!important;
+  font-size:16px!important;
+  font-weight:500!important;
+  line-height:1.25!important;
+  transition:border-color .16s ease,box-shadow .16s ease!important;
+}
+@media(min-width:701px){
+  html .kk-modal-input{
+    font-size:14px!important;
+  }
+}
+html .kk-modal-input::placeholder{
+  color:#8a97aa!important;
+  opacity:1!important;
+}
+html .kk-modal-input:focus{
+  outline:none!important;
+  border-color:#1677ff!important;
+  box-shadow:0 0 0 3px rgba(22,119,255,.16)!important;
+}
+html[data-theme="dark"] .kk-modal-input{
+  background:rgba(6,17,31,.72)!important;
+  border-color:var(--v6-line-strong)!important;
+  color:#f2f6fb!important;
+}
+html[data-theme="dark"] .kk-modal-input:focus{
+  border-color:#60a5fa!important;
+  box-shadow:0 0 0 3px rgba(96,165,250,.22)!important;
+}
+
+/* Scrollable modal body (phone-list & faq-list) */
+html .overlay .phone-list,
+html .faq-overlay .faq-list{
+  flex:1 1 auto!important;
+  min-height:0!important;
+  overflow-y:auto!important;
+  overflow-x:hidden!important;
+  -webkit-overflow-scrolling:touch!important;
+  scrollbar-width:thin!important;
+  padding:4px 0 8px!important;
+}
+html .faq-overlay .faq-list{
+  padding:10px 22px 14px!important;
+}
+html .overlay .phone-row{
+  padding:14px 22px!important;
+  transition:background-color .15s ease!important;
+}
+@media(hover:hover){
+  html .overlay .phone-row:hover{
+    background:rgba(22,119,255,.04)!important;
+  }
+  html[data-theme="dark"] .overlay .phone-row:hover{
+    background:rgba(108,166,232,.07)!important;
+  }
+  html .overlay .book-pill:hover{
+    transform:translateY(-1px)!important;
+    box-shadow:0 8px 20px rgba(15,23,42,.18)!important;
+  }
+  html .concert-card:hover{
+    transform:translateY(-3px)!important;
+    border-color:rgba(22,119,255,.32)!important;
+    box-shadow:0 14px 32px rgba(15,23,42,.08)!important;
+  }
+  html[data-theme="dark"] .concert-card:hover{
+    border-color:rgba(96,165,250,.45)!important;
+    box-shadow:0 14px 32px rgba(0,0,0,.36)!important;
+  }
+}
+html .overlay .phone-row:last-child{
+  border-bottom:0!important;
+}
+html .ph-price{
+  font-variant-numeric:tabular-nums!important;
+}
+html .book-pill{
+  transition:transform .14s ease,box-shadow .14s ease,background-color .14s ease!important;
+}
+html .book-pill:active{
+  transform:scale(.98)!important;
+}
+
+/* Sticky Modal Footer Actions */
+html .modal-footer-actions{
+  flex:0 0 auto!important;
+  display:grid!important;
+  grid-template-columns:1fr 1fr!important;
+  gap:10px!important;
+  padding:12px 22px 16px!important;
+  border-top:1px solid var(--v6-line)!important;
+  background:var(--v6-paper)!important;
+}
+html .modal-footer-actions .modal-share,
+html .modal-footer-actions .modal-close{
+  width:100%!important;
+  margin:0!important;
+  min-height:44px!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:6px!important;
+  cursor:pointer!important;
+  transition:background-color .15s ease,border-color .15s ease,color .15s ease!important;
+}
+html .modal-footer-actions .modal-share::before{
+  content:"";
+  width:15px;
+  height:15px;
+  flex:0 0 auto;
+  background:currentColor;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+html .modal-footer-actions .modal-share.is-copied{
+  border-color:#10b981!important;
+  color:#047857!important;
+  background:rgba(16,185,129,.08)!important;
+}
+html[data-theme="dark"] .modal-footer-actions .modal-share.is-copied{
+  border-color:#34d399!important;
+  color:#6ee7b7!important;
+  background:rgba(16,185,129,.16)!important;
+}
+html .faq-overlay .modal-close{
+  flex:0 0 auto!important;
+  margin:10px 22px 16px!important;
+}
+
+@media(max-width:700px){
+  html .overlay .modal-header,
+  html .faq-overlay .modal-header{
+    padding:14px 58px 10px 18px!important;
+  }
+  html .kk-modal-quick-customer{
+    padding:10px 18px!important;
+    gap:8px!important;
+  }
+  html .overlay .phone-row{
+    padding:12px 18px!important;
+  }
+  html .modal-footer-actions{
+    padding:10px 18px 14px!important;
+    gap:8px!important;
+  }
+}
+@media(max-width:520px){
+  html .kk-modal-quick-customer{
+    grid-template-columns:1fr!important;
+  }
+}

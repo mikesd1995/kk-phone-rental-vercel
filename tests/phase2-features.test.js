@@ -137,3 +137,17 @@ test('Feature 3: LINE status lookup enforces strict LINE userId isolation and le
   assert.equal(resErr.status, 'STATUS_LOOKUP_UNAVAILABLE');
   assert.match(repliesErr[0], /could not load your booking status/i);
 });
+
+test('UX/UI Polish Layer: dedicated rollback-safe stylesheet fixes double chevron, sticky flex modal, 44px/16px mobile inputs, and Dark Mode', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const polishCss = fs.readFileSync(path.join(ROOT, 'assets', 'kk-storefront-polish-20261209.css'), 'utf8');
+
+  assert.match(html, /kk-storefront-v5\.css\?v=20261017-hero-v102-align/);
+  assert.match(html, /kk-storefront-polish-20261209\.css/);
+  assert.match(html, /id="kk-modal-avail-badge"/);
+  assert.match(html, /class="kk-modal-quick-customer"/);
+  assert.match(html, /class="modal-footer-actions"/);
+  assert.match(polishCss, /\.month-select-wrap::after[\s\S]*?display:none!important/);
+  assert.match(polishCss, /\.kk-modal-input[\s\S]*?min-height:44px!important[\s\S]*?font-size:16px!important/);
+  assert.match(polishCss, /html\[data-theme="dark"\]\{\s*color-scheme:dark;/);
+});

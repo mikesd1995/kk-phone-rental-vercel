@@ -1680,6 +1680,13 @@ function showModal(c,options){
   setEventUrl(c.id);
 
   document.getElementById("modal-title").textContent=c.name||tr("event_details");
+  var availBadgeEl=document.getElementById("kk-modal-avail-badge");
+  if(availBadgeEl){
+    var modalCnt=availCnt(c);
+    availBadgeEl.textContent=availTextFor(c);
+    availBadgeEl.className="modal-avail-pill "+(modalCnt>0?"is-open":"is-full");
+    availBadgeEl.hidden=false;
+  }
   document.getElementById("modal-date").textContent=(currentLang==="en"?"Date: ":"วันที่: ")+(c.date||"-");
   var venueEl=document.getElementById("modal-venue");
   venueEl.textContent=(currentLang==="en"?"Venue: ":"สถานที่: ")+(c.venue||"-");
@@ -1992,8 +1999,11 @@ document.addEventListener("DOMContentLoaded",function(){
       if(!activeModalEvent||!activeModalEvent.id)return;
       var shareUrl=homeUrl()+"?"+(currentLang==="en"?"lang=en&":"")+"event="+encodeURIComponent(activeModalEvent.id);
       var showCopied=function(){
+        shareBtn.classList.add("is-copied");
         shareBtn.textContent=tr("share_copied")+" ✓";
-        setTimeout(function(){ if(shareBtn)shareBtn.textContent=tr("share_event"); },2000);
+        setTimeout(function(){
+          if(shareBtn){ shareBtn.classList.remove("is-copied"); shareBtn.textContent=tr("share_event"); }
+        },2000);
       };
       if(navigator.clipboard&&navigator.clipboard.writeText){
         navigator.clipboard.writeText(shareUrl).then(showCopied).catch(function(){
