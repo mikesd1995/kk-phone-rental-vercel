@@ -959,10 +959,8 @@ async function consumeEarlyFeed(name,range){
     if(!key||!window.__kkEarlyFeed[key])return null;
     var p=window.__kkEarlyFeed[key];
     window.__kkEarlyFeed[key]=null;
-    var r=await p;
-    if(!r||!r.ok)return null;
-    var text=await r.text();
-    return csvHeaderLooksValid(name,text)?text:null;
+    var text=await p;
+    return typeof text==="string"&&csvHeaderLooksValid(name,text)?text:null;
   }catch(_){return null;}
 }
 async function fetchSheetCsv(name,range,ms){
