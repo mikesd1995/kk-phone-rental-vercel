@@ -82,7 +82,7 @@
 <link rel="stylesheet" href="/assets/kk-storefront-v5.css?v=20261017-hero-v102-align">
 <link rel="stylesheet" href="/assets/kk-legal.css">
 <link rel="stylesheet" href="/assets/kk-booking-agreement.css">
-<script>(function(){try{if(location.protocol==="file:")return;var p=new URLSearchParams(location.search);if(p.get("direct")==="1")return;var sp=p.get("showPast")==="1"?"&showPast=1":"";var t=Date.now();window.__kkEarlyFeed={web:fetch("/api/kk-data?sheet=08_Web_Ready&range=A4:K&t="+t+sp,{cache:"no-store"}),pkg:fetch("/api/kk-data?sheet=09_Web_Packages&range=A4:N&t="+t+sp,{cache:"no-store"})};}catch(e){}})();</script>
+<script>(function(){try{if(location.protocol==="file:")return;var p=new URLSearchParams(location.search);if(p.get("direct")==="1")return;var sp=p.get("showPast")==="1"?"&showPast=1":"";var t=Date.now();function early(url){var c=new AbortController(),timer=setTimeout(function(){c.abort();},12000);return fetch(url,{cache:"no-store",signal:c.signal}).then(function(r){return r.ok?r.text():null;}).catch(function(){return null;}).finally(function(){clearTimeout(timer);});}window.__kkEarlyFeed={web:early("/api/kk-data?sheet=08_Web_Ready&range=A4:K&t="+t+sp),pkg:early("/api/kk-data?sheet=09_Web_Packages&range=A4:N&t="+t+sp)};}catch(e){}})();</script>
 </head>
 <body>
 <a class="skip-link" href="#event-browser">ข้ามไปดูงาน</a>
@@ -293,7 +293,7 @@
 </div>
 
 <script src="config.js" defer></script>
-<script src="script.js?v=first-visit-terms-20261111" defer></script>
+<script src="script.js?v=bounded-early-feed-20261209" defer></script>
 <script src="/assets/kk-booking-agreement.js?v=identity-consent-20261111" defer></script>
 </body>
 </html>
