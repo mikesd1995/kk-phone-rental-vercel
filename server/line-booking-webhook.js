@@ -18,6 +18,7 @@ const TestTarget = require('./kk-line-booking-test-target');
 const NativeConsent = require('./line-booking-native-consent');
 const Intake = require('./line-booking-intake');
 const StatusLookup = require('./line-booking-status-lookup');
+const SmartFaq = require('./line-booking-faq');
 
 const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
 const PUBLIC_DATA_BASE = 'https://kk-phone-rental.vercel.app/api/kk-data';
@@ -308,6 +309,11 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
         replyFn:(replyToken,msg)=>replyFlex(replyToken,msg,env.LINE_CHANNEL_ACCESS_TOKEN,fetchImpl)
       });
       if(statusRes&&statusRes.handled) return {handled:true,booking_id:'',automation_status:statusRes.status};
+      const faqRes=await SmartFaq.handleFaqQuery(event,{
+        signatureVerified:options.signatureVerified===true,
+        replyFn:(replyToken,msg)=>replyFlex(replyToken,msg,env.LINE_CHANNEL_ACCESS_TOKEN,fetchImpl)
+      });
+      if(faqRes&&faqRes.handled) return {handled:true,booking_id:'',automation_status:faqRes.status};
     }
     return {handled:false};
   }

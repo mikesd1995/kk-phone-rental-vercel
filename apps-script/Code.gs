@@ -2362,6 +2362,8 @@ function doPost(e) {
       case 'addAssets': result = kkApiAddAssets_(payload); break;
       case 'updateAsset': result = kkApiUpdateAsset_(payload); break;
       case 'deleteAsset': result = kkApiDeleteAsset_(payload); break;
+      case 'listAccessories': result = kkApiListAccessories_(); break;
+      case 'updateAccessoryStock': result = kkApiUpdateAccessoryStock_(payload); break;
       case 'createBooking': result = kkApiCreateBooking_(payload); break;
       case 'createLineBookingPending': result = kkApiCreateLineBookingPending_(payload); break;
       case 'acceptLineBookingTerms': result = kkApiAcceptLineBookingTerms_(payload); break;
@@ -2401,8 +2403,8 @@ function doPost(e) {
       kkAuditLog_(action, { booking_id: payload.booking_id }, {
         booking_id: result.booking_id, outbox_id: result.outbox_id, outbox_state: result.outbox_state
       }, startedAt);
-    } else if (action && action !== 'snapshot' && action !== 'phase1Health' && action !== 'privateCoreReadBatch' && action !== 'privateCoreRead') kkAuditLog_(action, payload, result, startedAt);
-    if (action && typeof kkPrivateCoreCacheInvalidate_ === 'function' && ['snapshot', 'phase1Health', 'privateCoreRead', 'privateCoreReadBatch', 'lineNativeConsentReadiness', 'lineOwnerOutboxReadiness', 'lineInitialOutboxReadiness'].indexOf(action) < 0) {
+    } else if (action && action !== 'snapshot' && action !== 'phase1Health' && action !== 'listAccessories' && action !== 'privateCoreReadBatch' && action !== 'privateCoreRead') kkAuditLog_(action, payload, result, startedAt);
+    if (action && typeof kkPrivateCoreCacheInvalidate_ === 'function' && ['snapshot', 'phase1Health', 'privateCoreRead', 'privateCoreReadBatch', 'listAccessories', 'lineNativeConsentReadiness', 'lineOwnerOutboxReadiness', 'lineInitialOutboxReadiness'].indexOf(action) < 0) {
       kkPrivateCoreCacheInvalidate_();
     }
     return kkApiJson_(kkApiOk_(Object.assign({ admin_api_version: KK_ADMIN_VERSION }, result || {})));
@@ -2765,6 +2767,10 @@ function kkApiSnapshot_(payload) {
         pickup_time: r[11] || '',
         payment_status: r[13] || '',
         amount_received: r[14] || 0,
+        return_status: r[15] || '',
+        file_transfer_status: r[16] || '',
+        drive_link: r[17] || '',
+        damage_fee: Number(r[18] || 0) || 0,
         work_task: work_task,
         is_cancelled: isCancelled,
         is_past_event: isPastEvent,
@@ -5053,6 +5059,26 @@ function kkApiUpdateBooking_(payload) {
     if (payload.pickup_time !== undefined) next[11] = payload.pickup_time || '';
     if (payload.payment_status !== undefined && payload.payment_status !== '') next[13] = paymentStatus;
     if (payload.amount_received !== undefined && payload.amount_received !== '') next[14] = amountReceived;
+    if (payload.return_status !== undefined) {
+      const returnStatus = String(payload.return_status || '').toLowerCase().trim();
+      if (!['', 'complete', 'returned', 'missing_item', 'damaged'].includes(returnStatus)) throw new Error('Invalid return_status');
+      next[15] = returnStatus;
+    }
+    if (payload.file_transfer_status !== undefined) {
+      const transferStatus = String(payload.file_transfer_status || '').toLowerCase().trim();
+      if (!['', 'pending', 'uploading', 'uploaded', 'sent'].includes(transferStatus)) throw new Error('Invalid file_transfer_status');
+      next[16] = transferStatus;
+    }
+    if (payload.drive_link !== undefined) {
+      const driveLink = String(payload.drive_link || '').trim();
+      if (driveLink && (driveLink.length > 500 || !/^https:\/\/\S+$/i.test(driveLink) || /[\\\s]/.test(driveLink))) {
+        throw new Error('Invalid drive_link: must be blank or a valid https:// URL');
+      }
+      next[17] = driveLink;
+    }
+    if (payload.damage_fee !== undefined) {
+      next[18] = payload.damage_fee === '' ? 0 : kkApiNumber_(payload.damage_fee, 'damage_fee', true);
+    }
     if (payload.booking_note !== undefined) {
       next[19] = kkBookingNoteForUpdate_(payload.booking_note || '',current[19]);
     }
@@ -5109,7 +5135,76 @@ function kkApiUpdateBooking_(payload) {
     kkAssertCancellationReceiptReadback_(next,persisted);
     if (String(persisted[9] || '').trim() !== String(next[9] || '').trim() || String(persisted[10] || '').trim() !== String(next[10] || '').trim()) throw new Error('Booking asset readback failed: ' + bookingId);
 
-    return { row_number: row, booking_id: persisted[0] || '', booking_status: persisted[2], payment_status: persisted[13], phone_asset_id: persisted[9], lens_asset_id: persisted[10] };
+    return {
+      row_number: row,
+      booking_id: persisted[0] || '',
+      booking_status: persisted[2],
+      payment_status: persisted[13],
+      phone_asset_id: persisted[9],
+      lens_asset_id: persisted[10],
+      return_status: persisted[15] || '',
+      file_transfer_status: persisted[16] || '',
+      drive_link: persisted[17] || '',
+      damage_fee: Number(persisted[18] || 0) || 0
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function kkApiListAccessories_() {
+  const rows = kkGetValues_(KK.accessories, 5, 1, 5);
+  const accessories = rows
+    .map((r, i) => ({
+      row_number: i + 5,
+      accessory_type: String(r[0] || '').trim(),
+      total_qty: Number(r[1] || 0) || 0,
+      damaged_qty: Number(r[2] || 0) || 0,
+      available_qty: Math.max(0, Number(r[3] !== '' && r[3] !== null && r[3] !== undefined ? r[3] : (Number(r[1] || 0) - Number(r[2] || 0))) || 0),
+      notes: String(r[4] || '')
+    }))
+    .filter(item => !!item.accessory_type);
+  return { accessories: accessories };
+}
+
+function kkApiUpdateAccessoryStock_(payload) {
+  const lock = kkAcquireDocumentLock_('update accessory stock', 12000);
+  try {
+    const items = Array.isArray(payload && payload.items) ? payload.items : [payload || {}];
+    if (!items.length) throw new Error('Accessory item is required');
+    const sh = kkSheet_(KK.accessories);
+    const existing = kkGetValues_(KK.accessories, 5, 1, 1).flat();
+    const rowByKey = {};
+    existing.forEach((v, i) => {
+      const key = String(v || '').trim().toLowerCase();
+      if (key && rowByKey[key] === undefined) rowByKey[key] = i + 5;
+    });
+    let updated = 0;
+    items.forEach(item => {
+      const type = String((item && item.accessory_type) || '').trim();
+      if (!type || type.length > 80 || /^[=+\-@]/.test(type)) throw new Error('Invalid accessory_type');
+      const total = Number(item.total_qty);
+      const damaged = Number(item.damaged_qty === undefined || item.damaged_qty === '' ? 0 : item.damaged_qty);
+      const notes = String(item.notes === undefined || item.notes === null ? '' : item.notes).slice(0, 300);
+      if (!Number.isFinite(total) || !Number.isInteger(total) || total < 0) throw new Error('Accessory total_qty must be a non-negative integer: ' + type);
+      if (!Number.isFinite(damaged) || !Number.isInteger(damaged) || damaged < 0) throw new Error('Accessory damaged_qty must be a non-negative integer: ' + type);
+      if (damaged > total) throw new Error('Accessory damaged_qty cannot exceed total_qty: ' + type);
+      const key = type.toLowerCase();
+      let targetRow = rowByKey[key];
+      const isNew = !targetRow;
+      if (isNew) {
+        targetRow = kkFirstEmptyRow_(KK.accessories, 1, 5, 1, 5);
+        rowByKey[key] = targetRow;
+      }
+      sh.getRange(targetRow, 1, 1, 3).setValues([[type, total, damaged]]);
+      if (isNew || !String(sh.getRange(targetRow, 4).getFormula() || '').trim()) {
+        sh.getRange(targetRow, 4).setFormula('=MAX(0,B' + targetRow + '-C' + targetRow + ')');
+      }
+      sh.getRange(targetRow, 5).setValue(notes);
+      updated++;
+    });
+    SpreadsheetApp.flush();
+    return Object.assign({ updated: updated }, kkApiListAccessories_());
   } finally {
     lock.releaseLock();
   }

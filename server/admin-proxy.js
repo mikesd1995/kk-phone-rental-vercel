@@ -37,7 +37,7 @@ function timeoutForAction(action) {
 }
 
 function isReadOnlyAction(action) {
-  return ['snapshot','snapshotHealth','systemHealth','phase1Health'].includes(String(action || '').trim());
+  return ['snapshot','snapshotHealth','systemHealth','phase1Health','listAccessories'].includes(String(action || '').trim());
 }
 
 function logMutation(event, fields) {

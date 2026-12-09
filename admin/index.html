@@ -212,7 +212,7 @@
           <div id="inboxSafetyNotice" class="card inbox-empty"><strong>โหมดปลอดภัย</strong><span>ชื่อโปรไฟล์ LINE จะอัปเดตอัตโนมัติ · การส่งข้อความต้องยืนยันทุกครั้ง · การตอบผ่าน X ยังปิดอยู่</span></div>
           <div class="inbox-layout">
             <div class="card inbox-list-card"><div class="card-head"><div><h2>บทสนทนา</h2><small id="inboxCount">0 รายการ</small><small id="inboxLiveStatus" class="inbox-live-status" data-state="idle">อัปเดตอัตโนมัติทุก 4 วินาที</small></div></div><div id="inboxConversationList" class="inbox-conversation-list"></div></div>
-            <div class="card inbox-thread-card"><div class="card-head inbox-thread-head"><div><h2 id="inboxThreadTitle">เลือกบทสนทนา</h2><small id="inboxThreadMeta">LINE / X</small></div><button class="btn secondary inbox-rename-trigger" type="button" id="inboxRenameBtn" disabled>แก้ชื่อ</button></div><div id="inboxThread" class="inbox-thread"><div class="inbox-placeholder">เลือกบทสนทนาเพื่อดู timeline</div></div><div class="inbox-compose-disabled"><textarea id="inboxComposeText" maxlength="5000" disabled placeholder="เลือกแชท LINE เพื่อพิมพ์ข้อความ"></textarea><button class="btn primary" type="button" id="inboxSendBtn" disabled>ส่งข้อความ</button></div><small id="inboxComposeStatus" class="hint">เลือกแชท LINE เพื่อเริ่มตอบลูกค้า</small>
+            <div class="card inbox-thread-card"><div class="card-head inbox-thread-head"><div><h2 id="inboxThreadTitle">เลือกบทสนทนา</h2><small id="inboxThreadMeta">LINE / X</small></div><div class="inline-actions"><button class="btn primary small" type="button" id="inboxCreateBookingBtn" disabled>สร้าง Booking</button><button class="btn secondary inbox-rename-trigger" type="button" id="inboxRenameBtn" disabled>แก้ชื่อ</button></div></div><div id="inboxThread" class="inbox-thread"><div class="inbox-placeholder">เลือกบทสนทนาเพื่อดู timeline</div></div><div class="inbox-compose-disabled"><textarea id="inboxComposeText" maxlength="5000" disabled placeholder="เลือกแชท LINE เพื่อพิมพ์ข้อความ"></textarea><button class="btn primary" type="button" id="inboxSendBtn" disabled>ส่งข้อความ</button></div><small id="inboxComposeStatus" class="hint">เลือกแชท LINE เพื่อเริ่มตอบลูกค้า</small>
               <div class="inbox-outbound-review" aria-label="ตรวจสอบประวัติส่ง LINE">
                 <button class="btn secondary" type="button" id="inboxOutboundReviewBtn" disabled>ตรวจสถานะส่ง LINE</button>
                 <div id="inboxOutboundReviewPanel" hidden>
@@ -270,10 +270,14 @@
           <div class="card">
             <div class="card-head">
               <div>
-                <h2>Today’s Working</h2>
-                <p class="hint">งานที่ต้องทำวันนี้ ดึงจาก event_date ของ booking และแสดงชื่อรุ่นจาก Model_Master</p>
+                <h2 id="todayHeading">Today’s Working</h2>
+                <p class="hint" id="todaySubtitle">งานที่ต้องทำวันนี้และพรุ่งนี้ ดึงจาก event_date ของ booking และแสดงชื่อรุ่นจาก Model_Master</p>
               </div>
-              <small id="todayCount"></small>
+              <div class="inline-actions today-mode-switch">
+                <button class="btn primary small" type="button" id="todayModeTodayBtn" data-today-mode="today" aria-pressed="true">วันนี้</button>
+                <button class="btn ghost small" type="button" id="todayModeTomorrowBtn" data-today-mode="tomorrow" aria-pressed="false">พรุ่งนี้</button>
+                <small id="todayCount"></small>
+              </div>
             </div>
             <div class="grid stats compact" id="todayStats"></div>
             <div class="table-wrap"><table id="todayTable"></table></div>
@@ -300,6 +304,7 @@
               <label>X / LINE <input name="customer_contact" placeholder="@handle หรือ LINE" /></label>
               <label>เบอร์โทร <input name="customer_phone" inputmode="tel" /></label>
             </div>
+            <div id="bookingCustomerTierHint" class="form-note hidden" aria-live="polite"></div>
             <div class="row two">
               <label>สถานะชำระเงิน (ไม่เก็บมัดจำ)
                 <select name="payment_status"><option value="unpaid">ยังไม่จ่าย · รับเงินตอนส่งเครื่อง</option></select>
@@ -371,6 +376,14 @@
               </label>
               <label>ยอดรับแล้ว <input name="amount_received" type="number" min="0" step="1" /></label>
             </div>
+            <div id="editBookingDiscountBar" class="edit-discount-bar" aria-label="คำนวณยอดรับเงินและส่วนลดด่วน">
+              <small id="editBookingPriceHint">เลือก Booking เพื่อคำนวณยอดรับเงินและส่วนลด</small>
+              <div class="inline-actions">
+                <button class="mini-btn" type="button" data-edit-pay="full">รับเต็มจำนวน</button>
+                <button class="mini-btn" type="button" data-edit-pay="new_40">ลูกค้าใหม่ (-40฿)</button>
+                <button class="mini-btn" type="button" data-edit-pay="review_100">ลูกค้าเก่ารีวิว (-100฿)</button>
+              </div>
+            </div>
             <div class="row three">
               <label>ชื่อลูกค้า <input name="customer_name" required /></label>
               <label>X / LINE <input name="customer_contact" /></label>
@@ -393,6 +406,37 @@
               <label class="readonly-note">คำเตือน
                 <input value="ระบบจะเช็กซ้ำว่า Asset ไม่ถูกจองชนวันเดียวกัน" disabled />
               </label>
+            </div>
+            <div class="row three">
+              <label>สถานะคืนเครื่อง
+                <select name="return_status">
+                  <option value="">ยังไม่คืน</option>
+                  <option value="complete">complete (คืนครบปกติ)</option>
+                  <option value="missing_item">missing_item (อุปกรณ์ไม่ครบ)</option>
+                  <option value="damaged">damaged (เครื่อง/เลนส์มีตำหนิ)</option>
+                </select>
+              </label>
+              <label>สถานะส่งไฟล์
+                <select name="file_transfer_status">
+                  <option value="">ยังไม่เริ่ม</option>
+                  <option value="pending">pending (รออัปโหลด)</option>
+                  <option value="uploading">uploading (กำลังอัปโหลด)</option>
+                  <option value="uploaded">uploaded (อัปโหลดแล้ว)</option>
+                  <option value="sent">sent (ส่งลิงก์ให้ลูกค้าแล้ว)</option>
+                </select>
+              </label>
+              <label>ค่าเสียหาย (฿) <input name="damage_fee" type="number" min="0" step="1" placeholder="0" /></label>
+            </div>
+            <div class="edit-drive-box">
+              <label>ลิงก์ Google Drive สำหรับลูกค้า
+                <input name="drive_link" type="url" placeholder="https://drive.google.com/drive/folders/..." />
+                <small>ใส่ลิงก์ https:// แล้วกดบันทึก จากนั้นกด Copy ข้อความส่งไฟล์ TH/EN ส่งให้ลูกค้าได้ทันที</small>
+              </label>
+              <div class="inline-actions edit-drive-actions">
+                <button class="mini-btn" type="button" id="editOpenDriveBtn">เปิดลิงก์</button>
+                <button class="mini-btn" type="button" id="editCopyDriveThBtn">Copy ส่งไฟล์ (TH)</button>
+                <button class="mini-btn" type="button" id="editCopyDriveEnBtn">Copy Send Files (EN)</button>
+              </div>
             </div>
             <label>หมายเหตุ <textarea name="booking_note" rows="3"></textarea></label>
             <button class="btn secondary" type="submit">บันทึกการแก้ Booking</button>
@@ -755,6 +799,31 @@
               <div class="table-wrap"><table id="assetsTable"></table></div>
             </div>
           </div>
+
+          <div class="card accessory-stock-card" id="accessoryStockCard">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Accessory Stock</span>
+                <h2>สต็อกอุปกรณ์เสริม (06_Accessory_Stock)</h2>
+                <p class="hint">ติดตาม Powerbank, กระเป๋าใส่มือถือ, สายชาร์จ และอุปกรณ์เสริมอื่นๆ โดยคงสูตร available_qty อัตโนมัติใน Sheet</p>
+              </div>
+              <div class="inline-actions">
+                <small id="accessoriesCount"></small>
+                <button class="btn secondary small" type="button" id="accessoriesRefreshBtn">Refresh สต็อก</button>
+              </div>
+            </div>
+            <div id="accessoriesStatus" class="hint">เปิดแท็บมือถือ/เลนส์เพื่อโหลดสต็อกอุปกรณ์เสริม</div>
+            <div class="table-wrap"><table id="accessoriesTable"></table></div>
+            <form class="accessory-add-form" id="accessoryAddForm">
+              <div class="row four">
+                <label>ชื่ออุปกรณ์เสริม <input name="accessory_type" required placeholder="เช่น cable_usbc, tripod" /></label>
+                <label>จำนวนทั้งหมด <input name="total_qty" type="number" min="0" step="1" value="1" required /></label>
+                <label>ชำรุด <input name="damaged_qty" type="number" min="0" step="1" value="0" required /></label>
+                <label>หมายเหตุ <input name="notes" placeholder="เช่น สายชาร์จเร็ว 65W" /></label>
+              </div>
+              <button class="btn secondary small" type="submit">เพิ่ม / อัปเดตอุปกรณ์เสริม</button>
+            </form>
+          </div>
         </section>
 
 
@@ -774,6 +843,18 @@
             <div id="rentalAnalyticsStatus" class="rental-analytics-status">เปิดแท็บรายงานเพื่อโหลด Rental Analytics</div>
             <div id="rentalAnalyticsKpis" class="rental-analytics-kpis"></div>
             <div id="rentalAnalyticsSnapshot" class="rental-analytics-snapshot"></div>
+          </div>
+
+          <div class="card capex-roi-card" id="rentalCapexRoiCard">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Asset Investment · CAPEX &amp; Payback</span>
+                <h2>ความคืบหน้าการคืนทุนอุปกรณ์ (21_Asset_Investment)</h2>
+                <p class="hint">เทียบรายรับจริงจากงานที่ปิดแล้ว (Completed) และคาดการณ์รายรับรวม กับต้นทุนอุปกรณ์ 6 ชุดหลัก (ไม่รวมการขาย PHONE-002 ฿28,700)</p>
+              </div>
+              <span class="pill ok" id="rentalCapexBadge">—</span>
+            </div>
+            <div id="rentalCapexRoiBody" class="capex-roi-body">โหลด Rental Analytics เพื่อคำนวณความคืบหน้าการคืนทุน</div>
           </div>
 
           <div class="grid two-col rental-analytics-grid">
@@ -950,7 +1031,7 @@
 
   <script src="/admin/snapshot-health.js?v=resilience-1"></script>
   <script src="/admin/write-policy.js?v=write-admission-20260924"></script>
-  <script src="/admin/admin.js?v=diagnostic-evidence-authority-20261013-customer-metrics-20261124-crm-targeted-render-20261209-lazy-reports-archive-preflight-1-phase2-links-followup-1"></script>
-  <script src="/admin/inbox-preview.js?v=unified-inbox-v1"></script>
+  <script src="/admin/admin.js?v=diagnostic-evidence-authority-20261013-customer-metrics-20261124-crm-targeted-render-20261209-lazy-reports-archive-preflight-1-phase2-links-followup-1-tier1-tier2-complete-1"></script>
+  <script src="/admin/inbox-preview.js?v=unified-inbox-v1-tier1-tier2-complete-1"></script>
 </body>
 </html>

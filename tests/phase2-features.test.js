@@ -20,7 +20,7 @@ test('Feature 1: storefront modal exposes share-link button and instant SWR deep
   assert.match(script, /function findRequestedEvent\(list\)/);
   assert.match(script, /var swrTarget=findRequestedEvent\(concertsData\)/);
   assert.match(adminJs, /data-copy-event-link="/);
-  assert.match(adminJs, /lang=en&/);
+  assert.match(adminJs, /\/event\/"\+encodeURIComponent\(id\)\+\(lang==="en"\?"\?lang=en":""\)/);
 });
 
 test('Feature 2: expanded Affiliation rules + NFKC normalization classify verified agencies while keeping festivals Unknown', () => {

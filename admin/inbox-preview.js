@@ -101,11 +101,12 @@ function composeState(message){
  if(status)status.textContent=uncertain?'สถานะส่ง LINE ยังไม่ยืนยัน · ตรวจ LINE OA และหลักฐานในระบบก่อนพิจารณาส่งใหม่ ห้ามกดส่งซ้ำโดยไม่ตรวจสอบ':message||(canSend?'พร้อมส่งผ่าน LINE · ต้องยืนยันทุกครั้งก่อนส่ง':(selectedRow&&String(selectedRow.channel||'').toLowerCase()!=='line'?'ยังไม่เปิดส่งสำหรับช่องทางนี้':'เลือกแชท LINE เพื่อเริ่มตอบลูกค้า'));
 }
 function renderThreadHeader(){
- const title=$('#inboxThreadTitle'),meta=$('#inboxThreadMeta'),rename=$('#inboxRenameBtn');
+ const title=$('#inboxThreadTitle'),meta=$('#inboxThreadMeta'),rename=$('#inboxRenameBtn'),createBtn=$('#inboxCreateBookingBtn');
  if(!selectedRow){
   if(title)title.textContent='เลือกบทสนทนา';
   if(meta)meta.textContent='LINE / X';
   if(rename)rename.disabled=true;
+  if(createBtn)createBtn.disabled=true;
   return;
  }
  const custom=hasCustomLabel(selectedRow);
@@ -116,6 +117,7 @@ function renderThreadHeader(){
   meta.textContent=custom&&provider&&provider!==rowLabel(selectedRow)?channel+' · ชื่อโปรไฟล์: '+provider:channel;
  }
  if(rename)rename.disabled=false;
+ if(createBtn)createBtn.disabled=false;
 }
 function renderList(rows){
  const list=$('#inboxConversationList'),count=$('#inboxCount');
@@ -551,6 +553,16 @@ function bind(){
  $('#inboxPrepareRepeatBtn')?.addEventListener('click',prepareIntentionalRepeat);
  $('#inboxComposeText')?.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();sendMessage()}});
  $('#inboxRenameBtn')?.addEventListener('click',openRenameDialog);
+ $('#inboxCreateBookingBtn')?.addEventListener('click',()=>{
+  if(!selectedRow)return;
+  if(typeof window.__kkAdminPrefillBookingFromInbox==='function'){
+   window.__kkAdminPrefillBookingFromInbox({
+    customer_name:rowLabel(selectedRow)||providerLabel(selectedRow)||'',
+    customer_contact:String(selectedRow.external_user_id||'').trim(),
+    contact_channel:String(selectedRow.channel||'').toLowerCase()==='x'?'X':'LINE'
+   });
+  }
+ });
  $('#inboxRenameCancel')?.addEventListener('click',closeRenameDialog);
  $('#inboxRenameCancelBottom')?.addEventListener('click',closeRenameDialog);
  $('#inboxRenameSave')?.addEventListener('click',saveOwnerLabel);

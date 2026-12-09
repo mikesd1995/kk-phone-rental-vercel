@@ -1997,7 +1997,7 @@ document.addEventListener("DOMContentLoaded",function(){
     shareBtn.addEventListener("click",function(e){
       e.preventDefault(); e.stopPropagation();
       if(!activeModalEvent||!activeModalEvent.id)return;
-      var shareUrl=homeUrl()+"?"+(currentLang==="en"?"lang=en&":"")+"event="+encodeURIComponent(activeModalEvent.id);
+      var shareUrl=eventShareUrl(activeModalEvent)+(currentLang==="en"?"?lang=en":"");
       var showCopied=function(){
         shareBtn.classList.add("is-copied");
         shareBtn.textContent=tr("share_copied")+" ✓";

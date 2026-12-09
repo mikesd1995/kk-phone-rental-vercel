@@ -383,7 +383,8 @@ function requestQueryValue(req, key) {
   return '';
 }
 
-function renderEventSharePage(eventId, text) {
+function renderEventSharePage(eventId, text, lang) {
+  const isEn = String(lang || '').trim().toLowerCase() === 'en';
   const rows = parseCsvRows(text);
   const header = (rows[0] || []).map(v => String(v || '').trim());
   const objects = rows.slice(1).map(row => {
@@ -396,16 +397,20 @@ function renderEventSharePage(eventId, text) {
     String(row.action_for_web || '').trim().toLowerCase() !== 'hide'
   ) || null;
   const site = 'https://kk-phone-rental.vercel.app';
-  const target = site + '/?event=' + encodeURIComponent(eventId);
-  const shareUrl = site + '/event/' + encodeURIComponent(eventId);
+  const target = site + '/?event=' + encodeURIComponent(eventId) + (isEn ? '&lang=en' : '');
+  const shareUrl = site + '/event/' + encodeURIComponent(eventId) + (isEn ? '?lang=en' : '');
   const title = event && event.event_name ? event.event_name + ' | KK Phone Rental' : 'KK Phone Rental';
   const desc = event
-    ? [event.event_name, event.event_date_text ? 'วันที่ ' + event.event_date_text : '', event.venue ? 'ที่ ' + event.venue : '', 'ดูรายละเอียดและจองผ่าน LINE OA กับ KK Phone Rental'].filter(Boolean).join(' · ').slice(0, 280)
-    : 'เช่ามือถือสำหรับคอนเสิร์ต แฟนมีท และอีเวนต์ ดูคิวว่างและจองผ่าน LINE OA';
+    ? (isEn
+      ? [event.event_name, event.event_date_text ? 'Date: ' + event.event_date_text : '', event.venue ? 'Venue: ' + event.venue : '', 'Check live availability and book via LINE OA with KK Phone Rental'].filter(Boolean).join(' · ').slice(0, 280)
+      : [event.event_name, event.event_date_text ? 'วันที่ ' + event.event_date_text : '', event.venue ? 'ที่ ' + event.venue : '', 'ดูรายละเอียดและจองผ่าน LINE OA กับ KK Phone Rental'].filter(Boolean).join(' · ').slice(0, 280))
+    : (isEn
+      ? 'Phone & telephoto lens rental for concerts and fan meets in Thailand. Check live slots and book via LINE OA.'
+      : 'เช่ามือถือสำหรับคอนเสิร์ต แฟนมีท และอีเวนต์ ดูคิวว่างและจองผ่าน LINE OA');
   const image = event && String(event.poster_image_url || '').trim()
     ? String(event.poster_image_url).trim()
     : site + '/assets/kk-brand-hero-final-20260920.png';
-  return '<!doctype html><html lang="th"><head>' +
+  return '<!doctype html><html lang="' + (isEn ? 'en' : 'th') + '"><head>' +
     '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta name="robots" content="noindex,follow">' +
     '<title>' + escapeHtml(title) + '</title>' +
@@ -414,7 +419,7 @@ function renderEventSharePage(eventId, text) {
     '<meta http-equiv="refresh" content="0;url=' + escapeHtml(target) + '">' +
     '<meta property="og:type" content="website">' +
     '<meta property="og:site_name" content="KK Phone Rental">' +
-    '<meta property="og:locale" content="th_TH">' +
+    '<meta property="og:locale" content="' + (isEn ? 'en_US' : 'th_TH') + '">' +
     '<meta property="og:title" content="' + escapeHtml(title) + '">' +
     '<meta property="og:description" content="' + escapeHtml(desc) + '">' +
     '<meta property="og:url" content="' + escapeHtml(shareUrl) + '">' +
@@ -423,7 +428,7 @@ function renderEventSharePage(eventId, text) {
     '<meta name="twitter:title" content="' + escapeHtml(title) + '">' +
     '<meta name="twitter:description" content="' + escapeHtml(desc) + '">' +
     '<meta name="twitter:image" content="' + escapeHtml(image) + '">' +
-    '</head><body><p>กำลังเปิดรายละเอียดงาน… <a href="' + escapeHtml(target) + '">เปิด KK Phone Rental</a></p></body></html>';
+    '</head><body><p>' + (isEn ? 'Opening event details… ' : 'กำลังเปิดรายละเอียดงาน… ') + '<a href="' + escapeHtml(target) + '">' + (isEn ? 'Open KK Phone Rental' : 'เปิด KK Phone Rental') + '</a></p></body></html>';
 }
 
 const PUBLIC_FEED_HEADERS=Object.freeze({
@@ -688,9 +693,10 @@ module.exports = async function handler(req, res) {
   }
   res.setHeader('Server-Timing', timings.join(', '));
   if (eventShareId) {
+    const shareLang = String(requestQueryValue(req, 'lang') || '').trim().toLowerCase() === 'en' ? 'en' : 'th';
     res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
     res.setHeader('X-Robots-Tag', 'noindex, follow');
-    return send(res, 200, renderEventSharePage(eventShareId, text), 'text/html; charset=utf-8');
+    return send(res, 200, renderEventSharePage(eventShareId, text, shareLang), 'text/html; charset=utf-8');
   }
   if (sheet === '09_Web_Packages') {
     res.setHeader('X-KK-Package-Price-Source', '09_Web_Packages-direct-no-proxy-override');

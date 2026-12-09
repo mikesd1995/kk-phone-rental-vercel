@@ -34,7 +34,8 @@
     actionLimit:60, eventLimit:50, bookingLimit:50, pricingLimit:120,
     eventControlLimit:30, eventControlFilter:"needs_action", eventControlSearch:"",
     eventControlMonth:safeSessionGet("kk_admin_event_control_month") || "", eventControlSort:"date_asc",
-    eventControlSelectedOnly:false, eventControlSelected:new Set(), lastUndo:null, mutationAction:""
+    eventControlSelectedOnly:false, eventControlSelected:new Set(), lastUndo:null, mutationAction:"",
+    todayMode:"today", accessories:[], accessoriesLoaded:false, accessoriesLoading:false, accessoriesError:""
   };
   const OPERATION_FILTERS = [
     ["all","ทั้งหมด"], ["today","วันนี้"], ["tomorrow","พรุ่งนี้"], ["week","7 วัน"],
@@ -353,6 +354,7 @@
     }
     if(scroll) window.scrollTo({top:0,behavior:"smooth"});
     if(id==="reports" && state.data && !snapshotState.stale && state.rentalAnalyticsSnapshot!==state.data) void loadRentalAnalytics();
+    if(id==="assets" && state.pin && !state.accessoriesLoaded && !state.accessoriesLoading) void loadAccessories();
     return true;
   }
   function setBusy(btn, busy){
@@ -871,16 +873,35 @@
     if(!issues.length) issues.push({type:'ok', text:'ข้อมูลหลักครบ ไม่มีรายการเสี่ยงเด่นจาก booking ปัจจุบัน'});
     return issues;
   }
-  function crmLineMessage(b, type){
-    const name=b.customer_name || 'คุณลูกค้า';
+  function crmLineMessage(b, type, lang){
+    const isEn=String(lang||"th").toLowerCase()==="en";
+    const name=b.customer_name || (isEn ? 'Customer' : 'คุณลูกค้า');
     const event=b.event_name || b.event_id || '-';
     const date=fmtDate(b.event_date) || '-';
-    const pickup=fmtPickupTime(b.pickup_time) || '-';
+    const pickup=fmtPickupTime(b.pickup_time) || 'TBD';
+    const drive=String(b.drive_link || '').trim();
+    if(isEn){
+      if(type==='payment') return `Hello ${name}, confirming payment for ${event} (${date}). Full payment is collected at physical handover — no deposit is required.`;
+      if(type==='pickup') return `Hello ${name}, confirming equipment handover for ${event} on ${date} at ${pickup}. See you there!`;
+      if(type==='return') return `Hello ${name}, after ${event}, please return the device at our meeting point so our staff can inspect the phone/lens before closing your booking.`;
+      if(type==='upload') return drive
+        ? `Hello ${name}, your files from ${event} (${date}) are ready on Google Drive:\n${drive}\nPlease download within 30 days. Thank you for renting with KK Phone Rental!`
+        : `Hello ${name}, we are uploading your photos/videos from ${event} (${date}). We will send your Google Drive link as soon as it is ready.`;
+      if(type==='close') return drive
+        ? `Hello ${name}, your Google Drive link for ${event} is ready:\n${drive}\nPlease download within 30 days. Thank you so much for renting with KK Phone Rental!`
+        : `Hello ${name}, we have sent the Google Drive file link for ${event}. Thank you so much for renting with KK Phone Rental!`;
+      if(type==='prep') return `Hello ${name}, confirming your booking for ${event} on ${date} (pick-up time: ${pickup}).`;
+      return `Hello ${name}, booking summary for ${event} on ${date} (pick-up time: ${pickup}).`;
+    }
     if(type==='payment') return `สวัสดีค่ะ ${name} ยืนยันชำระค่าเช่างาน ${event} วันที่ ${date} โดยชำระเต็มจำนวนตอนรับเครื่องตามนัดนะคะ ร้านไม่เก็บมัดจำค่ะ`;
     if(type==='pickup') return `สวัสดีค่ะ ${name} ยืนยันนัดรับเครื่องสำหรับงาน ${event} วันที่ ${date} เวลา ${pickup} นะคะ`;
     if(type==='return') return `สวัสดีค่ะ ${name} หลังจบงาน ${event} รบกวนคืนเครื่องตามจุดนัดหมาย และรอแอดมินตรวจเครื่อง/เลนส์ก่อนปิดงานนะคะ`;
-    if(type==='upload') return `สวัสดีค่ะ ${name} แอดมินกำลังอัปโหลดไฟล์จากงาน ${event} วันที่ ${date} ให้นะคะ หากเสร็จแล้วจะส่งลิงก์ Google Drive ให้ค่ะ`;
-    if(type==='close') return `สวัสดีค่ะ ${name} แอดมินส่งลิงก์ไฟล์งาน ${event} เรียบร้อยแล้วค่ะ ขอบคุณมากนะคะ`;
+    if(type==='upload') return drive
+      ? `สวัสดีค่ะ ${name} ไฟล์ภาพ/วิดีโองาน ${event} วันที่ ${date} อัปโหลดเรียบร้อยแล้วนะคะ:\n${drive}\nรบกวนดาวน์โหลดภายใน 30 วันนะคะ ขอบคุณที่ใช้บริการ KK Phone Rental ค่ะ`
+      : `สวัสดีค่ะ ${name} แอดมินกำลังอัปโหลดไฟล์จากงาน ${event} วันที่ ${date} ให้นะคะ หากเสร็จแล้วจะส่งลิงก์ Google Drive ให้ค่ะ`;
+    if(type==='close') return drive
+      ? `สวัสดีค่ะ ${name} แอดมินส่งลิงก์ไฟล์งาน ${event} เรียบร้อยแล้วนะคะ:\n${drive}\nรบกวนดาวน์โหลดภายใน 30 วันนะคะ ขอบคุณมากค่ะ`
+      : `สวัสดีค่ะ ${name} แอดมินส่งลิงก์ไฟล์งาน ${event} เรียบร้อยแล้วค่ะ ขอบคุณมากนะคะ`;
     if(type==='prep') return `สวัสดีค่ะ ${name} แอดมินขอยืนยัน booking งาน ${event} วันที่ ${date} เวลารับ ${pickup} นะคะ`;
     return `สวัสดีค่ะ ${name} ขอสรุป booking งาน ${event} วันที่ ${date} เวลารับ ${pickup} ค่ะ`;
   }
@@ -919,7 +940,8 @@
     if(st==='returned') buttons.push(`<button class="mini-btn" type="button" data-quick-action="uploaded" data-row="${esc(r.row_number)}">อัปโหลดแล้ว</button>`);
     if(st==='uploaded') buttons.push(`<button class="mini-btn" type="button" data-quick-action="completed" data-row="${esc(r.row_number)}">ปิดงาน</button>`);
     if(!['returned','uploaded','completed'].includes(st)) buttons.push(`<button class="mini-btn warn-soft" type="button" data-quick-action="no_show" data-row="${esc(r.row_number)}">No-show</button>`);
-    buttons.push(`<button class="mini-btn" type="button" data-copy-line="${esc(r.type)}" data-row="${esc(r.row_number)}">LINE</button>`);
+    buttons.push(`<button class="mini-btn" type="button" data-copy-line="${esc(r.type)}" data-lang="th" data-row="${esc(r.row_number)}">LINE TH</button>`);
+    buttons.push(`<button class="mini-btn" type="button" data-copy-line="${esc(r.type)}" data-lang="en" data-row="${esc(r.row_number)}">LINE EN</button>`);
     return `<div class="inline-actions">${buttons.join('')}</div>`;
   }
   function lifecycleTimeline(bookings){
@@ -1253,6 +1275,35 @@
       const notes=Array.isArray(d.definitions)?d.definitions:[];
       q.innerHTML=notes.map((text,i)=>`<div class="insight-item ${i===0?'ok':''}"><strong>${i===0?'หลักการนับ':'หมายเหตุ '+i}</strong><span>${esc(text)}</span></div>`).join("");
     }
+    renderCapexRoiCard(m);
+  }
+  const CAPEX_BASELINE_THB = 200470;
+  function renderCapexRoiCard(m){
+    const body=$("#rentalCapexRoiBody"), badge=$("#rentalCapexBadge");
+    if(!body) return;
+    const actual=toNum(m && m.actual_revenue);
+    const forecast=toNum(m && m.forecast_revenue);
+    const actualPct=CAPEX_BASELINE_THB>0 ? Math.min(100,(actual/CAPEX_BASELINE_THB)*100) : 0;
+    const forecastPct=CAPEX_BASELINE_THB>0 ? Math.min(100,(forecast/CAPEX_BASELINE_THB)*100) : 0;
+    const remActual=Math.max(0, CAPEX_BASELINE_THB - actual);
+    const remForecast=Math.max(0, CAPEX_BASELINE_THB - forecast);
+    if(badge) badge.textContent=`คืนทุนแล้ว ${actualPct.toFixed(1)}% (Actual)`;
+    body.innerHTML=`
+      <div class="capex-roi-grid">
+        <div class="capex-roi-metric"><strong>${esc(money(CAPEX_BASELINE_THB))}฿</strong><span>ต้นทุนอุปกรณ์รวม 6 ชุด (21_Asset_Investment)</span></div>
+        <div class="capex-roi-metric"><strong>${esc(money(actual))}฿ (${actualPct.toFixed(1)}%)</strong><span>รายรับจริง · งาน Completed</span></div>
+        <div class="capex-roi-metric"><strong>${esc(money(remActual))}฿</strong><span>คงเหลือถึงจุดคุ้มทุน (จากรายรับจริง)</span></div>
+        <div class="capex-roi-metric"><strong>${esc(money(forecast))}฿ (${forecastPct.toFixed(1)}%)</strong><span>คาดการณ์รวม · เหลือ ${esc(money(remForecast))}฿</span></div>
+      </div>
+      <div class="capex-roi-track" role="progressbar" aria-valuenow="${actualPct.toFixed(1)}" aria-valuemin="0" aria-valuemax="100" aria-label="ความคืบหน้าการคืนทุน">
+        <div class="capex-roi-fill-forecast" style="width:${forecastPct.toFixed(1)}%"></div>
+        <div class="capex-roi-fill-actual" style="width:${actualPct.toFixed(1)}%"></div>
+      </div>
+      <div class="capex-roi-legend">
+        <span>🟢 Actual Payback: ${actualPct.toFixed(1)}%</span>
+        <span>🔵 Forecast (รวม Active): ${forecastPct.toFixed(1)}%</span>
+        <span>หมายเหตุ: เทียบรายรับค่าเช่าขั้นต้นกับ CAPEX อุปกรณ์ 6 ชุดหลัก (ไม่หักค่าใช้จ่ายหน้างาน และไม่รวมยอดขาย PHONE-002 ฿28,700)</span>
+      </div>`;
   }
   async function rentalAnalyticsApi(){
     const res=await fetch("/api/kk-rental-dashboard",{
@@ -2068,6 +2119,53 @@
     set("active", p.active===false ? "false" : "true");
   }
 
+  function bookingQuotedPrice(b){
+    if(!b || !state.data) return 0;
+    if(toNum(b.package_price)>0) return toNum(b.package_price);
+    const eventId=String(b.event_id||"").trim();
+    const pkgType=String(b.package_type||"").toLowerCase().trim();
+    const pkgDisp=String(b.package_display||"").toLowerCase().trim();
+    const webRows=(state.data.web_packages||[]).filter(p=>String(p.event_id||"").trim()===eventId);
+    const wp=webRows.find(p=>String(p.model_display||"").toLowerCase().trim()===pkgDisp)
+      || webRows.find(p=>String(p.package_type||"").toLowerCase().trim()===pkgType);
+    if(wp && toNum(wp.price)>0) return toNum(wp.price);
+    const pkg=(state.data.packages||[]).find(p=>String(p.display_name||"").toLowerCase().trim()===pkgDisp)
+      || (state.data.packages||[]).find(p=>String(p.package_type||"").toLowerCase().trim()===pkgType);
+    return pkg ? toNum(pkg.standard_price) : 0;
+  }
+
+  function updateBookingCustomerTierHint(){
+    const box=$("#bookingCustomerTierHint");
+    const form=$("#bookingForm");
+    if(!box || !form) return;
+    const name=String(form.elements.customer_name && form.elements.customer_name.value || "").trim().toLowerCase();
+    const contact=String(form.elements.customer_contact && form.elements.customer_contact.value || "").trim().toLowerCase();
+    const phone=String(form.elements.customer_phone && form.elements.customer_phone.value || "").replace(/\D+/g,"");
+    if(!name && !contact && !phone){
+      box.classList.add("hidden");
+      box.textContent="";
+      return;
+    }
+    const rows=state.data ? customerHistoryRows(crmBookingRows(), crmArchiveReady()?[]:(state.data.customers||[])) : [];
+    const match=rows.find(c=>{
+      const cPhone=String(c.customer_phone||"").replace(/\D+/g,"");
+      const cContact=String(c.customer_contact||"").trim().toLowerCase();
+      const cName=String(c.customer_name||"").trim().toLowerCase();
+      if(phone && phone.length>=7 && cPhone && cPhone===phone) return true;
+      if(contact && contact.length>=3 && cContact && cContact===contact) return true;
+      if(name && name.length>=2 && cName && cName===name) return true;
+      return false;
+    });
+    box.classList.remove("hidden");
+    if(match && toNum(match.rental_count)>0){
+      box.className="form-note ok-note";
+      box.textContent=`⭐ ลูกค้าเก่า (${match.customer_name || name}) · เคยเช่าสำเร็จ ${toNum(match.rental_count)} ครั้ง · สิทธิ์ส่วนลดรีวิว -100฿ (ใช้ตอนรับเงินหน้างาน)`;
+    }else{
+      box.className="form-note";
+      box.textContent="✨ ลูกค้าใหม่ · สิทธิ์ส่วนลดแรกเข้า -40฿ (กดใช้ได้ในหน้าแก้ Booking ตอนรับเงินหน้างาน)";
+    }
+  }
+
   function populateBookingEditForm(){
     const form=$("#bookingEditForm");
     if(!form || !state.data) return;
@@ -2088,8 +2186,10 @@
     const b=preserved || null;
     state.editBookingId=b ? String(b.booking_id||"").trim() : "";
     const set=(name,val)=>{ if(form.elements[name]) form.elements[name].value=val==null?"":val; };
+    const priceHint=$("#editBookingPriceHint");
     if(!b){
-      ["booking_status","customer_name","customer_contact","customer_phone","contact_channel","payment_status","amount_received","pickup_time","phone_asset_id","lens_asset_id","booking_note"].forEach(k=>set(k,""));
+      ["booking_status","customer_name","customer_contact","customer_phone","contact_channel","payment_status","amount_received","pickup_time","phone_asset_id","lens_asset_id","return_status","file_transfer_status","drive_link","damage_fee","booking_note"].forEach(k=>set(k,""));
+      if(priceHint) priceHint.textContent="เลือก Booking เพื่อคำนวณยอดรับเงินและส่วนลด";
       return;
     }
     set("booking_status", b.booking_status || "confirmed");
@@ -2102,7 +2202,17 @@
     set("pickup_time", fmtPickupTime(b.pickup_time));
     set("phone_asset_id", b.phone_asset_id || "");
     set("lens_asset_id", b.lens_asset_id || "");
+    set("return_status", b.return_status || "");
+    set("file_transfer_status", b.file_transfer_status || "");
+    set("drive_link", b.drive_link || "");
+    set("damage_fee", b.damage_fee || 0);
     set("booking_note", b.note || "");
+    const quoted=bookingQuotedPrice(b);
+    if(priceHint){
+      priceHint.textContent=quoted>0
+        ? `ราคาแพ็กเกจ: ${money(quoted)}฿ · ยอดรับแล้วปัจจุบัน: ${money(b.amount_received||0)}฿ (กดปุ่มเพื่อคำนวณอัตโนมัติ)`
+        : `ยังไม่มีราคาอ้างอิงแพ็กเกจ · ยอดรับแล้วปัจจุบัน: ${money(b.amount_received||0)}฿`;
+    }
   }
 
   function directPhase1ActionAvailable(action){
@@ -2848,16 +2958,35 @@
       {label:"CRM",render:r=>`<button class="mini-btn" type="button" data-customer-key="${esc(bookingCustomerKey(r))}">ดูประวัติ</button>`}
     ], bookingRows.slice(0,state.bookingLimit));
 
+    const todayKey=String(d.today_key || KKSnapshotHealth.bangkokDay() || "").slice(0,10);
+    const tomorrowKey=(()=>{
+      const p=parseLocalDate(todayKey);
+      if(!p) return "";
+      const next=new Date(p.getFullYear(), p.getMonth(), p.getDate()+1);
+      return `${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,"0")}-${String(next.getDate()).padStart(2,"0")}`;
+    })();
+    const tomorrow=bookings
+      .filter(b=>dateToInput(b.event_date)===tomorrowKey && !["cancelled","completed","no_show"].includes(String(b.booking_status||"").toLowerCase()))
+      .sort((a,b)=>String(fmtPickupTime(a.pickup_time)||"99:99").localeCompare(String(fmtPickupTime(b.pickup_time)||"99:99")));
+    const isTomorrow=state.todayMode==="tomorrow";
+    const activeDayRows=isTomorrow ? tomorrow : today;
+    const activeDayKey=isTomorrow ? tomorrowKey : todayKey;
+    const activeDayLabel=isTomorrow ? "พรุ่งนี้" : "วันนี้";
+    const unpaidActiveDay=activeDayRows.filter(b=>String(b.payment_status||"").toLowerCase()!=="paid").length;
+    const todayBtn=$("#todayModeTodayBtn"), tomorrowBtn=$("#todayModeTomorrowBtn"), todayHeading=$("#todayHeading");
+    if(todayBtn){ todayBtn.className=`btn ${!isTomorrow?'primary':'ghost'} small`; todayBtn.setAttribute("aria-pressed", String(!isTomorrow)); todayBtn.textContent=`วันนี้ (${today.length})`; }
+    if(tomorrowBtn){ tomorrowBtn.className=`btn ${isTomorrow?'primary':'ghost'} small`; tomorrowBtn.setAttribute("aria-pressed", String(isTomorrow)); tomorrowBtn.textContent=`พรุ่งนี้ (${tomorrow.length})`; }
+    if(todayHeading) todayHeading.textContent=isTomorrow ? "Tomorrow’s Prep · เตรียมเครื่องพรุ่งนี้" : "Today’s Working · งานวันนี้";
     const todayStats=$("#todayStats");
     if(todayStats){
       todayStats.innerHTML=[
-        [today.length,"Booking วันนี้"],
-        [today.filter(b=>["pending","confirmed","prepared"].includes(String(b.booking_status||"").toLowerCase())).length,"เตรียม/ส่งมอบ"],
-        [today.filter(b=>String(b.booking_status||"").toLowerCase()==="picked_up").length,"รอรับคืน"],
-        [unpaidToday,"ยังไม่ paid"]
+        [activeDayRows.length,`Booking ${activeDayLabel}`],
+        [activeDayRows.filter(b=>["pending","confirmed","prepared"].includes(String(b.booking_status||"").toLowerCase())).length,"เตรียม/ส่งมอบ"],
+        [activeDayRows.filter(b=>String(b.booking_status||"").toLowerCase()==="picked_up").length,"รอรับคืน"],
+        [unpaidActiveDay,"ยังไม่ paid"]
       ].map(s=>`<div class="card stat"><strong>${esc(s[0])}</strong><span>${esc(s[1])}</span></div>`).join('');
     }
-    if($("#todayCount")) $("#todayCount").textContent=(d.today_key?("วันที่ "+fmtDate(d.today_key)+" · "):"")+today.length+" รายการ";
+    if($("#todayCount")) $("#todayCount").textContent=(activeDayKey?("วันที่ "+fmtDate(activeDayKey)+" · "):"")+activeDayRows.length+" รายการ";
     table($("#todayTable"),[
       {label:"งาน",render:r=>esc(r.event_name || r.event_id || "")},
       {label:"ลูกค้า",key:"customer_name"},
@@ -2867,8 +2996,9 @@
       {label:"Pickup",render:r=>esc(fmtPickupTime(r.pickup_time) || "-")},
       {label:"Payment",render:r=>`<span class="pill ${String(r.payment_status).toLowerCase()==='paid'?'ok':'bad'}">${esc(r.payment_status||'')}</span>`},
       {label:"สิ่งที่ต้องทำ",key:"work_task"},
+      {label:"Action",render:r=>`<div class="inline-actions"><button class="mini-btn" type="button" data-edit-booking-row="${esc(r.row_number)}">แก้</button><button class="mini-btn" type="button" data-copy-line="pickup" data-lang="th" data-row="${esc(r.row_number)}">LINE TH</button><button class="mini-btn" type="button" data-copy-line="pickup" data-lang="en" data-row="${esc(r.row_number)}">LINE EN</button></div>`},
       {label:"Note",key:"note"}
-    ], today);
+    ], activeDayRows);
 
     $("#assetsCount").textContent=assets.length+" รายการ";
     const assetStatusOptions=["available","repair","inactive"];
@@ -2907,6 +3037,7 @@
     renderPricingCenter(d);
     renderRentalAnalytics();
     renderEventControlCenter();
+    renderAccessories();
 
     const setMore=(id,shown,total)=>{
       const btn=$(id);
@@ -3307,7 +3438,7 @@
         const id=copyLink.getAttribute("data-copy-event-link")||"";
         const lang=copyLink.getAttribute("data-lang")==="en"?"en":"th";
         if(id){
-          const url=window.location.origin+"/?"+(lang==="en"?"lang=en&":"")+"event="+encodeURIComponent(id);
+          const url=window.location.origin+"/event/"+encodeURIComponent(id)+(lang==="en"?"?lang=en":"");
           try{ await navigator.clipboard.writeText(url); showNotice("คัดลอกลิงก์จอง ("+lang.toUpperCase()+") แล้ว"); }
           catch(_){ showNotice("ลิงก์จอง ("+lang.toUpperCase()+"): "+url,"warn"); }
         }
@@ -3450,9 +3581,58 @@
         ev.preventDefault(); ev.stopPropagation();
         const b=findBookingByRow(copyBtn.getAttribute("data-row"));
         if(!b) return showNotice("ไม่พบ booking สำหรับ copy message", "bad");
-        const msg=crmLineMessage(b, copyBtn.getAttribute("data-copy-line"));
-        try{ await navigator.clipboard.writeText(msg); showNotice("Copy ข้อความ LINE แล้ว"); }
+        const lang=copyBtn.getAttribute("data-lang") || "th";
+        const msg=crmLineMessage(b, copyBtn.getAttribute("data-copy-line"), lang);
+        try{ await navigator.clipboard.writeText(msg); showNotice(`Copy ข้อความ LINE (${lang.toUpperCase()}) แล้ว`); }
         catch(_){ showNotice(msg, "warn"); }
+        return;
+      }
+      const todayModeBtn=ev.target.closest("[data-today-mode]");
+      if(todayModeBtn){
+        ev.preventDefault();
+        state.todayMode=todayModeBtn.getAttribute("data-today-mode")==="tomorrow" ? "tomorrow" : "today";
+        render();
+        return;
+      }
+      const payPresetBtn=ev.target.closest("[data-edit-pay]");
+      if(payPresetBtn){
+        ev.preventDefault();
+        const form=$("#bookingEditForm");
+        const rowNum=form && form.elements.row_number ? form.elements.row_number.value : "";
+        const b=findBookingByRow(rowNum);
+        if(!b) return showNotice("กรุณาเลือก Booking ก่อนคำนวณยอดรับเงิน", "warn");
+        const base=bookingQuotedPrice(b);
+        if(base<=0) return showNotice("ไม่พบราคาอ้างอิงแพ็กเกจ กรุณากรอกยอดรับเงินเอง", "warn");
+        const mode=payPresetBtn.getAttribute("data-edit-pay");
+        const discount=mode==="review_100" ? 100 : (mode==="new_40" ? 40 : 0);
+        const net=Math.max(0, base - discount);
+        if(form.elements.payment_status) form.elements.payment_status.value="paid";
+        if(form.elements.amount_received) form.elements.amount_received.value=String(net);
+        showNotice(`คำนวณยอดรับแล้ว: ${money(net)}฿${discount?` (ส่วนลด -${discount}฿)`:''} · อย่าลืมกดบันทึกการแก้ Booking`);
+        return;
+      }
+      const saveAccBtn=ev.target.closest("[data-save-accessory]");
+      if(saveAccBtn){
+        ev.preventDefault();
+        const tr=saveAccBtn.closest("tr");
+        const type=saveAccBtn.getAttribute("data-save-accessory");
+        if(!tr || !type) return;
+        const totalEl=tr.querySelector("[data-acc-total]");
+        const dmgEl=tr.querySelector("[data-acc-damaged]");
+        const notesEl=tr.querySelector("[data-acc-notes]");
+        setBusy(saveAccBtn, true);
+        try{
+          const res=await api("updateAccessoryStock", {
+            accessory_type: type,
+            total_qty: Number(totalEl ? totalEl.value : 0),
+            damaged_qty: Number(dmgEl ? dmgEl.value : 0),
+            notes: String(notesEl ? notesEl.value : "")
+          });
+          state.accessories=Array.isArray(res.accessories) ? res.accessories : state.accessories;
+          state.accessoriesLoaded=true;
+          renderAccessories();
+          showNotice(`บันทึกสต็อก ${type} สำเร็จ`);
+        }catch(e){ showNotice(e.message,"bad"); }finally{ setBusy(saveAccBtn, false); }
         return;
       }
       const quick=ev.target.closest("[data-quick-action]");
@@ -3500,6 +3680,53 @@
     if(bookingPackageSelect) bookingPackageSelect.addEventListener("change", autofillBookingAmountFromPackage);
     const bookingAmountInput=$("#bookingForm input[name='amount_received']");
     if(bookingAmountInput) bookingAmountInput.addEventListener("input", ()=>updateBookingAmountHint(bookingSelectedPackagePrice()));
+    ["customer_name","customer_contact","customer_phone"].forEach(name=>{
+      const el=$(`#bookingForm input[name='${name}']`);
+      if(el) el.addEventListener("input", updateBookingCustomerTierHint);
+    });
+    const openDriveBtn=$("#editOpenDriveBtn");
+    if(openDriveBtn) openDriveBtn.addEventListener("click", ()=>{
+      const form=$("#bookingEditForm");
+      const url=String(form && form.elements.drive_link && form.elements.drive_link.value || "").trim();
+      if(!/^https:\/\//i.test(url)) return showNotice("กรุณากรอกลิงก์ Google Drive ที่ขึ้นต้นด้วย https:// ก่อน", "warn");
+      window.open(url, "_blank", "noopener,noreferrer");
+    });
+    const copyDriveMsg=async lang=>{
+      const form=$("#bookingEditForm");
+      const rowNum=form && form.elements.row_number ? form.elements.row_number.value : "";
+      const b=findBookingByRow(rowNum);
+      if(!b) return showNotice("กรุณาเลือก Booking ก่อน", "warn");
+      const draft=Object.assign({}, b, { drive_link: String(form.elements.drive_link && form.elements.drive_link.value || b.drive_link || "").trim() });
+      const msg=crmLineMessage(draft, "close", lang);
+      try{ await navigator.clipboard.writeText(msg); showNotice(`Copy ข้อความส่งไฟล์ (${lang.toUpperCase()}) แล้ว`); }
+      catch(_){ showNotice(msg, "warn"); }
+    };
+    const copyDriveThBtn=$("#editCopyDriveThBtn");
+    if(copyDriveThBtn) copyDriveThBtn.addEventListener("click", ()=>copyDriveMsg("th"));
+    const copyDriveEnBtn=$("#editCopyDriveEnBtn");
+    if(copyDriveEnBtn) copyDriveEnBtn.addEventListener("click", ()=>copyDriveMsg("en"));
+    const accRefreshBtn=$("#accessoriesRefreshBtn");
+    if(accRefreshBtn) accRefreshBtn.addEventListener("click", ()=>loadAccessories());
+    const accAddForm=$("#accessoryAddForm");
+    if(accAddForm) accAddForm.addEventListener("submit", async ev=>{
+      ev.preventDefault();
+      const btn=ev.submitter;
+      setBusy(btn, true);
+      try{
+        const payload=formData(ev.target);
+        const res=await api("updateAccessoryStock", {
+          accessory_type: payload.accessory_type,
+          total_qty: Number(payload.total_qty || 0),
+          damaged_qty: Number(payload.damaged_qty || 0),
+          notes: payload.notes || ""
+        });
+        state.accessories=Array.isArray(res.accessories) ? res.accessories : [];
+        state.accessoriesLoaded=true;
+        ev.target.reset();
+        renderAccessories();
+        showNotice(`บันทึกอุปกรณ์เสริม ${payload.accessory_type} สำเร็จ`);
+      }catch(e){ showNotice(e.message,"bad"); }finally{ setBusy(btn, false); }
+    });
     const eventUpdateSelect=$("#eventUpdateForm select[name='event_id']");
     if(eventUpdateSelect) eventUpdateSelect.addEventListener("change", populateEventUpdateForm);
     const packageUpdateSelect=$("#packageUpdateForm select[name='template_id']");
@@ -3800,6 +4027,68 @@
       showAdminClientRecovery(id,"async");
       showNotice(`Admin async error ${id} · กด “ลองโหลดข้อมูลใหม่” ก่อน Refresh ทั้งหน้า`,"bad");
     });
+  }
+  function renderAccessories(){
+    const statusEl=$("#accessoriesStatus"), countEl=$("#accessoriesCount"), tableEl=$("#accessoriesTable");
+    if(!tableEl) return;
+    if(state.accessoriesLoading){
+      if(statusEl) statusEl.textContent="กำลังโหลดสต็อกอุปกรณ์เสริมจาก 06_Accessory_Stock...";
+      return;
+    }
+    if(state.accessoriesError){
+      if(statusEl) statusEl.textContent="โหลดสต็อกอุปกรณ์เสริมไม่สำเร็จ: "+state.accessoriesError;
+      return;
+    }
+    const rows=Array.isArray(state.accessories) ? state.accessories : [];
+    if(countEl) countEl.textContent=rows.length+" รายการ";
+    if(statusEl){
+      statusEl.textContent=state.accessoriesLoaded
+        ? (rows.length ? "แก้ไขจำนวนทั้งหมด/ชำรุด แล้วกดบันทึกในแต่ละแถวได้เลย (พร้อมใช้งานคำนวณอัตโนมัติใน Sheet)" : "ยังไม่มีรายการอุปกรณ์เสริมใน 06_Accessory_Stock")
+        : "เปิดแท็บมือถือ/เลนส์หรือกด Refresh สต็อก เพื่อโหลดรายการอุปกรณ์เสริม";
+    }
+    table(tableEl, [
+      {label:"อุปกรณ์เสริม",render:r=>`<strong>${esc(r.accessory_type)}</strong>`},
+      {label:"ทั้งหมด",render:r=>`<input class="mini-input" type="number" min="0" step="1" data-acc-total value="${esc(r.total_qty)}" style="width:74px" />`},
+      {label:"ชำรุด",render:r=>`<input class="mini-input" type="number" min="0" step="1" data-acc-damaged value="${esc(r.damaged_qty)}" style="width:74px" />`},
+      {label:"พร้อมใช้",render:r=>`<span class="pill ${toNum(r.available_qty)>0?'ok':'bad'}">${esc(r.available_qty)}</span>`},
+      {label:"หมายเหตุ",render:r=>`<input class="mini-input" type="text" data-acc-notes value="${esc(r.notes||'')}" style="min-width:140px" />`},
+      {label:"Action",render:r=>`<button class="mini-btn" type="button" data-save-accessory="${esc(r.accessory_type)}">บันทึก</button>`}
+    ], rows);
+  }
+  async function loadAccessories(){
+    if(!state.pin || state.accessoriesLoading) return;
+    state.accessoriesLoading=true;
+    state.accessoriesError="";
+    renderAccessories();
+    try{
+      const res=await api("listAccessories", {});
+      state.accessories=Array.isArray(res.accessories) ? res.accessories : [];
+      state.accessoriesLoaded=true;
+    }catch(err){
+      state.accessoriesError=err && err.message ? err.message : String(err);
+    }finally{
+      state.accessoriesLoading=false;
+      renderAccessories();
+    }
+  }
+  if(typeof window!=="undefined"){
+    window.__kkAdminPrefillBookingFromInbox=function(info){
+      const data=info||{};
+      activateTab("booking",{scroll:true,writeHash:true});
+      const form=$("#bookingForm");
+      if(!form) return;
+      if(form.elements.customer_name && data.customer_name) form.elements.customer_name.value=String(data.customer_name).trim();
+      if(form.elements.customer_contact && data.customer_contact) form.elements.customer_contact.value=String(data.customer_contact).trim();
+      if(form.elements.contact_channel && data.contact_channel){
+        const ch=String(data.contact_channel).trim();
+        if([...form.elements.contact_channel.options].some(o=>o.value===ch)) form.elements.contact_channel.value=ch;
+      }
+      const adv=form.querySelector(".booking-advanced-details");
+      if(adv) adv.open=true;
+      updateBookingCustomerTierHint();
+      if(form.elements.event_id) form.elements.event_id.focus();
+      showNotice(`ดึงข้อมูลลูกค้า "${data.customer_name||'-'}" จาก Inbox แล้ว · เลือกงานและแพ็กเกจเพื่อบันทึก Booking`);
+    };
   }
   applyDensityMode();
   updateUiLastRefresh();

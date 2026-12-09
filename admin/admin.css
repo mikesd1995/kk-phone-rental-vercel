@@ -612,3 +612,22 @@ td{font-size:13px!important}
 #inboxOutboundReviewStatus{display:block;color:#475569;font-size:12px}
 #inboxOutboundReviewPanel .btn{max-width:100%;white-space:normal}
 @media(max-width:620px){.inbox-outbound-review{padding:8px}#inboxOutboundReviewPanel{font-size:13px}}
+.edit-discount-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line,#dce3ee);border-radius:10px;background:rgba(37,99,235,.04);margin-bottom:12px}
+.edit-discount-bar small{color:var(--muted,#5b677a);font-size:12.5px}
+.edit-drive-box{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line,#dce3ee);border-radius:10px;background:rgba(16,185,129,.04);margin-bottom:12px}
+.edit-drive-actions{display:flex;flex-wrap:wrap;gap:8px}
+.today-mode-switch{align-items:center}
+.accessory-stock-card{margin-top:16px}
+.accessory-add-form{margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#dce3ee);display:flex;flex-direction:column;gap:10px}
+.row.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.capex-roi-card{margin-top:16px}
+.capex-roi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.capex-roi-metric{padding:12px;border:1px solid var(--line,#dce3ee);border-radius:10px;background:var(--surface-soft,#f8fafc)}
+.capex-roi-metric strong{display:block;font-size:18px;line-height:1.25;margin-bottom:4px}
+.capex-roi-metric span{font-size:12px;color:var(--muted,#5b677a)}
+.capex-roi-track{position:relative;height:14px;border-radius:999px;background:rgba(148,163,184,.24);overflow:hidden;margin:8px 0}
+.capex-roi-fill-forecast{position:absolute;inset:0 auto 0 0;background:rgba(59,130,246,.32);border-radius:999px}
+.capex-roi-fill-actual{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#16a34a,#22c55e);border-radius:999px}
+.capex-roi-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--muted,#5b677a)}
+@media(max-width:860px){.row.four,.capex-roi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.row.four,.capex-roi-grid{grid-template-columns:1fr}}
