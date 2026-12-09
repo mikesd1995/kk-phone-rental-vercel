@@ -1963,7 +1963,7 @@ const KK_PRIVATE_CORE_READ_ALLOWLIST = Object.freeze({
   '_Rental_Dashboard_Data':['A1:O'],
   '13_Event_Archive':['A1:Z']
 });
-const KK_PRIVATE_CORE_CACHE_TTL_SEC_ = 1800;
+const KK_PRIVATE_CORE_CACHE_TTL_SEC_ = 120;
 const KK_PRIVATE_CORE_ADMIN_CACHE_TTL_SEC_ = 300;
 const KK_PRIVATE_CORE_CACHE_ASCII_CHUNK_ = 80000;
 const KK_PRIVATE_CORE_CACHE_RAW_CHUNK_ = 28000;
@@ -2056,6 +2056,12 @@ function kkPrivateCoreCacheInvalidate_() {
     });
     if (keys.length) CacheService.getScriptCache().removeAll(keys);
   } catch (_) {}
+}
+
+function kkClearPrivateCoreCache() {
+  kkPrivateCoreCacheInvalidate_();
+  Logger.log('KK_PRIVATE_CORE_CACHE_CLEARED ' + new Date().toISOString());
+  return { cleared: true };
 }
 
 function kkApiPrivateCoreRead_(payload){
