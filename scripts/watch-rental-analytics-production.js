@@ -261,7 +261,7 @@ async function runtimeSelfAudit(fetchImpl=global.fetch){
     add('EVENT_FEED_NO_STORE',cacheIsLiveNoStore(eventCache),eventCache||'missing');
     add('EVENT_FEED_INTERNAL_TEXT_CLEAN',!containsInternalPublicToken(eventText),'customer-facing feed contains no known operational tokens');
     add('EVENT_FEED_READER_SOURCE',[
-      'public-gviz-fallback','public-gviz-fallback-after-private-error','private-service-account'
+      'public-gviz-fallback','public-gviz-fallback-after-private-error','private-service-account','private-owner-apps-script'
     ].includes(eventSource),eventSource||'missing');
     if(eventSource==='public-gviz-fallback-after-private-error') warnings.push('PRIVATE_READER_EVENT_FALLBACK_AFTER_ERROR');
 
@@ -277,7 +277,7 @@ async function runtimeSelfAudit(fetchImpl=global.fetch){
     add('PACKAGE_FEED_NO_STORE',cacheIsLiveNoStore(pkgCache),pkgCache||'missing');
     add('PACKAGE_FEED_INTERNAL_TEXT_CLEAN',!containsInternalPublicToken(pkgText),'customer-facing feed contains no known operational tokens');
     add('PACKAGE_FEED_READER_SOURCE',[
-      'public-gviz-fallback','public-gviz-fallback-after-private-error','private-service-account'
+      'public-gviz-fallback','public-gviz-fallback-after-private-error','private-service-account','private-owner-apps-script'
     ].includes(pkgSource),pkgSource||'missing');
     if(pkgSource==='public-gviz-fallback-after-private-error') warnings.push('PRIVATE_READER_PACKAGE_FALLBACK_AFTER_ERROR');
 
