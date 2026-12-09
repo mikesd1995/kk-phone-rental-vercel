@@ -11,7 +11,7 @@ const Adapter=require('../api/kk-admin-snapshot-v6.js');
 function syntheticSnapshot(){
  const raw={
   events:[{event_id:'OPS-TEST-ONLY',event_name:'Synthetic CI Event',event_date:'31/12/2030',venue:'Test Hall',event_status:'open',active_on_web:'TRUE'}],
-  bookings:[{__row_number:5,booking_id:'CI-PRIVATE-BOOKING-123',event_id:'OPS-TEST-ONLY',booking_status:'confirmed',customer_name:'CI-PRIVATE-CUSTOMER-SENTINEL',customer_phone:'0000000000',package_type:'phone_only',phone_asset_id:'CI-PHONE',pickup_time:'12:00',payment_status:'paid',amount_received:'9999'}],
+  bookings:[{__row_number:5,booking_id:'CI-PRIVATE-BOOKING-123',event_id:'OPS-TEST-ONLY',booking_status:'confirmed',customer_name:'CI-PRIVATE-CUSTOMER-SENTINEL',customer_phone:'0000000000',package_type:'phone_only',phone_asset_id:'CI-PHONE',pickup_time:'12:00',payment_status:'paid',amount_received:'8847291'}],
   assets:[{asset_id:'CI-PHONE',asset_type:'phone',model_group:'VIVO_X300_PRO',status:'available',rentable_now:'TRUE'}],
   packages:[{template_id:'CI-TPL',model_group:'VIVO_X300_PRO',package_type:'phone_only',standard_price:'690',display_name:'Synthetic Phone',active:'TRUE'}],
   overrides:[],
@@ -94,7 +94,7 @@ test('HTTP login -> signed cookie -> real V5 synthetic snapshot projection, then
   assert.equal(body.ok,true);assert.equal(body.data.events[0].event_id,'OPS-TEST-ONLY');
   assert.equal(body.data.bookings.length,1);assert.ok(body.data.bookings[0].booking_id);
   const json=JSON.stringify(body);
-  for(const marker of ['CI-PRIVATE-BOOKING-123','CI-PRIVATE-CUSTOMER-SENTINEL','0000000000','9999','customer_phone','payment_status','SYNTHETIC-CI-ONLY','UNTRUSTED-PIN']){
+  for(const marker of ['CI-PRIVATE-BOOKING-123','CI-PRIVATE-CUSTOMER-SENTINEL','0000000000','8847291','customer_phone','payment_status','SYNTHETIC-CI-ONLY','UNTRUSTED-PIN']){
    assert.ok(!json.includes(marker),'private marker leaked: '+marker);
   }
   assert.equal(sourceReads,1);
