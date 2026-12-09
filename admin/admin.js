@@ -766,7 +766,12 @@
       const archive=body.ok===true?reconcileCustomerArchive(snapshot,body.data):null;
       if(state.data!==snapshot||snapshotState.stale)return;
       state.customerArchive=archive;
-      if(archive!==null)render();
+      if(archive!==null){
+        const history=customerHistoryRows(crmBookingRows(), []);
+        renderCustomerPanels(history);
+        const count=$("#statsGrid .stat:last-child strong");
+        if(count)count.textContent=String(history.length);
+      }
     }catch(_){/* Keep labeled master-only metrics; do not block Admin operational refresh. */}
   }
   function findBookingByRow(rowNumber){
@@ -2724,6 +2729,33 @@
     fillAssetList("#lensAssetOptions","lens");
   }
 
+  function renderCustomerPanels(customerHistory){
+    if($("#customerStatsCount")) $("#customerStatsCount").textContent=customerHistory.length+" รายการ";
+    table($("#customerStatsTable"),[
+      {label:"ลูกค้า",key:"customer_name"},
+      {label:"ติดต่อ",render:r=>esc([r.customer_contact,r.customer_phone].filter(Boolean).join(" / "))},
+      {label:crmArchiveReady()?"เช่าสำเร็จรวม":"เช่าสำเร็จใน Master",render:r=>esc(r.rental_count||0)},
+      {label:"เช่าล่าสุด",render:r=>esc(fmtDate(r.last_rental_date))},
+      {label:"งานล่าสุด",key:"last_event_name"},
+      {label:"CRM",render:r=>`<button class="mini-btn" type="button" data-customer-key="${esc(r.customer_key)}">ดูประวัติ</button>`}
+    ], customerHistory.slice(0,50));
+
+    const q=String((document.getElementById("customerSearch")||{}).value||"").trim().toLowerCase();
+    const filteredCustomers=customerHistory.filter(c=>{
+      const hay=[c.customer_name,c.customer_contact,c.customer_phone,c.last_event_name].join(" ").toLowerCase();
+      return !q || hay.includes(q);
+    });
+    table($("#customersTable"),[
+      {label:"ลูกค้า",key:"customer_name"},
+      {label:"เบอร์/LINE",render:r=>esc([r.customer_phone,r.customer_contact].filter(Boolean).join(" / "))},
+      {label:crmArchiveReady()?"เช่าสำเร็จรวม":"เช่าสำเร็จใน Master",render:r=>`<strong>${esc(r.rental_count||0)}</strong> ครั้ง`},
+      {label:"เช่าล่าสุด",render:r=>esc(fmtDate(r.last_rental_date))},
+      {label:"งานล่าสุด",key:"last_event_name"},
+      {label:"ดู",render:r=>`<button class="mini-btn${String(state.selectedCustomerKey)===String(r.customer_key)?' active':''}" type="button" data-customer-key="${esc(r.customer_key)}">ดูประวัติ</button>`}
+    ], filteredCustomers.slice(0,100));
+    renderCustomerDetail(customerHistory);
+  }
+
   function render(){
     const d=state.data||{};
     populateEntrySuggestions(d);
@@ -2852,30 +2884,7 @@
     renderHealthTriage();
     renderOperationalAttention();
 
-    if($("#customerStatsCount")) $("#customerStatsCount").textContent=customerHistory.length+" รายการ";
-    table($("#customerStatsTable"),[
-      {label:"ลูกค้า",key:"customer_name"},
-      {label:"ติดต่อ",render:r=>esc([r.customer_contact,r.customer_phone].filter(Boolean).join(" / "))},
-      {label:crmArchiveReady()?"เช่าสำเร็จรวม":"เช่าสำเร็จใน Master",render:r=>esc(r.rental_count||0)},
-      {label:"เช่าล่าสุด",render:r=>esc(fmtDate(r.last_rental_date))},
-      {label:"งานล่าสุด",key:"last_event_name"},
-      {label:"CRM",render:r=>`<button class="mini-btn" type="button" data-customer-key="${esc(r.customer_key)}">ดูประวัติ</button>`}
-    ], customerHistory.slice(0,50));
-
-    const q=String((document.getElementById("customerSearch")||{}).value||"").trim().toLowerCase();
-    const filteredCustomers=customerHistory.filter(c=>{
-      const hay=[c.customer_name,c.customer_contact,c.customer_phone,c.last_event_name].join(" ").toLowerCase();
-      return !q || hay.includes(q);
-    });
-    table($("#customersTable"),[
-      {label:"ลูกค้า",key:"customer_name"},
-      {label:"เบอร์/LINE",render:r=>esc([r.customer_phone,r.customer_contact].filter(Boolean).join(" / "))},
-      {label:crmArchiveReady()?"เช่าสำเร็จรวม":"เช่าสำเร็จใน Master",render:r=>`<strong>${esc(r.rental_count||0)}</strong> ครั้ง`},
-      {label:"เช่าล่าสุด",render:r=>esc(fmtDate(r.last_rental_date))},
-      {label:"งานล่าสุด",key:"last_event_name"},
-      {label:"ดู",render:r=>`<button class="mini-btn${String(state.selectedCustomerKey)===String(r.customer_key)?' active':''}" type="button" data-customer-key="${esc(r.customer_key)}">ดูประวัติ</button>`}
-    ], filteredCustomers.slice(0,100));
-    renderCustomerDetail(customerHistory);
+    renderCustomerPanels(customerHistory);
     renderReports(d);
     renderPricingCenter(d);
     renderRentalAnalytics();
