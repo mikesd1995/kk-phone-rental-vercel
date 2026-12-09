@@ -171,3 +171,25 @@ test('Dynamic sitemap.xml renders valid XML with core TH/EN routes and visible e
   assert.ok(adminHtml.includes('id="adminDriveExpiryCard"'));
   assert.match(adminJs, /function renderDriveExpiryCard\(d\)/);
 });
+
+test('Deep Technical Debt Zero: GAS payment_status index, zero phantom package.json scripts, robots.txt disallow, and deduplicated date utils', () => {
+  const codeGs = fs.readFileSync(path.join(ROOT, 'apps-script', 'Code.gs'), 'utf8');
+  assert.match(codeGs, /const status = String\(r\[2\] \|\| ''\)\.toLowerCase\(\)\.trim\(\);\s*\n\s*const payment = String\(r\[13\] \|\| ''\)\.toLowerCase\(\)\.trim\(\);/);
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  for (const [name, cmd] of Object.entries(pkg.scripts || {})) {
+    for (const m of cmd.matchAll(/(?:scripts|tests|ops)\/[A-Za-z0-9_.\-\/]+\.(?:js|cjs|mjs)/g)) {
+      assert.ok(fs.existsSync(path.join(ROOT, m[0])), `Broken package.json script "${name}" references missing file ${m[0]}`);
+    }
+  }
+
+  const robots = fs.readFileSync(path.join(ROOT, 'robots.txt'), 'utf8');
+  assert.match(robots, /Disallow:\s*\/admin\//);
+  assert.match(robots, /Disallow:\s*\/api\//);
+  assert.match(robots, /Sitemap:\s*https:\/\/kk-phone-rental\.vercel\.app\/sitemap\.xml/);
+
+  const digestSrc = fs.readFileSync(path.join(ROOT, 'server', 'line-daily-owner-digest.js'), 'utf8');
+  const hubSrc = fs.readFileSync(path.join(ROOT, 'server', 'kk-agent-alert-hub.js'), 'utf8');
+  assert.match(digestSrc, /require\('\.\/kk-bangkok-date-utils'\)/);
+  assert.match(hubSrc, /require\('\.\/kk-bangkok-date-utils'\)/);
+});

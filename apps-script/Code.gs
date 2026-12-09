@@ -2719,7 +2719,7 @@ function kkApiSnapshot_(payload) {
       const phone = assetById[phoneId] || {};
       const lens = assetById[lensId] || {};
       const status = String(r[2] || '').toLowerCase().trim();
-      const payment = String(r[14] || '').toLowerCase().trim();
+      const payment = String(r[13] || '').toLowerCase().trim();
       let work_task = '';
       if (status === 'picked_up') work_task = 'รับคืน/ตรวจเครื่อง';
       else if (status === 'prepared') work_task = 'พร้อมส่งมอบ/รอลูกค้ารับ';
