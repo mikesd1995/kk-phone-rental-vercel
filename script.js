@@ -933,7 +933,7 @@ async function withRetry(fn,tries,delay){
 }
 function directSheetUrl(){ throw new Error("Direct Google Sheets browser access is disabled; use /api/kk-data"); }
 function apiSheetUrl(name,range){
-  var url=API_ENDPOINT+"?sheet="+encodeURIComponent(name)+"&range="+encodeURIComponent(range)+"&t="+Date.now();
+  var url=API_ENDPOINT+"?sheet="+encodeURIComponent(name)+"&range="+encodeURIComponent(range)+"&compact=1&t="+Date.now();
   if(SHOW_PAST) url+="&showPast=1";
   return url;
 }
