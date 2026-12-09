@@ -94,6 +94,15 @@
       ]
     },
     {
+      "source": "/api/kk-telegram-growth",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        }
+      ]
+    },
+    {
       "source": "/admin-login.css",
       "headers": [
         {

@@ -1,0 +1,119 @@
+name: KK Growth Studio Cron (Telegram + X + Event Scanner)
+
+on:
+  schedule:
+    # 09:00 ICT (02:00 UTC): Scan new Bangkok concerts -> Telegram approval cards
+    - cron: '0 2 * * *'
+    # 17:30 ICT (10:30 UTC): Send 1 ready-to-approve Promo Card PNG + caption to Telegram before Prime Time
+    - cron: '30 10 * * *'
+    # 19:30, 21:00, 22:30 ICT (12:30, 14:00, 15:30 UTC): Publish owner-approved scheduled X posts
+    - cron: '30 12,15 * * *'
+    - cron: '0 14 * * *'
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'Growth Studio task to run'
+        required: true
+        default: 'promo_radar'
+        type: choice
+        options:
+          - promo_radar
+          - post_scheduled
+          - scan_events
+      force:
+        description: 'Force send promo_radar even if recently promoted'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: kk-growth-studio-cron-${{ github.event.schedule || github.event.inputs.task || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  run-growth-task:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Determine task from schedule or manual input
+        id: pick
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TASK="${{ inputs.task }}"
+          else
+            SCHED="${{ github.event.schedule }}"
+            if [ "$SCHED" = "0 2 * * *" ]; then
+              TASK="scan_events"
+            elif [ "$SCHED" = "30 10 * * *" ]; then
+              TASK="promo_radar"
+            else
+              TASK="post_scheduled"
+            fi
+          fi
+          echo "task=$TASK" >> "$GITHUB_OUTPUT"
+          echo "Selected task: $TASK"
+
+      - name: Scan public concert sources (when task=scan_events)
+        if: steps.pick.outputs.task == 'scan_events'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/kk-growth-event-scanner.js --out=scan_candidates.json
+
+      - name: Request GitHub OIDC token and call Production Growth Studio Cron
+        shell: bash
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
+          TASK_NAME: ${{ steps.pick.outputs.task }}
+          FORCE_FLAG: ${{ inputs.force || false }}
+          RUN_ID: ${{ github.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          OIDC_TOKEN="$(curl -fsSL \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=kk-growth-studio" \
+            | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(!d.value) process.exit(1); process.stdout.write(d.value);")"
+
+          PAYLOAD="$(node -e "
+            const fs = require('fs');
+            const body = {
+              task: process.env.TASK_NAME,
+              force: process.env.FORCE_FLAG === 'true',
+              run_id: process.env.RUN_ID,
+              event_name: process.env.EVENT_NAME
+            };
+            if (body.task === 'scan_events' && fs.existsSync('scan_candidates.json')) {
+              body.candidates = JSON.parse(fs.readFileSync('scan_candidates.json', 'utf8')).candidates || [];
+            }
+            process.stdout.write(JSON.stringify(body));
+          ")"
+
+          HTTP_CODE="$(curl -sS -o growth_cron_result.json -w '%{http_code}' \
+            -X POST \
+            -H "Authorization: Bearer ${OIDC_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "${PAYLOAD}" \
+            "https://kk-phone-rental.vercel.app/api/kk-telegram-growth?mode=cron")"
+
+          echo "HTTP_CODE=${HTTP_CODE}"
+          cat growth_cron_result.json
+          echo ""
+          if [ "${HTTP_CODE}" != "200" ]; then
+            exit 1
+          fi
