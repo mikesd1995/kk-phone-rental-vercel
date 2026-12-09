@@ -32,6 +32,13 @@ async function coreCsv(sheetId,sheet,range,env=process.env){
   try{return await CorePrivacy.readCsv({sheetId,sheet,range,env});}
   catch(_){const e=new Error('CORE_QUOTE_PRIVATE_READ_FAILED');e.code='CORE_QUOTE_PRIVATE_READ_FAILED';throw e;}
 }
+async function coreCsvBatch(sheetId,items,env=process.env){
+  if(CorePrivacy.enabled(env)&&CorePrivacy.state(env).transport==='apps-script'&&typeof CorePrivacy.readCsvBatch==='function'){
+    try{return await CorePrivacy.readCsvBatch({sheetId,items,env});}
+    catch(_){const e=new Error('CORE_QUOTE_PRIVATE_READ_FAILED');e.code='CORE_QUOTE_PRIVATE_READ_FAILED';throw e;}
+  }
+  return Promise.all(items.map(it=>coreCsv(sheetId,it.sheet,it.range,env)));
+}
 function buildStrictBookingQuoteMap(csv){
  return BookedQuote.buildStrictBookingQuoteMap(csv,CanonicalQuote.parseCsv);
 }
@@ -295,10 +302,12 @@ module.exports=async function handler(req,res){
   const sheetId=String(process.env.GOOGLE_SHEET_ID||DEFAULT_SHEET_ID).trim();
   const trackerId=String(process.env.KK_EVENT_TRACKER_SHEET_ID||"1O1PwrnR4DOa5PH8j8vdcgMnSi7pXVEFWk0Gh-_esWMo").trim();
   try{
-    const [helperCsv,currentEventsCsv,archiveEventsCsv,registryResult,privateMaster]=await Promise.all([
-      coreCsv(sheetId,"_Rental_Dashboard_Data","A1:O"),
-      coreCsv(sheetId,"01_Events","A4:Z"),
-      coreCsv(sheetId,"13_Event_Archive","A1:Z"),
+    const [[helperCsv,currentEventsCsv,archiveEventsCsv],registryResult,privateMaster]=await Promise.all([
+      coreCsvBatch(sheetId,[
+        {sheet:"_Rental_Dashboard_Data",range:"A1:O"},
+        {sheet:"01_Events",range:"A4:Z"},
+        {sheet:"13_Event_Archive",range:"A1:Z"}
+      ]),
       fetchCsv(trackerId,"_Artist_Registry","A1:E").then(x=>({ok:true,csv:x})).catch(()=>({ok:false,csv:""})),
       fetchAppsScriptPrivateQuotes(sheetId,process.env)
     ]);
@@ -321,7 +330,7 @@ module.exports=async function handler(req,res){
 };
 
 
-module.exports._test={eventMetadata,parseHelper,aggregate,eventMonth,coreCsv,buildStrictBookingQuoteMap,fetchAppsScriptPrivateQuotes};
+module.exports._test={eventMetadata,parseHelper,aggregate,eventMonth,coreCsv,coreCsvBatch,buildStrictBookingQuoteMap,fetchAppsScriptPrivateQuotes};
 
 /** Authorized Admin CRM projection. Reuse the existing Core read transport.
  * Never expose through the public storefront or aggregate analytics response. */

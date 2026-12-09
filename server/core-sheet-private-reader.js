@@ -97,4 +97,7 @@ async function readValuesBatch({sheetId,items,env=process.env,fetchImpl}={}){
     return values;
   });
 }
-module.exports={FLAG,enabled,state,requireExplicitPrivateSource,verifiedRange,readCsv,readValues,readValuesBatch,_defaultReadValues:readValues};
+async function readCsvBatch(options={}){
+  return (await readValuesBatch(options)).map(v=>privateSheets.valuesToCsv(v));
+}
+module.exports={FLAG,enabled,state,requireExplicitPrivateSource,verifiedRange,readCsv,readCsvBatch,readValues,readValuesBatch,_defaultReadValues:readValues};

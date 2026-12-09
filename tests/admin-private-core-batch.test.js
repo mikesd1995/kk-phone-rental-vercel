@@ -215,3 +215,25 @@ test('GAS 00_Master_Booking bounds getDisplayValues to populated rows instead of
   assert.equal(res.data.items.length, 1);
   assert.deepEqual(requestedRanges, ['A4:D1000', 'A4:X121']);
 });
+
+test('rental-dashboard-core coreCsvBatch uses one private readCsvBatch RPC for 3 analytics sheets', async () => {
+  const RentalCore = require('../server/rental-dashboard-core.js');
+  const origReadCsvBatch = CorePrivacy.readCsvBatch;
+  const calls = [];
+  CorePrivacy.readCsvBatch = async ({ sheetId, items }) => {
+    calls.push({ sheetId, items });
+    return items.map(it => `${it.sheet}\n1`);
+  };
+  try {
+    const out = await RentalCore._test.coreCsvBatch(SHEET_ID, [
+      { sheet: '_Rental_Dashboard_Data', range: 'A1:O' },
+      { sheet: '01_Events', range: 'A4:Z' },
+      { sheet: '13_Event_Archive', range: 'A1:Z' }
+    ], makeEnv());
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].items.length, 3);
+    assert.deepEqual(out, ['_Rental_Dashboard_Data\n1', '01_Events\n1', '13_Event_Archive\n1']);
+  } finally {
+    CorePrivacy.readCsvBatch = origReadCsvBatch;
+  }
+});
