@@ -301,6 +301,46 @@ function projectPublicFeedSinglePass(sheet, rawText, options = {}) {
   };
 }
 
+// Browser-only projection, applied after canonical validation and shared cache.
+ // Keep the legacy full feed unchanged for admin, scanner and external consumers.
+function compactStorefrontFeed(sheet, text) {
+  const rows = validatedPublicFeedRows(sheet, text);
+  if (!rows) return { text, dropped: 0 };
+  const header = rows[0].map(v => String(v || '').trim().toLowerCase());
+  const eventIndex = header.indexOf('event_id');
+  const actionIndex = header.indexOf(sheet === '08_Web_Ready' ? 'action_for_web' : 'package_status');
+  if (eventIndex < 0 || actionIndex < 0) return { text, dropped: 0 };
+  const body = rows.slice(1);
+  const eventId = row => String(row[eventIndex] || '').trim();
+  const action = row => String(row[actionIndex] || '').trim().toLowerCase();
+  let kept;
+  if (sheet === '08_Web_Ready') {
+    // Last occurrence is authoritative, including hidden tombstones.
+    const seen = new Set();
+    kept = [];
+    for (let i = body.length - 1; i >= 0; i--) {
+      const row = body[i], id = eventId(row);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (action(row) === 'show' || action(row) === 'show_full') kept.push(row);
+    }
+    kept.reverse();
+  } else if (sheet === '09_Web_Packages') {
+    // The browser filters hidden rows before package deduplication, but
+    // needs evidence that an all-hidden event has a package sheet.
+    const visible = new Set(body.filter(row => action(row) !== 'hidden').map(eventId));
+    const seen = new Set();
+    kept = body.filter(row => {
+      if (action(row) !== 'hidden') return true;
+      const id = eventId(row);
+      if (visible.has(id) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  } else return { text, dropped: 0 };
+  return { text: serializeCsvRows([rows[0], ...kept]), dropped: body.length - kept.length };
+}
+
 function escapeHtml(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;')
@@ -623,7 +663,10 @@ module.exports = async function handler(req, res) {
     return send(res, (result && result.status) || 503, (result && result.message) || 'Public data source is unavailable.');
   }
 
-  const text = result.text;
+  const compact = !eventShareId && isTrue(requestQueryValue(req, 'compact'));
+  const projection = compact ? compactStorefrontFeed(sheet, result.text) : { text: result.text, dropped: 0 };
+  const text = projection.text;
+  if (compact) res.setHeader('X-KK-Compact-Rows-Dropped', String(projection.dropped));
   const source = result.source;
   if (result.dropped > 0) {
     res.setHeader('X-KK-Public-Rows-Dropped', String(result.dropped));
@@ -659,6 +702,7 @@ module.exports = async function handler(req, res) {
 module.exports._test = {
   ALLOWED,
   clearFeedCache,
+  compactStorefrontFeed,
   validatedPublicFeedRows,
   isTrue,
   parseCsvRows,
