@@ -1,0 +1,159 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const AdminFallback = require('../server/admin-sheet-fallback');
+const CorePrivacy = require('../server/core-sheet-private-reader');
+const { RANGE_SPECS } = require('../server/core-private-range-contract');
+
+const SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
+const READ_KEY = 'A'.repeat(40);
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycb_SYNTHETIC_BATCH_TEST/exec';
+
+function makeEnv() {
+  return {
+    GOOGLE_SHEET_ID: SHEET_ID,
+    KK_CORE_SHEET_REQUIRE_PRIVATE: '1',
+    KK_CORE_PRIVATE_TRANSPORT: 'apps-script',
+    KK_ADMIN_SCRIPT_URL: SCRIPT_URL,
+    KK_CORE_PRIVATE_READ_KEY: READ_KEY,
+    KK_ADMIN_API_KEY: 'B'.repeat(40)
+  };
+}
+
+function headerRowFor(sheet, range) {
+  const spec = RANGE_SPECS.find(s => s.sheet === sheet && s.range === range);
+  assert.ok(spec, `missing RANGE_SPEC for ${sheet}!${range}`);
+  return spec.orderedHeaders.slice();
+}
+
+test('admin snapshot uses single privateCoreReadBatch roundtrip when supported by GAS', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body.action);
+    assert.equal(body.action, 'privateCoreReadBatch');
+    assert.equal(body.items.length, Object.keys(AdminFallback.SPECS).length);
+    return {
+      ok: true,
+      status: 200,
+      url,
+      headers: { get: () => null },
+      json: async () => ({
+        ok: true,
+        data: {
+          spreadsheet_id: SHEET_ID,
+          items: body.items.map(it => ({
+            spreadsheet_id: SHEET_ID,
+            sheet: it.sheet,
+            range: it.range,
+            values: [headerRowFor(it.sheet, it.range)]
+          }))
+        }
+      })
+    };
+  };
+  const snap = await AdminFallback.buildSnapshotUncached({ sheetId: SHEET_ID, env: makeEnv(), fetchImpl });
+  assert.deepEqual(calls, ['privateCoreReadBatch']);
+  assert.equal(snap.snapshot_source, 'direct-sheet-private-owner-apps-script-readonly-fallback');
+  assert.deepEqual(snap.events, []);
+  assert.deepEqual(snap.bookings, []);
+});
+
+test('CorePrivacy.readValuesBatch rejects out-of-allowlist range before hitting GAS', async () => {
+  let called = 0;
+  await assert.rejects(
+    () => CorePrivacy.readValuesBatch({
+      sheetId: SHEET_ID,
+      items: [{ sheet: '00_Master_Booking', range: 'A1:ZZ999' }],
+      env: makeEnv(),
+      fetchImpl: async () => { called++; throw new Error('should not call'); }
+    }),
+    err => err && err.code === 'CORE_PRIVATE_RANGE_INVALID'
+  );
+  assert.equal(called, 0);
+});
+
+test('GAS kkApiPrivateCoreReadBatch_ opens workbook once and uses private cache on warm reads', () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
+  let openCalls = 0;
+  const cacheStore = new Map();
+  const sandbox = {
+    console,
+    Logger: { log: () => {} },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: k => ({
+          KK_CORE_PRIVATE_READ_ENABLED: '1',
+          KK_CANONICAL_RUNTIME_ENABLED: '1',
+          KK_CORE_PRIVATE_READ_KEY: READ_KEY,
+          KK_CANONICAL_WORKBOOK_ID: SHEET_ID,
+          KK_CANONICAL_VERIFIED_BINDING: '1dSxVSGm8GJvAxdCqacY7-lzT6IhbGC5cqcq0Wh9j1d3z4Hsz_Fhw4vL9:' + SHEET_ID
+        }[k] || '')
+      })
+    },
+    CacheService: {
+      getScriptCache: () => ({
+        get: k => cacheStore.get(k) || null,
+        put: (k, v) => cacheStore.set(k, v),
+        getAll: ks => Object.fromEntries(ks.filter(k => cacheStore.has(k)).map(k => [k, cacheStore.get(k)])),
+        putAll: obj => Object.entries(obj).forEach(([k, v]) => cacheStore.set(k, v))
+      })
+    },
+    Utilities: {
+      computeDigest: (_alg, s) => Array.from(Buffer.from(s)),
+      DigestAlgorithm: { SHA_256: 'SHA_256' },
+      Charset: { UTF_8: 'UTF_8' },
+      newBlob: d => ({ _d: d }),
+      gzip: b => ({ getBytes: () => Buffer.from(b._d, 'utf8') }),
+      ungzip: b => ({ getDataAsString: () => Buffer.from(b._d).toString('utf8') }),
+      base64Encode: bytes => Buffer.from(bytes).toString('base64'),
+      base64Decode: str => Buffer.from(str, 'base64'),
+      formatDate: () => '09/12/2026'
+    },
+    Session: { getScriptTimeZone: () => 'Asia/Bangkok' },
+    ScriptApp: { getScriptId: () => '1dSxVSGm8GJvAxdCqacY7-lzT6IhbGC5cqcq0Wh9j1d3z4Hsz_Fhw4vL9' },
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => ({ getId: () => SHEET_ID }),
+      openById: id => {
+        openCalls++;
+        return {
+          getId: () => id,
+          getSheetByName: name => ({
+            getLastRow: () => 5,
+            getRange: () => ({
+              getDisplayValues: () => [['hdr'], ['val']],
+              getValues: () => [['hdr'], ['val']]
+            })
+          })
+        };
+      }
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(code, sandbox);
+
+  const cacheableItems = [
+    { sheet: '08_Web_Ready', range: 'A4:K' },
+    { sheet: '09_Web_Packages', range: 'A4:N' }
+  ];
+  const r1 = sandbox.kkApiPrivateCoreReadBatch_({ coreSheetId: SHEET_ID, items: cacheableItems });
+  assert.equal(r1.data.spreadsheet_id, SHEET_ID);
+  assert.equal(r1.data.items.length, 2);
+  assert.equal(openCalls, 1, 'cold batch opens workbook exactly once for multiple tabs');
+
+  const r2 = sandbox.kkApiPrivateCoreReadBatch_({ coreSheetId: SHEET_ID, items: cacheableItems });
+  assert.equal(r2.data.items.length, 2);
+  assert.equal(openCalls, 1, 'warm batch serves cached tabs without reopening workbook');
+
+  const adminItems = [
+    { sheet: '01_Events', range: 'A4:I' },
+    { sheet: '02_Assets', range: 'A4:G' },
+    { sheet: '08_Web_Ready', range: 'A4:K' }
+  ];
+  const r3 = sandbox.kkApiPrivateCoreReadBatch_({ coreSheetId: SHEET_ID, items: adminItems });
+  assert.equal(r3.data.items.length, 3);
+  assert.equal(openCalls, 2, 'mixed batch opens workbook only once for all uncached admin tabs');
+});

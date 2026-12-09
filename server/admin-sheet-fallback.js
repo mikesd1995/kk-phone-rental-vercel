@@ -355,8 +355,36 @@ async function buildSnapshotUncached(options={}){
   if(privateConfigured){
     transportMeta.fallback_private_attempted=true;
     try{
-      values=await Promise.all(keys.map(k=>readSpecPrivate(sheetId,k,env,fetchImpl)));
       const viaScript=CorePrivacy.enabled(env)&&CorePrivacy.state(env).transport==='apps-script';
+      let batched=null;
+      const canBatch=viaScript&&typeof CorePrivacy.readValuesBatch==='function'&&
+        (!CorePrivacy._defaultReadValues||CorePrivacy.readValues===CorePrivacy._defaultReadValues);
+      if(canBatch){
+        try{
+          const rawBatch=await CorePrivacy.readValuesBatch({
+            sheetId,
+            items:keys.map(k=>({sheet:SPECS[k].sheet,range:SPECS[k].range})),
+            env,
+            fetchImpl
+          });
+          batched=keys.map((k,i)=>{
+            const spec=SPECS[k],rawValues=rawBatch[i];
+            if(!Array.isArray(rawValues)||!Array.isArray(rawValues[0])||
+              !rawValues[0].some(v=>String(v||'').trim()===spec.header)){
+              const err=new Error('CORE_PRIVATE_SCHEMA_INVALID');
+              err.code='CORE_PRIVATE_SCHEMA_INVALID';err.dataset=k;throw err;
+            }
+            return valuesAsObjects(rawValues,spec.header,spec.startRow||1);
+          });
+        }catch(batchErr){
+          // Graceful backward-compatible fallback if deployed GAS lacks privateCoreReadBatch.
+          if(!['CORE_APPS_SCRIPT_RESPONSE_INVALID','CORE_APPS_SCRIPT_UNAVAILABLE','CORE_APPS_SCRIPT_HTTP_FAILURE'].includes(batchErr&&batchErr.code)){
+            throw batchErr;
+          }
+          batched=null;
+        }
+      }
+      values=batched||await Promise.all(keys.map(k=>readSpecPrivate(sheetId,k,env,fetchImpl)));
       transportMeta.snapshot_source=viaScript?'direct-sheet-private-owner-apps-script-readonly-fallback':'direct-sheet-private-service-account-readonly-fallback';
       transportMeta.fallback_reader=viaScript?'private-owner-apps-script':'private-service-account';
     }catch(err){

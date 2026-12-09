@@ -234,3 +234,18 @@ test('lost authenticated terms evidence on replay never claims no Booking or byp
   }
  }finally{Receipt.lookupSignedLineAcceptance=original;}
 });
+
+test('terminal CANCELLED initial outbox rows are validated without claiming or replaying provider sends',async()=>{
+ const f=flow();
+ const res1=await f.run();
+ assert.equal(res1.automation_status,'PENDING_OWNER_APPROVAL');
+ const sentCount=f.provider.length;
+ f.ledger.deliveries[0].state='CANCELLED';
+ f.ledger.deliveries[1].state='CANCELLED';
+ const res2=await f.run();
+ assert.equal(res2.automation_status,'PENDING_DELIVERY_REVIEW_REQUIRED');
+ assert.equal(res2.requires_manual_delivery_review,true);
+ assert.equal(res2.owner_notifications,0);
+ assert.equal(res2.customer_notifications,0);
+ assert.equal(f.provider.length,sentCount);
+});

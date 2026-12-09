@@ -60,7 +60,7 @@ function validateEnvelope(value,expected){
   const row=rows[0],recipient=kind===KINDS[0]?expected.ownerTarget:expected.customer;
   if(row.outbox_id!==idFor(expected.bookingId,kind)||row.booking_id!==expected.bookingId
    ||row.request_id!==expected.requestId||row.recipient!==recipient
-   ||!['INTENT','READY','CLAIMED','SENT','UNCERTAIN','MISSING'].includes(row.state)
+   ||!['INTENT','READY','CLAIMED','SENT','UNCERTAIN','CANCELLED','MISSING'].includes(row.state)
    ||(row.state==='SENT'&&!sentProof(row)))fail('LINE_INITIAL_OUTBOX_READBACK_REQUIRED');
  }
  return {envelope:value,context};

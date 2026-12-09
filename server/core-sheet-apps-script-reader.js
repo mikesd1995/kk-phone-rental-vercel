@@ -114,4 +114,64 @@ async function readValues({sheetId,sheet,range,env=process.env,fetchImpl=global.
     throw err('CORE_APPS_SCRIPT_UNAVAILABLE');
   }finally{clearTimeout(timer)}
 }
-module.exports={scriptState,readValues};
+async function readValuesBatch({sheetId,items,env=process.env,fetchImpl=global.fetch}={}){
+  const state=scriptState(env);
+  if(!state.configured)throw err('CORE_APPS_SCRIPT_NOT_CONFIGURED');
+  const canonical=String(env.GOOGLE_SHEET_ID||'').trim();
+  if(!canonical||String(sheetId||'').trim()!==canonical)throw err('CORE_APPS_SCRIPT_ID_MISMATCH');
+  if(!Array.isArray(items)||!items.length||items.length>15)throw err('CORE_APPS_SCRIPT_BATCH_INVALID');
+  if(typeof fetchImpl!=='function')throw err('CORE_APPS_SCRIPT_FETCH_UNAVAILABLE');
+  const normalized=items.map(it=>({sheet:String(it&&it.sheet||''),range:String(it&&it.range||'')}));
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),25000);
+  try{
+    let response=await fetchImpl(String(env.KK_ADMIN_SCRIPT_URL).trim(),{
+      method:'POST',redirect:'manual',
+      headers:{'Content-Type':'text/plain; charset=utf-8'},
+      body:JSON.stringify({
+        action:'privateCoreReadBatch',readKey:String(env.KK_CORE_PRIVATE_READ_KEY),
+        coreSheetId:canonical,items:normalized
+      }),signal:controller.signal
+    });
+    if(response.status>=300&&response.status<400){
+      const location=String(response.headers&&response.headers.get('location')||'');
+      let target;try{target=new URL(location)}catch(_){throw err('CORE_APPS_SCRIPT_BAD_REDIRECT')}
+      if(target.protocol!=='https:'||target.hostname!=='script.googleusercontent.com'||
+        target.port||target.username||target.password)
+        throw err('CORE_APPS_SCRIPT_BAD_REDIRECT');
+      response=await fetchImpl(location,{method:'GET',redirect:'error',signal:controller.signal});
+    }
+    const finalUrl=String(response.url||'');
+    if(finalUrl){
+      let parsed;try{parsed=new URL(finalUrl)}catch(_){throw err('CORE_APPS_SCRIPT_BAD_REDIRECT')}
+      if(parsed.protocol!=='https:'||parsed.port||parsed.username||parsed.password||
+        !['script.google.com','script.googleusercontent.com'].includes(parsed.hostname))
+          throw err('CORE_APPS_SCRIPT_BAD_REDIRECT');
+    }
+    if(!response.ok)throw err('CORE_APPS_SCRIPT_HTTP_FAILURE');
+    const body=await readBoundedJson(response).catch(e=>{
+      if(ownedErrors.has(e)||e&&e.name==='AbortError')throw e;
+      return null;
+    });
+    const p=body&&body.data;
+    if(!body||body.ok!==true||!p||String(p.spreadsheet_id||'')!==canonical||
+        !Array.isArray(p.items)||p.items.length!==normalized.length){
+      throw err('CORE_APPS_SCRIPT_RESPONSE_INVALID');
+    }
+    return p.items.map((item,i)=>{
+      const req=normalized[i];
+      if(!item||String(item.spreadsheet_id||'')!==canonical||
+          String(item.sheet||'')!==req.sheet||String(item.range||'')!==req.range||
+          !Array.isArray(item.values)||item.values.length>4000||
+          item.values.some(row=>!Array.isArray(row)||row.length>60||row.some(cell=>typeof cell!=='string'))){
+        throw err('CORE_APPS_SCRIPT_RESPONSE_INVALID');
+      }
+      return item.values;
+    });
+  }catch(e){
+    if(e&&e.name==='AbortError')throw err('CORE_APPS_SCRIPT_TIMEOUT');
+    if(e&&ownedErrors.has(e))throw e;
+    throw err('CORE_APPS_SCRIPT_UNAVAILABLE');
+  }finally{clearTimeout(timer)}
+}
+module.exports={scriptState,readValues,readValuesBatch};

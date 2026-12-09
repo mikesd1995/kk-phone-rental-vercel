@@ -75,4 +75,25 @@ async function readCsv(options={}){
 async function readValues(options={}){
   return readPrivateValidatedValues(options);
 }
-module.exports={FLAG,enabled,state,requireExplicitPrivateSource,verifiedRange,readCsv,readValues};
+async function readValuesBatch({sheetId,items,env=process.env,fetchImpl}={}){
+  const sid=requireExplicitPrivateSource(sheetId,env);
+  if(state(env).transport!=='apps-script')throw fail('CORE_PRIVATE_BATCH_TRANSPORT_UNSUPPORTED');
+  if(!Array.isArray(items)||!items.length||items.length>15)throw fail('CORE_PRIVATE_RANGE_INVALID');
+  const specs=items.map(it=>{
+    verifiedRange(it&&it.sheet,it&&it.range);
+    const spec=RANGE_SPECS.find(s=>s.sheet===String(it.sheet).trim()&&s.range===String(it.range).trim());
+    if(!spec)throw fail('CORE_PRIVATE_RANGE_INVALID');
+    return spec;
+  });
+  const list=await AppsScriptReader.readValuesBatch({
+    sheetId:sid,
+    items:specs.map(s=>({sheet:s.sheet,range:s.range})),
+    env,
+    ...(fetchImpl?{fetchImpl}:{})
+  });
+  return list.map((values,i)=>{
+    if(!schemaResult(values,specs[i]).ok)throw fail('CORE_PRIVATE_SCHEMA_INVALID');
+    return values;
+  });
+}
+module.exports={FLAG,enabled,state,requireExplicitPrivateSource,verifiedRange,readCsv,readValues,readValuesBatch,_defaultReadValues:readValues};

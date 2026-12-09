@@ -2116,6 +2116,66 @@ function kkApiPrivateCoreRead_(payload){
   return {data:result};
 }
 
+function kkApiPrivateCoreReadBatch_(payload){
+  const props=PropertiesService.getScriptProperties();
+  if(String(props.getProperty('KK_CORE_PRIVATE_READ_ENABLED')||'')!=='1') throw new Error('PRIVATE_CORE_READ_DISABLED');
+  const runtimeFlag=String(props.getProperty('KK_CANONICAL_RUNTIME_ENABLED')||'');
+  if(runtimeFlag!=='0' && runtimeFlag!=='1') throw new Error('CANONICAL_RUNTIME_FLAG_INVALID');
+  const boundId=kkCanonicalOwnerBinding_();
+  if(String(payload&&payload.coreSheetId||'')!==boundId) throw new Error('PRIVATE_CORE_ID_MISMATCH');
+  const reqItems=Array.isArray(payload&&payload.items)?payload.items:null;
+  if(!reqItems || !reqItems.length || reqItems.length>15) throw new Error('PRIVATE_CORE_BATCH_INVALID');
+  const parsed=reqItems.map(function(item){
+    const sheet=String(item&&item.sheet||'');
+    const range=String(item&&item.range||'');
+    if(!Object.prototype.hasOwnProperty.call(KK_PRIVATE_CORE_READ_ALLOWLIST,sheet) ||
+       KK_PRIVATE_CORE_READ_ALLOWLIST[sheet].indexOf(range)<0) throw new Error('PRIVATE_CORE_RANGE_DENIED');
+    const match=range.match(/^([A-Z]+)(\d+):([A-Z]+)(\d*)$/);
+    if(!match) throw new Error('PRIVATE_CORE_RANGE_INVALID');
+    const cacheKey=(typeof kkPrivateCoreCacheKey_==='function')?kkPrivateCoreCacheKey_(boundId,sheet,range):'';
+    const cached=(cacheKey&&typeof kkPrivateCoreCacheGet_==='function')?kkPrivateCoreCacheGet_(cacheKey,boundId):null;
+    return {sheet:sheet,range:range,match:match,cacheKey:cacheKey,cached:cached};
+  });
+  let ss=null;
+  const tz=(typeof Session!=='undefined'&&Session&&typeof Session.getScriptTimeZone==='function')?Session.getScriptTimeZone():'Asia/Bangkok';
+  const items=parsed.map(function(entry){
+    if(entry.cached) return entry.cached;
+    if(!ss){
+      ss=SpreadsheetApp.openById(boundId);
+      if(!ss || ss.getId()!==boundId) throw new Error('CANONICAL_WORKBOOK_ID_MISMATCH');
+    }
+    const sh=ss.getSheetByName(entry.sheet);
+    if(!sh) throw new Error('PRIVATE_CORE_SOURCE_MISSING');
+    const start=Number(entry.match[2]);
+    const requestedEnd=entry.match[4]?Number(entry.match[4]):sh.getLastRow();
+    if(requestedEnd>4000 || requestedEnd<start) throw new Error('PRIVATE_CORE_RANGE_NOT_READY');
+    const safeRange=entry.match[1]+start+':'+entry.match[3]+requestedEnd;
+    const rng=sh.getRange(safeRange);
+    let values;
+    if((entry.sheet==='09_Web_Packages' || entry.sheet==='04_Event_Overrides') && typeof rng.getValues==='function'){
+      values=rng.getValues().map(function(row){
+        return row.map(function(v){
+          if(v===null||v===undefined) return '';
+          if(typeof v==='boolean') return v?'TRUE':'FALSE';
+          if(v instanceof Date && typeof Utilities!=='undefined' && Utilities && typeof Utilities.formatDate==='function'){
+            return Utilities.formatDate(v, tz, 'dd/MM/yyyy');
+          }
+          return String(v);
+        });
+      });
+    } else {
+      values=rng.getDisplayValues();
+    }
+    const result={spreadsheet_id:ss.getId(),sheet:entry.sheet,range:entry.range,values:values};
+    if(entry.cacheKey&&typeof kkPrivateCoreCachePut_==='function'){
+      const ttl=(typeof kkPrivateCoreCacheTtl_==='function')?kkPrivateCoreCacheTtl_(entry.sheet):300;
+      kkPrivateCoreCachePut_(entry.cacheKey,result,ttl);
+    }
+    return result;
+  });
+  return {data:{spreadsheet_id:boundId,items:items}};
+}
+
 
 // Historical helper names retained for callers; both now use ONE ScriptLock.
 // Never fall back to DocumentLock: Web Apps return null and split lock domains
@@ -2175,6 +2235,8 @@ function doPost(e) {
     let testWriter = false;
     if(action==='privateCoreRead') {
       kkApiRequirePrivateReadKey_(payload);
+    } else if(action==='privateCoreReadBatch') {
+      kkApiRequirePrivateReadKey_(payload);
     } else {
       kkApiRequireKey_(payload);
       kkCanonicalWorkbook_();
@@ -2186,6 +2248,7 @@ function doPost(e) {
     switch (action) {
       case 'snapshot': result = kkApiSnapshot_(payload); break;
       case 'privateCoreRead': result = kkApiPrivateCoreRead_(payload); break;
+      case 'privateCoreReadBatch': result = kkApiPrivateCoreReadBatch_(payload); break;
       case 'phase1Health': result = { data: kkPhase1Diagnostics_(payload) }; break;
       case 'uploadPoster': result = kkApiUploadPoster_(payload); break;
       case 'createEvent': result = kkApiCreateEvent_(payload); break;
@@ -2236,8 +2299,8 @@ function doPost(e) {
       kkAuditLog_(action, { booking_id: payload.booking_id }, {
         booking_id: result.booking_id, outbox_id: result.outbox_id, outbox_state: result.outbox_state
       }, startedAt);
-    } else if (action && action !== 'snapshot' && action !== 'phase1Health' && action !== 'privateCoreRead') kkAuditLog_(action, payload, result, startedAt);
-    if (action && typeof kkPrivateCoreCacheInvalidate_ === 'function' && ['snapshot', 'phase1Health', 'privateCoreRead', 'lineNativeConsentReadiness', 'lineOwnerOutboxReadiness', 'lineInitialOutboxReadiness'].indexOf(action) < 0) {
+    } else if (action && action !== 'snapshot' && action !== 'phase1Health' && action !== 'privateCoreReadBatch' && action !== 'privateCoreRead') kkAuditLog_(action, payload, result, startedAt);
+    if (action && typeof kkPrivateCoreCacheInvalidate_ === 'function' && ['snapshot', 'phase1Health', 'privateCoreRead', 'privateCoreReadBatch', 'lineNativeConsentReadiness', 'lineOwnerOutboxReadiness', 'lineInitialOutboxReadiness'].indexOf(action) < 0) {
       kkPrivateCoreCacheInvalidate_();
     }
     return kkApiJson_(kkApiOk_(Object.assign({ admin_api_version: KK_ADMIN_VERSION }, result || {})));
@@ -2256,8 +2319,8 @@ function doPost(e) {
     } else if (keyOk && (action === 'lineOwnerOutboxReadiness' || action === 'claimLineBookingDecisionDelivery' || action === 'settleLineBookingDecisionDelivery')) {
       kkErrorLog_(action, {booking_id: String(payload.booking_id || '').trim()}, 
         new Error('LINE_OWNER_OUTBOX_ACTION_FAILED'), startedAt);
-    } else if (keyOk && action !== 'privateCoreRead') kkErrorLog_(action || (payload && payload.action) || '', payload, err, startedAt);
-    if(action==='privateCoreRead') return kkApiJson_({ok:false,admin_api_version:KK_ADMIN_VERSION,error_code:'PRIVATE_CORE_READ_UNAVAILABLE',error:'Private Core read unavailable'});
+    } else if (keyOk && action !== 'privateCoreReadBatch' && action !== 'privateCoreRead') kkErrorLog_(action || (payload && payload.action) || '', payload, err, startedAt);
+    if(action==='privateCoreRead' || action==='privateCoreReadBatch') return kkApiJson_({ok:false,admin_api_version:KK_ADMIN_VERSION,error_code:'PRIVATE_CORE_READ_UNAVAILABLE',error:'Private Core read unavailable'});
     return kkApiJson_(Object.assign({ admin_api_version: KK_ADMIN_VERSION }, kkApiFail_(err)));
   }
 }
@@ -3995,7 +4058,7 @@ function kkLineInitialOutboxRecords_(initial,bookingId,requestId,contact,marked)
   records.forEach(function(record,i){
     const c=record.cells,kind=KK_LINE_INITIAL_OUTBOX_KINDS_[i];
     if(c[0]!==kkLineInitialOutboxId_(kind,bookingId) || c[1]!==bookingId || c[2]!==kind ||
-       !['INTENT','READY','CLAIMED','SENT','UNCERTAIN'].includes(c[3]) ||
+       !['INTENT','READY','CLAIMED','SENT','UNCERTAIN','CANCELLED'].includes(c[3]) ||
        c[7]!== (i===0?initial.ownerTarget:contact) || c[8]!==requestId || c[9]!==initial.contextJson || c[10]!==initial.contextHash ||
        (['INTENT','READY'].includes(c[3]) && (c[4] || c[5] || c[6] || c[11])) ||
        (['CLAIMED','SENT','UNCERTAIN'].includes(c[3]) && (!kkLineInitialOutboxClaimKey_(c[4]) || !/^[a-f0-9]{64}$/.test(c[11]))) ||
