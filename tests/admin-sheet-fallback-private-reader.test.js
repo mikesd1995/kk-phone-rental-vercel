@@ -180,7 +180,7 @@ test('private Apps Script snapshot cache separates changed /exec deployment URL 
 });
 
 test('private Admin snapshots stay bounded across many rotated service-account identities',async()=>{
- const privateSheets=require('../api/lib/private-google-sheets.js');
+ const privateSheets=require('../server/lib/private-google-sheets.js');
  const original=privateSheets.readValues;
  const headers=Object.fromEntries(Object.values(F.SPECS).map(spec=>[spec.sheet,spec.header]));
  const env={GOOGLE_SHEET_ID:'bounded-cache-fixture',KK_ADMIN_FALLBACK_REQUIRE_PRIVATE:'1',

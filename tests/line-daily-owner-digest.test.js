@@ -71,13 +71,13 @@ test('extractDigestFromTables filters active today, tomorrow, and current month 
   const todayFlex = DailyDigest.buildDailyDigestFlex({ mode: 'today', dataset: ds, includeQuickReply: true });
   assert.equal(todayFlex.type, 'flex');
   assert.match(todayFlex.altText, /งานปล่อยเช่าวันนี้ \(2 คิว\)/);
-  assert.equal(todayFlex.quickReply.items.length, 3);
+  assert.equal(todayFlex.quickReply.items.length, 6);
 
   const monthFlex = DailyDigest.buildDailyDigestFlex({ mode: 'month', dataset: ds, includeQuickReply: true });
   assert.equal(monthFlex.type, 'flex');
   assert.match(monthFlex.altText, /งานปล่อยเช่าเดือนนี้ \(4 คิว\)/);
   assert.match(monthFlex.altText, /ปิดงานแล้ว 1 คิว/);
-  assert.equal(monthFlex.quickReply.items.length, 3);
+  assert.equal(monthFlex.quickReply.items.length, 6);
 });
 
 test('resolveOpsBotConfig prefers KKPhoneAgent when configured and falls back cleanly to Shop OA', () => {

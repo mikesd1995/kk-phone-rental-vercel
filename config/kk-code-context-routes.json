@@ -322,7 +322,7 @@
         "admin/operations-engine.js",
         "server/admin-direct-writer.js",
         "server/admin-direct-writer-phase1.js",
-        "api/lib/admin-google-sheets-writer.js"
+        "server/lib/admin-google-sheets-writer.js"
       ],
       "tests": [
         "tests/reservation-hard-guard.test.js",
@@ -386,7 +386,7 @@
         "admin/operations-engine.js",
         "admin/admin.js",
         "server/core-promotion-policy.js",
-        "api/lib/admin-google-sheets-writer.js"
+        "server/lib/admin-google-sheets-writer.js"
       ],
       "tests": [
         "tests/admin-bulk-event-price-edit-20260927.test.js",

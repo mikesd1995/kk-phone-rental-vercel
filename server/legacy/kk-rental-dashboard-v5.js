@@ -4,7 +4,7 @@
 // Dual-domain read path: private CRM/Intelligence when service-account auth is ready,
 // otherwise preserve the existing Core analytics endpoint as an explicit fallback.
 const legacyHandler = require('../rental-dashboard-core.js');
-const privateSheets = require('../../api/lib/private-google-sheets');
+const privateSheets = require('../lib/private-google-sheets');
 const AdminSecurity = require('../admin-session.js');
 const CanonicalQuote = require('../rental-dashboard-canonical-quotes.js');
 const CorePrivacy = require('../core-sheet-private-reader.js');

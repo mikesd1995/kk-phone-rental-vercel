@@ -3,7 +3,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const privateSheets=require('../api/lib/private-google-sheets');
+const privateSheets=require('../server/lib/private-google-sheets');
 const healthHandler=require('../api/kk-intelligence-health');
 const analytics=require('../server/legacy/kk-rental-dashboard-v5');
 

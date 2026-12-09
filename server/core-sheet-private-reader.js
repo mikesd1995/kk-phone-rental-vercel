@@ -2,7 +2,7 @@
 
 // Security cutover building block. No production mutation or permission update.
 // Opt-in only: KK_CORE_SHEET_REQUIRE_PRIVATE=1 after strict owner acceptance.
-const privateSheets=require('../api/lib/private-google-sheets.js');
+const privateSheets=require('./lib/private-google-sheets.js');
 const AppsScriptReader=require('./core-sheet-apps-script-reader.js');
 const {RANGE_SPECS,schemaResult}=require('./core-private-range-contract.js');
 const FLAG='KK_CORE_SHEET_REQUIRE_PRIVATE';

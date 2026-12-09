@@ -364,7 +364,7 @@ test('public advertising notes redact synthetic contact indicators without affec
 
 
 test('private-only public feed rejects EMPTY authenticated read with zero GViz fallback for events/packages/share',async()=>{
-  const reader=require('../api/lib/private-google-sheets.js');
+  const reader=require('../server/lib/private-google-sheets.js');
   const originalRead=reader.readValuesCsv, originalFetch=global.fetch;
   let privateCalls=0, publicCalls=0;
   reader.readValuesCsv=async()=>{privateCalls++;return '';};
@@ -398,7 +398,7 @@ test('private-only public feed rejects EMPTY authenticated read with zero GViz f
 });
 
 test('non-strict transitional mode still uses GViz after an empty private reader result',async()=>{
-  const reader=require('../api/lib/private-google-sheets.js');
+  const reader=require('../server/lib/private-google-sheets.js');
   const originalRead=reader.readValuesCsv,originalFetch=global.fetch;
   let privateCalls=0,publicCalls=0;
   reader.readValuesCsv=async()=>{privateCalls++;return '';};

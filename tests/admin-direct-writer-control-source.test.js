@@ -6,7 +6,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 
 const Control=require('../server/admin-write-control-oidc');
-const DedicatedWriter=require('../api/lib/admin-google-sheets-writer');
+const DedicatedWriter=require('../server/lib/admin-google-sheets-writer');
 const DirectWriter=require('../server/admin-direct-writer');
 const SnapshotV6=require('../api/kk-admin-snapshot-v6');
 

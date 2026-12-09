@@ -10,7 +10,7 @@
 
 const {installRuntimeWarningTracer}=require('../server/runtime-warning-tracer');
 installRuntimeWarningTracer('kk-data');
-const privateSheets = require('./lib/private-google-sheets');
+const privateSheets = require('../server/lib/private-google-sheets');
 const CorePrivacy = require('../server/core-sheet-private-reader.js');
 const TestTarget = require('../server/kk-line-booking-test-target');
 // Load LINE-only dependencies only for the legacy webhook route, not public feed reads.

@@ -7,7 +7,7 @@
 // Writer credentials are intentionally isolated from the generic read-only reader namespace.
 
 const crypto=require('node:crypto');
-const dedicatedWriter=require('../api/lib/admin-google-sheets-writer.js');
+const dedicatedWriter=require('./lib/admin-google-sheets-writer.js');
 
 const VERSION='admin-direct-google-writer-foundation-v2-dedicated-identity';
 const CORE_SHEET_ID='12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';

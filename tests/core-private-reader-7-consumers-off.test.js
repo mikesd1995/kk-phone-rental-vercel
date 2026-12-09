@@ -17,7 +17,7 @@ const AdminGuard = require('../api/kk-admin-guard.js');
 const AdminProxy = require('../server/admin-proxy.js');
 const RentalDashboardV6 = require('../api/kk-rental-dashboard-v6.js');
 const IntelligenceHealth = require('../api/kk-intelligence-health.js');
-const privateSheets = require('../api/lib/private-google-sheets.js');
+const privateSheets = require('../server/lib/private-google-sheets.js');
 const { RANGE_SPECS } = require('../server/core-private-range-contract.js');
 
 const ENV_OFF = {

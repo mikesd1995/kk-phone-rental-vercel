@@ -3,7 +3,7 @@
 // KK Phone Rental — emergency Admin direct-Sheet read-only snapshot fallback.
 // This module NEVER writes. It reconstructs the Admin snapshot from Google Sheets
 // only when the Apps Script snapshot upstream is unavailable.
-const privateSheets = require('../api/lib/private-google-sheets.js');
+const privateSheets = require('./lib/private-google-sheets.js');
 const CorePrivacy = require('./core-sheet-private-reader.js');
 const {safeHeaderKeys}=require('./core-private-range-contract.js');
 const BookingLifecycleShadow = require('./kk-booking-lifecycle-shadow.js');

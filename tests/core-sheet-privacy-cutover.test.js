@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const Core=require('../server/core-sheet-private-reader.js');
-const privateSheets=require('../api/lib/private-google-sheets.js');
+const privateSheets=require('../server/lib/private-google-sheets.js');
 const publicProxy=require('../api/kk-data.js');
 const AdminFallback=require('../server/admin-sheet-fallback.js');
 
@@ -193,8 +193,8 @@ test('all core analytics and admin lean reads have an explicit Core private bran
 
 test('Core-vs-CRM health and rental reconciliation use private Core without a GViz attempt',async()=>{
   const CoreReader=require('../server/core-sheet-private-reader.js');
-  const CRMReader=require('../api/lib/private-google-sheets.js');
-  const Recon=require('../api/lib/crm-reconciliation.js');
+  const CRMReader=require('../server/lib/private-google-sheets.js');
+  const Recon=require('../server/lib/crm-reconciliation.js');
   const Dashboard=require('../api/kk-rental-dashboard-v6.js');
   const Health=require('../api/kk-intelligence-health.js');
   const saved={core:CoreReader.readValues,crm:CRMReader.readValues,public:Recon.fetchPublicValues};

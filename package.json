@@ -51,7 +51,7 @@
     "@vercel/functions": "3.11.2"
   },
   "engines": {
-    "node": ">=20"
+    "node": "24.x"
   },
   "devDependencies": {
     "typescript": "5.9.3"

@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const core=require('../server/core-sheet-private-reader');
 const script=require('../server/core-sheet-apps-script-reader');
-const privateSheets=require('../api/lib/private-google-sheets');
+const privateSheets=require('../server/lib/private-google-sheets');
 const appSource=fs.readFileSync(path.join(__dirname,'../apps-script/Code.gs'),'utf8');
 const env={
   KK_CORE_SHEET_REQUIRE_PRIVATE:'1',KK_CORE_PRIVATE_TRANSPORT:'apps-script',

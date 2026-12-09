@@ -3,7 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const recon=require('../api/lib/crm-reconciliation');
+const recon=require('../server/lib/crm-reconciliation');
 
 const base=[['source','booking_id','status','event_id','event_date','amount'],['current','B001','confirmed','E001','2026-09-15','690'],['archive','B002','completed','E000','2026-08-20','590']];
 

@@ -35,7 +35,7 @@ function harness({signed=true,upstream=sample(),status=200,throwV5=false,apiAllo
   '../server/admin-session.js':admin,
   '../server/admin-make-gate.js':{},
   '../server/admin-write-control-oidc.js':{health:async()=>({ok:false})},
-  './lib/admin-google-sheets-writer.js':{health:async()=>({ok:false})},
+  '../server/lib/admin-google-sheets-writer.js':{health:async()=>({ok:false})},
   '../server/kk-admin-ops-projection.js':PROJ
  };
  const module={exports:{}};

@@ -1,8 +1,8 @@
 'use strict';
 
-const privateSheets = require('./lib/private-google-sheets');
+const privateSheets = require('../server/lib/private-google-sheets');
 const crmFreshness = require('../server/crm-freshness');
-const crmReconciliation = require('./lib/crm-reconciliation');
+const crmReconciliation = require('../server/lib/crm-reconciliation');
 const CorePrivacy = require('../server/core-sheet-private-reader.js');
 const AdminSecurity = require('../server/admin-session.js');
 const ProjectMemoryLedger = require('../server/kk-project-memory-ledger.js');

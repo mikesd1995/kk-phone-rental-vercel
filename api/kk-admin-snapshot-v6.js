@@ -6,7 +6,7 @@ const V5 = require('../server/legacy/kk-admin-snapshot-v5.js');
 const AdminSecurity = require('../server/admin-session.js');
 const AdminMakeGate = require('../server/admin-make-gate.js');
 const AdminWriteControl = require('../server/admin-write-control-oidc.js');
-const AdminGoogleWriter = require('./lib/admin-google-sheets-writer.js');
+const AdminGoogleWriter = require('../server/lib/admin-google-sheets-writer.js');
 const OpsProjection = require('../server/kk-admin-ops-projection.js');
 
 const ADAPTER_VERSION = 'admin-snapshot-contract-repair-v6';

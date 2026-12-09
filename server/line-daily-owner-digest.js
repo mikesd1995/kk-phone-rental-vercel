@@ -16,6 +16,7 @@ const crypto = require('node:crypto');
 const CorePrivacy = require('./core-sheet-private-reader');
 const OwnerApproval = require('./line-booking-owner-approval');
 const LineIdentity = require('./kk-line-identity');
+const AlertHub = require('./kk-agent-alert-hub');
 
 const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
 const LINE_PUSH_URL = 'https://api.line.me/v2/bot/message/push';
@@ -287,7 +288,9 @@ function extractDigestFromTables({ bookingsValues, eventsValues, assetsValues, m
     today_items: todayItems,
     tomorrow_items: tomorrowItems,
     month_items: monthItems,
-    month_completed_count: monthCompletedCount
+    month_completed_count: monthCompletedCount,
+    risk_bookings: AlertHub.extractRiskBookings({ bookingsValues, eventsValues, now }),
+    drive_expiry: AlertHub.extractDriveExpiryItems({ bookingsValues, eventsValues, now })
   };
 }
 
@@ -321,13 +324,7 @@ async function fetchDigestDataset({ env = process.env, now = new Date(), readVal
 }
 
 function ownerQuickReplies() {
-  return {
-    items: [
-      { type: 'action', action: { type: 'message', label: '📅 งานวันนี้', text: 'งานวันนี้' } },
-      { type: 'action', action: { type: 'message', label: '📆 งานพรุ่งนี้', text: 'งานพรุ่งนี้' } },
-      { type: 'action', action: { type: 'message', label: '🗓️ งานเดือนนี้', text: 'งานเดือนนี้' } }
-    ]
-  };
+  return AlertHub.agentHubQuickReplies();
 }
 
 function clip(val, max) {
@@ -622,6 +619,14 @@ function buildDailyDigestFlex({ mode = 'today', dataset, includeQuickReply = fal
     });
   }
 
+  if (!isTomorrow) {
+    const alertStrip = AlertHub.buildMorningAlertStrip({
+      risks: dataset.risk_bookings || [],
+      driveItems: dataset.drive_expiry || []
+    });
+    if (alertStrip) bodyContents.push(alertStrip);
+  }
+
   const altParts = [titleText, `วันที่ ${dateDisplay}`];
   if (!isTomorrow && tomorrowItems.length > 0) altParts.push(`พรุ่งนี้ ${tomorrowItems.length} คิว`);
 
@@ -795,8 +800,9 @@ async function handleOwnerDigestQuery(event, env = process.env, options = {}) {
 
   const msgText = event && event.message && event.message.type === 'text' ? event.message.text : '';
   const cmd = parseOwnerDigestCommand(msgText);
+  const alertCmd = options.allowAlertHub === true ? AlertHub.parseAlertCommand(msgText) : null;
   const isMenu = options.allowMenu === true && MENU_CMD_RE.test(String(msgText || '').normalize('NFC').trim());
-  if (!cmd && !isMenu) return { handled: false };
+  if (!cmd && !alertCmd && !isMenu) return { handled: false };
 
   const senderUserId = event && event.source && event.source.type === 'user' ? text(event.source.userId) : '';
   const expectedOwnerId = text(options.ownerUserId) || OwnerApproval.ownerUserId(env);
@@ -808,10 +814,43 @@ async function handleOwnerDigestQuery(event, env = process.env, options = {}) {
   if (isMenu) {
     await replyFn(event.replyToken, {
       type: 'text',
-      text: '🤖 KKPhoneAgent — เมนูตรวจงานเจ้าของร้าน (ฟรี 0 โควต้า)\n• พิมพ์ "งานวันนี้" — ดูคิวปล่อยเช่าวันนี้\n• พิมพ์ "งานพรุ่งนี้" — ดูคิวเตรียมเครื่องพรุ่งนี้\n• พิมพ์ "งานเดือนนี้" — ดูภาพรวมคิวทั้งเดือน\n\nแตะปุ่มลัดด้านล่างได้เลยครับ 👇',
+      text: '🤖 KKPhoneAgent — ศูนย์บัญชาการหลังบ้าน (ฟรี 0 โควต้า)\n• "งานวันนี้" / "งานพรุ่งนี้" / "งานเดือนนี้" — เช็กคิวปล่อยเช่า\n• "คิวเสี่ยง" — เช็กคิวขาดข้อมูลติดต่อ/เวลารับ/Asset/ลิงก์ Drive\n• "งานว่างโปรโมต" — ดูงานใน 14 วันที่ยังมีคิวว่างพร้อมลิงก์แชร์ X\n• "ไดรฟ์" — เช็กโฟลเดอร์ Google Drive ใกล้/ครบ 30 วัน\n\nแตะปุ่มลัดด้านล่างได้เลยครับ 👇',
       quickReply: ownerQuickReplies()
     });
     return { handled: true, status: 'OWNER_OPS_MENU_REPLIED' };
+  }
+
+  if (alertCmd) {
+    try {
+      const alertData = await AlertHub.fetchAlertDataset({
+        env,
+        now: options.now || new Date(),
+        readValuesBatchFn: options.alertReadValuesBatchFn || options.readValuesBatchFn,
+        readValuesFn: options.alertReadValuesFn || options.readValuesFn
+      });
+      let flexMsg;
+      if (alertCmd.kind === 'social') {
+        flexMsg = AlertHub.buildSocialPromoFlex({ candidates: alertData.social_candidates, todayKey: alertData.today_key, includeQuickReply: true });
+      } else if (alertCmd.kind === 'drive') {
+        flexMsg = AlertHub.buildDriveExpiryFlex({ items: alertData.drive_expiry, todayKey: alertData.today_key, includeQuickReply: true });
+      } else {
+        flexMsg = AlertHub.buildRiskAlertsFlex({ risks: alertData.risk_bookings, todayKey: alertData.today_key, includeQuickReply: true });
+      }
+      await replyFn(event.replyToken, flexMsg);
+      return {
+        handled: true,
+        status: `OWNER_ALERT_${alertCmd.kind.toUpperCase()}_REPLIED`,
+        kind: alertCmd.kind
+      };
+    } catch (err) {
+      console.warn('[line-owner-alert-hub]', JSON.stringify({ code: String(err && err.code || 'ALERT_HUB_FAILED').slice(0, 60) }));
+      await replyFn(event.replyToken, {
+        type: 'text',
+        text: 'ไม่สามารถโหลดข้อมูล Alert Hub ได้ชั่วคราว กรุณาลองใหม่อีกครั้งหรือเปิดดูในหน้า Admin ค่ะ\n' + ADMIN_TODAY_URL,
+        quickReply: ownerQuickReplies()
+      });
+      return { handled: true, status: 'OWNER_ALERT_UNAVAILABLE' };
+    }
   }
 
   try {
@@ -889,9 +928,12 @@ async function handleAgentWebhook(req, res, options = {}) {
         signatureVerified: true,
         ownerUserId: ownerId,
         allowMenu: true,
+        allowAlertHub: true,
         now: options.now,
         readValuesBatchFn: options.readValuesBatchFn,
         readValuesFn: options.readValuesFn,
+        alertReadValuesBatchFn: options.alertReadValuesBatchFn,
+        alertReadValuesFn: options.alertReadValuesFn,
         replyFn: (replyToken, msg) => replyLine(replyToken, msg, token, fetchImpl)
       });
     } catch (err) {

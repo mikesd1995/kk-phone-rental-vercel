@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const Sheets=require('../api/lib/private-google-sheets.js');
+const Sheets=require('../server/lib/private-google-sheets.js');
 
 test('OAuth token cache credential fingerprint includes the entire service-account key',()=>{
  const prefix='-----BEGIN PRIVATE KEY-----\\n'+'A'.repeat(130);
