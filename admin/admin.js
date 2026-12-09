@@ -3498,6 +3498,10 @@
         setBusy(cleanupBtn,true);
         try{
           const res=await api("cleanupOldData",{});
+          if(res.preflight_only===true && res.cleanup_executed===false){
+            showNotice("จากข้อมูลที่อ่านได้ ไม่พบรายการครบ 30 วันให้ย้าย (อาจใช้ Cache) — ตรวจสอบเท่านั้น ยังไม่ได้ย้ายข้อมูลหรืออัปเดต Customer Stats","warn");
+            return;
+          }
           await refresh();
           showNotice(`Cleanup สำเร็จ: bookings ${res.archived_bookings||0}, events ${res.archived_events||0}, overrides ${res.archived_overrides||0}, customer stats ${res.customer_stats_updated||0}`);
         }catch(e){ showNotice(e.message,"bad"); }
