@@ -120,3 +120,16 @@ test('LINE webhook raw body is bounded before signature verification',()=>{
   assert.doesNotThrow(()=>line.assertBodySize(1024*1024));
   assert.throws(()=>line.assertBodySize(1024*1024+1),err=>err&&err.code==='LINE_WEBHOOK_BODY_TOO_LARGE');
 });
+
+
+test('cleanup preflight distinguishes no-op, eligible and malformed rows without writes',()=>{
+  const e=[['event_id'],['EVT-A','','09/11/2026'],['EVT-B','','2026-12-30']];
+  const b=[['booking_id'],['BK-A','','confirmed','EVT-B']];
+  const o=[['event_id'],['EVT-A','TPL-A']];
+  const threshold='2026-11-09';
+  assert.deepEqual(guard.archivePreflight(e,b,o,threshold),{eligible_events:0,eligible_bookings:0,eligible_overrides:0,unresolved_rows:0,active_old_bookings:0});
+  const past=guard.archivePreflight([['event_id'],['EVT-A','','08/11/2026']],[['booking_id'],['BK-A','','confirmed','EVT-A']],o,threshold);
+  assert.equal(past.eligible_events,1);assert.equal(past.eligible_bookings,1);assert.equal(past.eligible_overrides,1);assert.equal(past.active_old_bookings,1);
+  const invalid=guard.archivePreflight([['event_id'],['EVT-A','','31/11/2026']],b,o,threshold);
+  assert.equal(invalid.unresolved_rows,3);
+});

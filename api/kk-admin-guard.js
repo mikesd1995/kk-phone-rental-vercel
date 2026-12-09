@@ -121,6 +121,41 @@ function authorizedClone(req,raw,adminPin){
   return clone;
 }
 
+function archivePreflight(events,bookings,overrides,threshold){
+  const has=v=>String(v??'').trim()!=='';
+  const str=v=>String(v??'').trim();
+  const validDay=v=>{
+    let m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(str(v)), y,mo,d;
+    if(m){y=+m[1];mo=+m[2];d=+m[3];}
+    else {m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(str(v));if(!m)return null; y=+m[3];mo=+m[2];d=+m[1];}
+    if(y>2500)y-=543;
+    const dt=new Date(Date.UTC(y,mo-1,d));
+    if(y<1900||y>2200||dt.getUTCFullYear()!==y||dt.getUTCMonth()+1!==mo||dt.getUTCDate()!==d)return null;
+    return dt.toISOString().slice(0,10);
+  };
+  const result={eligible_events:0,eligible_bookings:0,eligible_overrides:0,unresolved_rows:0,active_old_bookings:0};
+  if(![events,bookings,overrides].every(a=>Array.isArray(a)&&a.length&&Array.isArray(a[0]))||validDay(threshold)!==threshold) throw Error('CLEANUP_PREFLIGHT_INVALID');
+  const byId=new Map(), old=new Set(), bids=new Set();
+  for(const row of events.slice(1)){
+    const id=str(row[0]);if(!id){if(row.slice(1,8).some(has))result.unresolved_rows++;continue;}
+    const date=validDay(row[2]);if(!date||byId.has(id)){result.unresolved_rows++;continue;}
+    byId.set(id,date);if(date<threshold){old.add(id);result.eligible_events++;}
+  }
+  for(const row of bookings.slice(1)){
+    const id=str(row[0]), event=str(row[3]);
+    if(!id){if(row.slice(1,19).some(has))result.unresolved_rows++;continue;}
+    if(bids.has(id)||!event||!byId.has(event)){result.unresolved_rows++;continue;}
+    bids.add(id);
+    if(old.has(event)){result.eligible_bookings++;if(!['completed','cancelled'].includes(str(row[2]).toLowerCase()))result.active_old_bookings++;}
+  }
+  for(const row of overrides.slice(1)){
+    const id=str(row[0]);if(!id){if(row.slice(1,7).some(has))result.unresolved_rows++;continue;}
+    if(!byId.has(id)){result.unresolved_rows++;continue;}
+    if(old.has(id))result.eligible_overrides++;
+  }
+  return result;
+}
+
 async function fetchFreshSnapshot(env,timeoutMs){
   const waitMs=Number(timeoutMs||18000);
   let timer=null;
@@ -707,12 +742,28 @@ module.exports=async function handler(req,res){
   }
 
   if(cleanupGuarded){
-    return reply(res,409,{
-      ok:false,
-      error:'Archive cleanup is temporarily blocked from the web Admin until the accepted Apps Script cleanup lineage is deployed.',
-      error_code:'CLEANUP_REQUIRES_ACCEPTED_APPS_SCRIPT_9_5_12',
-      recommended_action:'deployAcceptedCleanupCandidateThenReenable'
-    });
+    // Preflight only. Never call a mutation on the unverified native cleanup
+    // lineage, and never present a read-only check as an executed cleanup.
+    let summary, threshold;
+    try {
+      const sheetId=String(process.env.GOOGLE_SHEET_ID||'').trim();
+      const day=new Date(bangkokTodayISO()+'T00:00:00Z');
+      day.setUTCDate(day.getUTCDate()-30);
+      threshold=day.toISOString().slice(0,10);
+      const items=[{sheet:'01_Events',range:'A4:I'},{sheet:'00_Master_Booking',range:'A4:X'},{sheet:'04_Event_Overrides',range:'A4:G'}];
+      const values=await CorePrivacy.readValuesBatch({sheetId,items,env:process.env});
+      summary=archivePreflight(values[0],values[1],values[2],threshold);
+    } catch (_) {
+      return reply(res,503,{ok:false,error:'ตรวจรายการ Archive ไม่สำเร็จ ยังไม่มีการย้ายข้อมูล',error_code:'CLEANUP_PREFLIGHT_UNAVAILABLE'});
+    }
+    const result={cleanup_executed:false,threshold_date:threshold,preflight_only:true,source_may_be_cached:true,...summary};
+    if(summary.unresolved_rows || summary.eligible_events || summary.eligible_bookings || summary.eligible_overrides){
+      return reply(res,409,{ok:false,...result,
+        error:'พบข้อมูลต้องตรวจสอบหรือครบกำหนด Archive แต่ระบบย้ายข้อมูลยังรอการตรวจรับ Apps Script ไม่มีการย้ายข้อมูล',
+        error_code:'CLEANUP_REQUIRES_ACCEPTED_APPS_SCRIPT_9_5_12',
+        recommended_action:'deployAcceptedCleanupCandidateThenReenable'});
+    }
+    return reply(res,200,{ok:true,...result,cleanup_status:'NO_ELIGIBLE_ROWS_IN_SNAPSHOT',archived_bookings:0,archived_events:0,archived_overrides:0,customer_stats_updated:0});
   }
 
   if(action==='smartLoopRun'){
@@ -1039,4 +1090,4 @@ module.exports=async function handler(req,res){
   return LegacyAdmin(authorizedClone(req,raw,adminPin),res);
 };
 
-module.exports._test={normalizedTemplateId,resolvePackageType,createProposal,updateProposal,evaluate,validateCreateBookingTiming,normalizeIdentityText,normalizeEventDate,bangkokTodayISO,isPastEventDate,findDuplicateEvent,prepareCreateEventPayload,activeBookingHold,findEventDateAssetCollision,parseCsv,eventRowsFromCsv,sourceEventCountFromCsv,validateLeanEventIndex,fetchLeanEventIndex,VisibilityGuard,AGENT_GATEWAY_ACTIONS,ULTRA_DEEP_ACTIONS,AGENT_GATEWAY_MAX_BODY_BYTES,bearer,ultraDeepSafeSummary};
+module.exports._test={archivePreflight,normalizedTemplateId,resolvePackageType,createProposal,updateProposal,evaluate,validateCreateBookingTiming,normalizeIdentityText,normalizeEventDate,bangkokTodayISO,isPastEventDate,findDuplicateEvent,prepareCreateEventPayload,activeBookingHold,findEventDateAssetCollision,parseCsv,eventRowsFromCsv,sourceEventCountFromCsv,validateLeanEventIndex,fetchLeanEventIndex,VisibilityGuard,AGENT_GATEWAY_ACTIONS,ULTRA_DEEP_ACTIONS,AGENT_GATEWAY_MAX_BODY_BYTES,bearer,ultraDeepSafeSummary};
