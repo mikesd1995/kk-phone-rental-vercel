@@ -632,6 +632,8 @@ td{font-size:13px!important}
 :root[data-admin-theme="dark"] .edit-discount-bar small{color:#cbd5e1!important}
 :root[data-admin-theme="dark"] .edit-drive-box{background:rgba(16,185,129,.12)!important;border-color:rgba(52,211,153,.28)!important}
 :root[data-admin-theme="dark"] .capex-roi-legend{color:#cbd5e1!important}
+:root[data-admin-theme="dark"] .action-table-wrap td:first-child,:root[data-admin-theme="dark"] #tab-today .table-wrap td:first-child{background:#0f172a!important;color:#f8fafc!important}
+:root[data-admin-theme="dark"] .action-table-wrap tr:nth-child(even) td:first-child,:root[data-admin-theme="dark"] #tab-today tr:nth-child(even) td:first-child{background:#131f33!important;color:#f8fafc!important}
 .capex-roi-track{position:relative;height:14px;border-radius:999px;background:rgba(148,163,184,.24);overflow:hidden;margin:8px 0}
 .capex-roi-fill-forecast{position:absolute;inset:0 auto 0 0;background:rgba(59,130,246,.32);border-radius:999px}
 .capex-roi-fill-actual{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#16a34a,#22c55e);border-radius:999px}
