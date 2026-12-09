@@ -112,9 +112,31 @@ test('TextFinder fast path reads only matching event packages instead of scannin
   bookingRows.push(['BK-20270227-001', '', 'pending', targetEvent]);
   assert.throws(() => ctx.kkFindBookingRow_('', 'BK-20270227-001'), /Duplicate booking_id/);
 
-  // kkEmptyRows_ with keyCol inside write range performs only 1 sheet read.
+  // kkEmptyRows_ with filled key column reads only column 4 (1 targeted read, 0 wide 19-col reads).
   const beforeReads = sheets['00_Master_Booking'].stats().targetedReads;
   const emptyRows = ctx.kkEmptyRows_('00_Master_Booking', 4, 5, 2, 19, 1);
   assert.equal(emptyRows[0], 7);
   assert.equal(sheets['00_Master_Booking'].stats().targetedReads - beforeReads, 1);
+});
+
+test('kkLineInitialOutboxFindMany_ reads adjacent pair in one batch and rejects duplicates', () => {
+  const outboxRows = [
+    ['outbox_id', 'booking_id', 'kind', 'state', 'claim_key', 'provider_message_id', 'provider_request_id', 'recipient', 'request_id', 'context_json', 'context_hash', 'message_hash', 'updated_at', 'created_at'],
+    ['ID-1', 'BK-1', 'OWNER_APPROVAL_PUSH', 'READY', '', '', '', 'U' + 'a'.repeat(32), 'line:' + 'a'.repeat(48), '{}', 'h', '', '', ''],
+    ['ID-2', 'BK-1', 'CUSTOMER_PENDING_REPLY', 'READY', '', '', '', 'U' + 'b'.repeat(32), 'line:' + 'a'.repeat(48), '{}', 'h', '', '', '']
+  ];
+  const sh = makeTextFinderSheet(outboxRows);
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(extractFn('kkLineInitialOutboxFindMany_'), ctx);
+  const pair = ctx.kkLineInitialOutboxFindMany_(sh, ['ID-1', 'ID-2']);
+  assert.equal(pair[0].row, 2);
+  assert.equal(pair[1].row, 3);
+  assert.equal(pair[0].cells[2], 'OWNER_APPROVAL_PUSH');
+  assert.equal(pair[1].cells[2], 'CUSTOMER_PENDING_REPLY');
+  // 1 read for col A scan + 1 batch read for rows 2..3 = 2 total reads (instead of 4).
+  assert.equal(sh.stats().targetedReads, 2);
+
+  outboxRows.push(outboxRows[1].slice());
+  assert.throws(() => ctx.kkLineInitialOutboxFindMany_(sh, ['ID-1', 'ID-2']), /LINE_INITIAL_OUTBOX_DUPLICATE_ID/);
 });

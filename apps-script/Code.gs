@@ -388,13 +388,25 @@ function kkEmptyRows_(sheetName, keyCol, startRow, writeStartCol, writeColCount,
 
   if (last >= startRow) {
     const scanRows = last - startRow + 1;
-    const guardValues = sh.getRange(startRow, writeStartCol, scanRows, writeColCount).getValues();
-    const keyInsideGuard = keyCol >= writeStartCol && keyCol < writeStartCol + writeColCount;
-    const keyValues = keyInsideGuard ? null : sh.getRange(startRow, keyCol, scanRows, 1).getValues();
-    const keyOffset = keyCol - writeStartCol;
-    for (let i = 0; i < scanRows && rows.length < neededRows; i++) {
-      const keyVal = keyInsideGuard ? guardValues[i][keyOffset] : keyValues[i][0];
-      if (kkBlank_(keyVal) && kkRowBlank_(guardValues[i])) rows.push(startRow + i);
+    const keyValues = sh.getRange(startRow, keyCol, scanRows, 1).getValues();
+    const candidateRows = [];
+    for (let i = 0; i < scanRows; i++) {
+      if (kkBlank_(keyValues[i][0])) candidateRows.push(startRow + i);
+    }
+    if (candidateRows.length > 0) {
+      if (candidateRows.length <= 8) {
+        for (let k = 0; k < candidateRows.length && rows.length < neededRows; k++) {
+          const rNum = candidateRows[k];
+          const guardRow = sh.getRange(rNum, writeStartCol, 1, writeColCount).getValues()[0];
+          if (kkRowBlank_(guardRow)) rows.push(rNum);
+        }
+      } else {
+        const guardValues = sh.getRange(startRow, writeStartCol, scanRows, writeColCount).getValues();
+        for (let k = 0; k < candidateRows.length && rows.length < neededRows; k++) {
+          const rNum = candidateRows[k];
+          if (kkRowBlank_(guardValues[rNum - startRow])) rows.push(rNum);
+        }
+      }
     }
   }
 
@@ -1477,6 +1489,24 @@ function kkGetEventById_(eventId) {
 
 function kkGetPackageByTemplateId_(templateId) {
   const id = String(templateId || '').trim();
+  if (id && typeof kkSheet_ === 'function') {
+    const sh = kkSheet_(KK.packages);
+    if (sh && typeof sh.createTextFinder === 'function' && typeof sh.getLastRow === 'function') {
+      const lastRow = sh.getLastRow();
+      if (lastRow >= 5) {
+        const colRange = sh.getRange(5, 1, lastRow - 4, 1);
+        const found = colRange.createTextFinder(id).matchEntireCell(true).matchCase(true).matchFormulaText(false).findAll();
+        if (found.length > 1) throw new Error('BOOKING_TEMPLATE_AMBIGUOUS');
+        if (found.length === 1) {
+          const r = sh.getRange(found[0].getRow(), 1, 1, 10).getValues()[0];
+          if (String(r[0] || '').trim() === id) {
+            return { template_id: r[0], model_group: r[1], package_type: r[2], lens_group: r[3], standard_price: r[4], display_name: r[5], active: kkIsTrue_(r[7]), use_case: r[9] || '' };
+          }
+        }
+        throw new Error('Template/package not found: ' + templateId);
+      }
+    }
+  }
   const rows = kkGetValues_(KK.packages, 5, 1, 10);
   const matches = id ? rows.filter(r => String(r[0] || '').trim() === id) : [];
   if (matches.length > 1) throw new Error('BOOKING_TEMPLATE_AMBIGUOUS');
@@ -3411,12 +3441,37 @@ function kkBookingIdValues_() {
   return ids;
 }
 
+function kkBookingIdsForPrefix_(prefix) {
+  const bookingSh = typeof kkSheet_ === 'function' ? kkSheet_(KK.bookings) : null;
+  if (!bookingSh || typeof bookingSh.createTextFinder !== 'function' || typeof bookingSh.getLastRow !== 'function') {
+    return null;
+  }
+  const ids = [];
+  const collect = (sh, startRow, col) => {
+    if (!sh || typeof sh.getLastRow !== 'function') return;
+    const lastRow = sh.getLastRow();
+    if (lastRow < startRow) return;
+    const colRange = sh.getRange(startRow, col, lastRow - startRow + 1, 1);
+    if (!colRange || typeof colRange.createTextFinder !== 'function') return;
+    const found = colRange.createTextFinder(prefix).matchEntireCell(false).matchCase(true).matchFormulaText(false).findAll();
+    found.forEach(cell => {
+      const id = String(cell.getValue() || '').trim();
+      if (id) ids.push(id);
+    });
+  };
+  collect(bookingSh, 5, 1);
+  const archive = kkCanonicalWorkbook_().getSheetByName(KK.bookingArchive);
+  if (archive) collect(archive, 2, 7);
+  return ids;
+}
+
 function kkGenerateUniqueBookingId_(eventDate) {
   const day = kkDateKey_(eventDate);
   const prefix = 'BK-' + day + '-';
   let maxSeq = 0;
   const used = {};
-  kkBookingIdValues_().forEach(id => {
+  const existingIds = kkBookingIdsForPrefix_(prefix) || kkBookingIdValues_();
+  existingIds.forEach(id => {
     used[id] = true;
     if (id.indexOf(prefix) !== 0) return;
     const suffix = id.slice(prefix.length);
@@ -3847,17 +3902,39 @@ function kkLineInitialOutboxMatchCustomer_(context,name,phone,pickup,contact) {
   if(context.nickname!==name || context.phone!==phone || context.pickup_time!==pickup || !/^U[0-9a-f]{32}$/.test(contact))
     throw new Error('LINE_INITIAL_OUTBOX_CUSTOMER_MISMATCH');
 }
-function kkLineInitialOutboxFind_(sh,outboxId) {
-  let found=null;
-  // Capacity bounds new admission only. Historical work remains reconcilable.
+function kkLineInitialOutboxFindMany_(sh,outboxIds) {
+  const wanted={},rowsById={};
+  outboxIds.forEach(function(id){wanted[id]=true;rowsById[id]=null;});
   for(let start=2,last=sh.getLastRow();start<=last;start+=500){
     const ids=sh.getRange(start,1,Math.min(500,last-start+1),1).getValues();
-    for(let i=0;i<ids.length;i++)if(String(ids[i][0]||'')===outboxId){
-      if(found)throw new Error('LINE_INITIAL_OUTBOX_DUPLICATE_ID');
-      found={row:start+i,cells:sh.getRange(start+i,1,1,14).getValues()[0].map(function(v){return String(v==null?'':v);})};
+    for(let i=0;i<ids.length;i++){
+      const val=String(ids[i][0]||'');
+      if(!wanted[val])continue;
+      if(rowsById[val]!==null)throw new Error('LINE_INITIAL_OUTBOX_DUPLICATE_ID');
+      rowsById[val]=start+i;
     }
   }
-  return found;
+  const matchedRows=outboxIds.map(function(id){return rowsById[id];}).filter(function(r){return r!==null;});
+  if(!matchedRows.length)return outboxIds.map(function(){return null;});
+  const minRow=Math.min.apply(null,matchedRows),maxRow=Math.max.apply(null,matchedRows);
+  const cellMap={};
+  if(maxRow-minRow+1<=10){
+    const block=sh.getRange(minRow,1,maxRow-minRow+1,14).getValues();
+    matchedRows.forEach(function(rn){
+      cellMap[rn]=block[rn-minRow].map(function(v){return String(v==null?'':v);});
+    });
+  }else{
+    matchedRows.forEach(function(rn){
+      cellMap[rn]=sh.getRange(rn,1,1,14).getValues()[0].map(function(v){return String(v==null?'':v);});
+    });
+  }
+  return outboxIds.map(function(id){
+    const rn=rowsById[id];
+    return rn===null?null:{row:rn,cells:cellMap[rn]};
+  });
+}
+function kkLineInitialOutboxFind_(sh,outboxId) {
+  return kkLineInitialOutboxFindMany_(sh,[outboxId])[0];
 }
 function kkLineInitialOutboxWrite_(sh,row,cells) {
   const next=cells.slice(0,14).map(function(v){return String(v==null?'':v);});
@@ -3869,7 +3946,8 @@ function kkLineInitialOutboxWrite_(sh,row,cells) {
 }
 function kkLineInitialOutboxCreateIntents_(initial,bookingId,requestId,contact) {
   const sh=initial.ledger;
-  if(KK_LINE_INITIAL_OUTBOX_KINDS_.some(function(kind){return !!kkLineInitialOutboxFind_(sh,kkLineInitialOutboxId_(kind,bookingId));}))
+  const ids=KK_LINE_INITIAL_OUTBOX_KINDS_.map(function(kind){return kkLineInitialOutboxId_(kind,bookingId);});
+  if(kkLineInitialOutboxFindMany_(sh,ids).some(function(r){return !!r;}))
     throw new Error('LINE_INITIAL_OUTBOX_EXISTING_INTENT_CONFLICT');
   const now=new Date().toISOString();
   KK_LINE_INITIAL_OUTBOX_KINDS_.forEach(function(kind){
@@ -3905,7 +3983,8 @@ function kkLineInitialOutboxCanonical_(claim,requestId,context,contact,settlemen
   return canonical;
 }
 function kkLineInitialOutboxRecords_(initial,bookingId,requestId,contact,marked) {
-  const records=KK_LINE_INITIAL_OUTBOX_KINDS_.map(function(kind){return kkLineInitialOutboxFind_(initial.ledger,kkLineInitialOutboxId_(kind,bookingId));});
+  const ids=KK_LINE_INITIAL_OUTBOX_KINDS_.map(function(kind){return kkLineInitialOutboxId_(kind,bookingId);});
+  const records=kkLineInitialOutboxFindMany_(initial.ledger,ids);
   if(!marked || records.some(function(r){return !r;}))return null;
   records.forEach(function(record,i){
     const c=record.cells,kind=KK_LINE_INITIAL_OUTBOX_KINDS_[i];
