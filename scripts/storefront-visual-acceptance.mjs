@@ -263,11 +263,12 @@ async function main(){
       try{
         const search=page.locator('#event-search');
         await search.fill('__kk_visual_qa_no_match__');
-        await page.waitForTimeout(80);
-        recordInteraction('search_empty_state',await page.locator('.empty-state').isVisible().catch(()=>false));
+        // Wait for the actual UI state; storefront search is debounced by 120ms.
+        const emptyVisible=await page.locator('#content .empty-state:not(.error-state)').waitFor({state:'visible',timeout:3000}).then(()=>true,()=>false);
+        recordInteraction('search_empty_state',emptyVisible);
         await search.fill('');
-        await page.waitForTimeout(80);
-        recordInteraction('search_restore',await page.locator('#content .concert-card:not(.skeleton-card)').count()>0);
+        const restored=await page.locator('#content .concert-card:not(.skeleton-card)').first().waitFor({state:'visible',timeout:3000}).then(()=>true,()=>false);
+        recordInteraction('search_restore',restored);
         const months=await page.locator('#month-filter-select option').evaluateAll(nodes=>nodes.map(x=>x.value));
         if(months.length>1){
           await page.locator('#month-filter-select').selectOption(months[1]);
