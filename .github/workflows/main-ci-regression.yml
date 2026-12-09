@@ -20,9 +20,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
-      - name: Install dependencies and run postinstall gates
-        run: npm ci
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run syntax check
+        run: npm run check
       - name: Run full repository regression and poster ACL test suites
         run: npm test
