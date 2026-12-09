@@ -24,6 +24,7 @@ function notFound() {
 }
 
 export const config = {
+  runtime: 'nodejs',
   matcher: [
     '/admin',
     '/admin/:path*',

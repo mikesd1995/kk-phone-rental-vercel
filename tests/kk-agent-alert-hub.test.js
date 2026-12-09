@@ -142,4 +142,32 @@ test('Technical Debt Zero: api/ contains <= 9 real endpoints (3 Hobby slots free
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.engines.node, '24.x');
+
+  const mw = fs.readFileSync(path.join(ROOT, 'middleware.ts'), 'utf8');
+  assert.match(mw, /runtime:\s*'nodejs'/);
+});
+
+test('Dynamic sitemap.xml renders valid XML with core TH/EN routes and visible events only, plus Admin Drive 30d card contract', () => {
+  const PublicData = require('../api/kk-data.js');
+  const csv = [
+    'event_id,event_name,event_date_text,venue,poster_image_url,event_note,available_phone_count,available_lens_count,booking_status_for_web,action_for_web,line_message_template',
+    'EVT-20261226-SHOW-A,Show A,26/12/2026,IMPACT,,,2,2,open,show,',
+    'EVT-20261227-HIDE-B,Hidden B,27/12/2026,IMPACT,,,2,2,open,hide,'
+  ].join('\n');
+  const xml = PublicData._test.renderSitemapXml(csv);
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(xml, /<loc>https:\/\/kk-phone-rental\.vercel\.app\/<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/kk-phone-rental\.vercel\.app\/\?lang=en<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/kk-phone-rental\.vercel\.app\/en\/terms\/<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/kk-phone-rental\.vercel\.app\/\?event=EVT-20261226-SHOW-A<\/loc>/);
+  assert.doesNotMatch(xml, /EVT-20261227-HIDE-B/);
+
+  assert.equal(fs.existsSync(path.join(ROOT, 'sitemap.xml')), false, 'static sitemap.xml must not shadow dynamic rewrite');
+  const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  assert.ok(vercel.rewrites.some(r => r.source === '/sitemap.xml' && r.destination === '/api/kk-data?mode=sitemap'));
+
+  const adminHtml = fs.readFileSync(path.join(ROOT, 'admin', 'index.html'), 'utf8');
+  const adminJs = fs.readFileSync(path.join(ROOT, 'admin', 'admin.js'), 'utf8');
+  assert.ok(adminHtml.includes('id="adminDriveExpiryCard"'));
+  assert.match(adminJs, /function renderDriveExpiryCard\(d\)/);
 });

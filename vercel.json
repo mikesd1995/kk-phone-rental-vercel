@@ -352,6 +352,10 @@
       "destination": "/api/kk-admin-snapshot-v6?__kk_gate=make-health"
     },
     {
+      "source": "/sitemap.xml",
+      "destination": "/api/kk-data?mode=sitemap"
+    },
+    {
       "source": "/event/:eventId",
       "destination": "/api/kk-data?eventShare=:eventId"
     },

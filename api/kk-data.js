@@ -431,6 +431,52 @@ function renderEventSharePage(eventId, text, lang) {
     '</head><body><p>' + (isEn ? 'Opening event details… ' : 'กำลังเปิดรายละเอียดงาน… ') + '<a href="' + escapeHtml(target) + '">' + (isEn ? 'Open KK Phone Rental' : 'เปิด KK Phone Rental') + '</a></p></body></html>';
 }
 
+function renderSitemapXml(text) {
+  const site = 'https://kk-phone-rental.vercel.app';
+  const rows = parseCsvRows(text);
+  const header = (rows[0] || []).map(v => String(v || '').trim().toLowerCase());
+  const idIdx = header.indexOf('event_id');
+  const actionIdx = header.indexOf('action_for_web');
+  const today = bangkokTodayISO();
+
+  const urls = [
+    { loc: site + '/', changefreq: 'daily', priority: '1.0' },
+    { loc: site + '/?lang=en', changefreq: 'daily', priority: '0.9' },
+    { loc: site + '/terms/', changefreq: 'monthly', priority: '0.5' },
+    { loc: site + '/privacy/', changefreq: 'monthly', priority: '0.5' },
+    { loc: site + '/en/terms/', changefreq: 'monthly', priority: '0.5' },
+    { loc: site + '/en/privacy/', changefreq: 'monthly', priority: '0.5' }
+  ];
+
+  const seen = new Set();
+  if (idIdx >= 0) {
+    for (const row of rows.slice(1)) {
+      const id = safeShareEventId(row[idIdx]);
+      const action = actionIdx >= 0 ? String(row[actionIdx] || '').trim().toLowerCase() : '';
+      if (!id || action === 'hide' || seen.has(id)) continue;
+      seen.add(id);
+      urls.push({
+        loc: site + '/?event=' + encodeURIComponent(id),
+        lastmod: today,
+        changefreq: 'daily',
+        priority: '0.8'
+      });
+    }
+  }
+
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    urls.map(u =>
+      '  <url>\n' +
+      '    <loc>' + escapeHtml(u.loc) + '</loc>\n' +
+      (u.lastmod ? '    <lastmod>' + escapeHtml(u.lastmod) + '</lastmod>\n' : '') +
+      '    <changefreq>' + u.changefreq + '</changefreq>\n' +
+      '    <priority>' + u.priority + '</priority>\n' +
+      '  </url>'
+    ).join('\n') +
+    '\n</urlset>\n';
+}
+
 const PUBLIC_FEED_HEADERS=Object.freeze({
   '08_Web_Ready':Object.freeze(['event_id','event_name','event_date_text','venue','poster_image_url','event_note','available_phone_count','available_lens_count','booking_status_for_web','action_for_web','line_message_template']),
   '09_Web_Packages':Object.freeze(['package_id','event_id','package_type','model_group','model_display','lens_group','lens_display','price','available_count','package_status','sort_order','web_note','raw_available_count','use_case'])
@@ -510,10 +556,11 @@ module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (req.method !== 'GET') return send(res, 405, 'Method Not Allowed');
 
-  const eventShareId = safeShareEventId(requestQueryValue(req, 'eventShare'));
-  const sheet = eventShareId ? '08_Web_Ready' : String(requestQueryValue(req, 'sheet') || '').trim();
-  const range = eventShareId ? 'A4:K' : String(requestQueryValue(req, 'range') || '').trim();
-  const showPast = eventShareId ? false : isTrue(requestQueryValue(req, 'showPast'));
+  const sitemapMode = String(requestQueryValue(req, 'mode') || '').trim().toLowerCase() === 'sitemap';
+  const eventShareId = sitemapMode ? '' : safeShareEventId(requestQueryValue(req, 'eventShare'));
+  const sheet = (eventShareId || sitemapMode) ? '08_Web_Ready' : String(requestQueryValue(req, 'sheet') || '').trim();
+  const range = (eventShareId || sitemapMode) ? 'A4:K' : String(requestQueryValue(req, 'range') || '').trim();
+  const showPast = (eventShareId || sitemapMode) ? false : isTrue(requestQueryValue(req, 'showPast'));
   if (!ALLOWED[sheet] || !ALLOWED[sheet].has(range)) {
     return send(res, 400, 'Sheet/range not allowed');
   }
@@ -668,7 +715,7 @@ module.exports = async function handler(req, res) {
     return send(res, (result && result.status) || 503, (result && result.message) || 'Public data source is unavailable.');
   }
 
-  const compact = !eventShareId && isTrue(requestQueryValue(req, 'compact'));
+  const compact = !eventShareId && !sitemapMode && isTrue(requestQueryValue(req, 'compact'));
   const projection = compact ? compactStorefrontFeed(sheet, result.text) : { text: result.text, dropped: 0 };
   const text = projection.text;
   if (compact) res.setHeader('X-KK-Compact-Rows-Dropped', String(projection.dropped));
@@ -692,6 +739,10 @@ module.exports = async function handler(req, res) {
     if (Number.isFinite(result.projectMs)) timings.push('projection;dur=' + result.projectMs);
   }
   res.setHeader('Server-Timing', timings.join(', '));
+  if (sitemapMode) {
+    res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
+    return send(res, 200, renderSitemapXml(text), 'application/xml; charset=utf-8');
+  }
   if (eventShareId) {
     const shareLang = String(requestQueryValue(req, 'lang') || '').trim().toLowerCase() === 'en' ? 'en' : 'th';
     res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
@@ -724,6 +775,7 @@ module.exports._test = {
   safeShareEventId,
   requestQueryValue,
   renderEventSharePage,
+  renderSitemapXml,
   csvHeaderLooksValid,
   privateReaderConfigured,
 };

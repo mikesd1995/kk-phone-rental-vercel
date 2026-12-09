@@ -3043,6 +3043,7 @@
     renderReports(d);
     renderPricingCenter(d);
     renderRentalAnalytics();
+    renderDriveExpiryCard(d);
     renderEventControlCenter();
     renderAccessories();
 
@@ -4048,6 +4049,38 @@
       showAdminClientRecovery(id,"async");
       showNotice(`Admin async error ${id} · กด “ลองโหลดข้อมูลใหม่” ก่อน Refresh ทั้งหน้า`,"bad");
     });
+  }
+  function renderDriveExpiryCard(d){
+    const badge=$("#adminDriveExpiryBadge"), statusEl=$("#adminDriveExpiryStatus"), tableEl=$("#adminDriveExpiryTable");
+    if(!tableEl) return;
+    const today=parseLocalDate((d&&d.today_key)||KKSnapshotHealth.bangkokDay());
+    const rows=((d&&d.bookings)||[]).map(b=>{
+      const st=String(b.booking_status||"").toLowerCase();
+      if(st==="cancelled" || st==="no_show") return null;
+      const link=String(b.drive_link||"").trim();
+      if(!/^https:\/\//i.test(link)) return null;
+      const evDate=parseLocalDate(b.event_date);
+      if(!evDate || !today) return null;
+      const ageDays=Math.round((today.getTime()-evDate.getTime())/86400000);
+      if(ageDays<23) return null;
+      return Object.assign({}, b, { age_days: ageDays, expired: ageDays>30 });
+    }).filter(Boolean).sort((a,b)=>b.age_days-a.age_days);
+    if(badge){
+      badge.className="pill "+(rows.some(r=>r.expired)?"bad":(rows.length?"warn":"ok"));
+      badge.textContent=rows.length+" โฟลเดอร์";
+    }
+    if(statusEl){
+      statusEl.textContent=rows.length
+        ? `พบ ${rows.length} โฟลเดอร์ที่ผ่านวันงาน ≥23 วัน (เกิน 30 วันแล้ว ${rows.filter(r=>r.expired).length} โฟลเดอร์)`
+        : "✅ ไม่มีโฟลเดอร์ Google Drive ใกล้ครบ 30 วันใน Master Booking";
+    }
+    table(tableEl, [
+      {label:"วันงาน",render:r=>esc(fmtDate(r.event_date))},
+      {label:"อายุไฟล์",render:r=>`<span class="pill ${r.expired?'bad':'warn'}">${esc(r.age_days)} วัน${r.expired?' · ลบได้':' · ใกล้ครบ 30 วัน'}</span>`},
+      {label:"งาน",render:r=>esc(r.event_name||r.event_id||"-")},
+      {label:"ลูกค้า",key:"customer_name"},
+      {label:"Action",render:r=>`<div class="inline-actions"><a class="mini-btn" href="${esc(r.drive_link)}" target="_blank" rel="noopener noreferrer">เปิด Drive</a><button class="mini-btn" type="button" data-edit-booking-row="${esc(r.row_number)}">แก้</button></div>`}
+    ], rows);
   }
   function renderAccessories(){
     const statusEl=$("#accessoriesStatus"), countEl=$("#accessoriesCount"), tableEl=$("#accessoriesTable");
