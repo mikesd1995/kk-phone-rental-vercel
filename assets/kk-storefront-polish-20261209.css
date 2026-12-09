@@ -16,6 +16,11 @@ html .browse-controls-shell .month-select-wrap::after{
   display:none!important;
   content:none!important;
 }
+html .month-select::picker-icon,
+html .status-filter-bar .month-select::picker-icon{
+  display:none!important;
+  content:none!important;
+}
 html .month-select,
 html .status-filter-bar .month-select{
   appearance:none!important;
@@ -198,8 +203,13 @@ html .faq-overlay .faq-list{
   padding:10px 22px 14px!important;
 }
 html .overlay .phone-row{
+  flex:0 0 auto!important;
+  overflow:visible!important;
   padding:14px 22px!important;
   transition:background-color .15s ease!important;
+}
+html .faq-overlay .faq-item{
+  flex:0 0 auto!important;
 }
 @media(hover:hover){
   html .overlay .phone-row:hover{
