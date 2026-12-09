@@ -79,7 +79,7 @@ async function resolvePoster(booking, fetchImpl=fetch,env={}){
   const base=target.enabled?target.origin+'/api/kk-data':PUBLIC_DATA_BASE;
   const u=base+WEB_READY_QUERY;
   const rows=await Deadline.fetchWithDeadline(fetchImpl,u,TestTarget.readOptions({headers:{'User-Agent':'KK-Line-Webhook/1.0'}},target),
-    async r=>r.ok&&TestTarget.validReadResponse(r,target)?parseCsv(await r.text()):[]);
+    async r=>r.ok&&TestTarget.validReadResponse(r,target)?parseCsv(await r.text()):[],Deadline.PUBLIC_FEED_DEADLINE_MS);
   const exact=resolveEventRow(rows,booking);
   if(!isBookableWebReadyEvent(exact)||!TestTarget.isCanonicalAllowed(exact,target)||!safePosterSource(exact.poster_image_url,env)) return '';
   const eventId=String(exact.event_id||'').trim();
@@ -175,14 +175,14 @@ async function resolveCanonicalPackage(booking, fetchImpl=fetch,env={}){
   const base=target.enabled?target.origin+'/api/kk-data':PUBLIC_DATA_BASE;
   const headers={'User-Agent':'KK-Line-Webhook/1.0'};
   const events=await Deadline.fetchWithDeadline(fetchImpl,base+WEB_READY_QUERY,TestTarget.readOptions({headers},target),
-    async r=>r.ok&&TestTarget.validReadResponse(r,target)?parseCsv(await r.text()):[]);
+    async r=>r.ok&&TestTarget.validReadResponse(r,target)?parseCsv(await r.text()):[],Deadline.PUBLIC_FEED_DEADLINE_MS);
   const event=resolveEventRow(events,booking);
   if(!isBookableWebReadyEvent(event)||!TestTarget.isCanonicalAllowed(event,target))return null;
   const eventId=String(event.event_id||'').trim();
   if(!eventId) return null;
 
   const packages=await Deadline.fetchWithDeadline(fetchImpl,base+WEB_PACKAGES_QUERY,TestTarget.readOptions({headers},target),
-    async r=>r.ok&&TestTarget.validReadResponse(r,target)?parseCsv(await r.text()):[]);
+    async r=>r.ok&&TestTarget.validReadResponse(r,target)?parseCsv(await r.text()):[],Deadline.PUBLIC_FEED_DEADLINE_MS);
   const rows=packages.filter(x=>String(x.event_id||'').trim()===eventId);
   const wanted=norm(booking.package_name);
   // Resolve identity across ALL rows before checking bookability. Filtering

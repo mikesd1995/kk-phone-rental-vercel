@@ -1,6 +1,7 @@
 'use strict';
 
 const DEADLINE_MS=6000;
+const PUBLIC_FEED_DEADLINE_MS=15000;
 const APPS_SCRIPT_DEADLINE_MS=20000;
 
 // One absolute transport/body budget, independent of AbortSignal cooperation.
@@ -28,4 +29,4 @@ async function fetchWithDeadline(fetchImpl,url,options={},consume=response=>resp
   }
 }
 
-module.exports={DEADLINE_MS,APPS_SCRIPT_DEADLINE_MS,fetchWithDeadline};
+module.exports={DEADLINE_MS,PUBLIC_FEED_DEADLINE_MS,APPS_SCRIPT_DEADLINE_MS,fetchWithDeadline};

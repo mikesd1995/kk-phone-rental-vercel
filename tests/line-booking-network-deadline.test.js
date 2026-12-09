@@ -29,10 +29,10 @@ async function withClock(run){
   try{await run(clock);}finally{globalThis.setTimeout=originalSet;globalThis.clearTimeout=originalClear;}
 }
 const cases=[
-  ['poster read',f=>Webhook.resolvePoster(booking,f),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true,Deadline.DEADLINE_MS],
-  ['canonical WebReady read',f=>Webhook.resolveCanonicalPackage(booking,f),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true,Deadline.DEADLINE_MS],
+  ['poster read',f=>Webhook.resolvePoster(booking,f),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true,Deadline.PUBLIC_FEED_DEADLINE_MS],
+  ['canonical WebReady read',f=>Webhook.resolveCanonicalPackage(booking,f),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true,Deadline.PUBLIC_FEED_DEADLINE_MS],
   ['canonical package read',f=>Webhook.resolveCanonicalPackage(booking,(u,o)=>
-    u.includes('08_Web_Ready')?Promise.resolve(response(webReady)):f(u,o)),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true,Deadline.DEADLINE_MS],
+    u.includes('08_Web_Ready')?Promise.resolve(response(webReady)):f(u,o)),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true,Deadline.PUBLIC_FEED_DEADLINE_MS],
   ['Apps Script action',f=>Approval.appsScriptCall({action:'createLineBookingPending'},env(),f),'LINE_BOOKING_UPSTREAM_TRANSPORT_FAILED',true,Deadline.APPS_SCRIPT_DEADLINE_MS],
   ['customer reply Flex',f=>Webhook.replyFlex('synthetic-reply',{type:'text',text:'test'},'synthetic-token',f),'LINE_BOOKING_REPLY_TRANSPORT_FAILED',false,Deadline.DEADLINE_MS],
   ['owner push',f=>Approval.pushMessage(OWNER,{type:'text',text:'test'},env(),f),'LINE_SEND_TRANSPORT_FAILED',false,Deadline.DEADLINE_MS],
@@ -79,7 +79,7 @@ for(const stage of ['headers','body']){
       throw Error('canonical write or extra lookup forbidden after public read timeout');
     });
     pending.then(value=>{outcome={value};},error=>{outcome={error};});
-    await drain();await clock.tick(6000);
+    await drain();await clock.tick(Deadline.PUBLIC_FEED_DEADLINE_MS);
     assert.equal(outcome&&outcome.value&&outcome.value.automation_status,'REPLY_ONLY');
     assert.equal(outcome.value.booking_id,'');assert.equal(reads,1);assert.equal(replies,1);
     assert.equal(signal&&signal.aborted,true);assert.equal(clock.timers.size,0);
