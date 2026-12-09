@@ -1,0 +1,139 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const RentalCore = require('../server/rental-dashboard-core.js')._test;
+const RentalV5 = require('../server/legacy/kk-rental-dashboard-v5.js')._test;
+const StatusLookup = require('../server/line-booking-status-lookup.js');
+
+const ROOT = path.join(__dirname, '..');
+
+test('Feature 1: storefront modal exposes share-link button and instant SWR deep-link lookup', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const script = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+  const adminJs = fs.readFileSync(path.join(ROOT, 'admin', 'admin.js'), 'utf8');
+
+  assert.match(html, /id="modal-share-btn"/);
+  assert.match(script, /setText\("#modal-share-btn","share_event"\)/);
+  assert.match(script, /function findRequestedEvent\(list\)/);
+  assert.match(script, /var swrTarget=findRequestedEvent\(concertsData\)/);
+  assert.match(adminJs, /data-copy-event-link="/);
+  assert.match(adminJs, /lang=en&/);
+});
+
+test('Feature 2: expanded Affiliation rules + NFKC normalization classify verified agencies while keeping festivals Unknown', () => {
+  const header = 'Source,Booking ID,Created At,Booking Status,Event ID,Event Name,Event Date,Customer Key,Customer Name,Phone,Channel,Package Type,Payment Status,Amount Received,Event Month';
+  const events = [
+    ['BK-1', 'E1', 'WILLIAM EST REIGN TOGETHER CONCERT', 'GMMTV'],
+    ['BK-2', 'E2', 'JASP.ER TEMPTATION CONCERT', 'GMMTV'],
+    ['BK-3', 'E3', 'GMMTV STARLYMPICS 2026', 'GMMTV'],
+    ['BK-4', 'E4', '𝐃𝐌𝐃 𝐒𝐏𝐎𝐑𝐓 𝐃𝐀𝐘 𝟐𝟎𝟐𝟔', 'Domundi / Mandee'],
+    ['BK-5', 'E5', 'SPORT DAY AFTER MATCH with TEETEE-POR', 'Domundi / Mandee'],
+    ['BK-6', 'E6', 'BUS : Light As One', 'SONRAY MUSIC'],
+    ['BK-7', 'E7', 'TEN : CORE0110 – 10th Anniversary Concert', 'SM Entertainment'],
+    ['BK-8', 'E8', 'FOUREVER YOU : FAREWELL PARTY', 'Studio Wabi Sabi'],
+    ['BK-9', 'E9', 'CAT EXPO BANGKOK 2026', 'ยังไม่ระบุ / Unknown']
+  ];
+  const helperCsv = [header, ...events.map(([bk, eid, name], i) =>
+    `MASTER,${bk},2026-12-01,completed,${eid},"${name}",2026-12-10,C${i},Cust${i},081000000${i},LINE,phone_only,paid,990,2026-12`
+  )].join('\n');
+
+  for (const mod of [RentalCore, RentalV5]) {
+    const rows = mod.parseHelper(helperCsv, {}, []);
+    const byId = Object.fromEntries(rows.map(r => [r.booking_id, r.affiliation]));
+    for (const [bk, , name, expected] of events) {
+      assert.equal(byId[bk], expected, `${name} -> expected ${expected}, got ${byId[bk]}`);
+    }
+  }
+});
+
+test('Feature 3: LINE status query parser matches explicit TH/EN commands and ignores ordinary chat', () => {
+  assert.deepEqual(StatusLookup.parseStatusQuery('เช็กคิว'), { lang: 'th', booking_id: '' });
+  assert.deepEqual(StatusLookup.parseStatusQuery('เช็คสถานะค่ะ'), { lang: 'th', booking_id: '' });
+  assert.deepEqual(StatusLookup.parseStatusQuery('เช็กคิว BK-20261220-003 หน่อยค่ะ'), { lang: 'th', booking_id: 'BK-20261220-003' });
+  assert.deepEqual(StatusLookup.parseStatusQuery('my booking'), { lang: 'en', booking_id: '' });
+  assert.deepEqual(StatusLookup.parseStatusQuery('status bk-20261220-003 please'), { lang: 'en', booking_id: 'BK-20261220-003' });
+  assert.deepEqual(StatusLookup.parseStatusQuery('check BK-20261220-003'), { lang: 'en', booking_id: 'BK-20261220-003' });
+
+  // Must NOT intercept ordinary chat, bare "check", or booking requests
+  assert.equal(StatusLookup.parseStatusQuery('check'), null);
+  assert.equal(StatusLookup.parseStatusQuery('check please'), null);
+  assert.equal(StatusLookup.parseStatusQuery('ขอถามเรื่องสถานะเลนส์หน่อยค่ะ'), null);
+  assert.equal(StatusLookup.parseStatusQuery('สนใจเช่ามือถือ\nงาน: Test\nวันที่: 20/12/2026'), null);
+});
+
+test('Feature 3: LINE status lookup enforces strict LINE userId isolation and leaks zero sensitive fields', async () => {
+  const USER_A = 'U' + 'a'.repeat(32);
+  const USER_B = 'U' + 'b'.repeat(32);
+  const HEADERS = [
+    'booking_id', 'created_at', 'booking_status', 'event_id', 'customer_name',
+    'customer_contact', 'customer_phone', 'channel', 'package_type', 'phone_asset_id',
+    'lens_asset_id', 'pickup_time', 'return_time', 'payment_status', 'amount_received',
+    'return_status', 'file_transfer_status', 'drive_link', 'damage_fee', 'staff_note',
+    'event_name', 'event_date', 'customer_id', 'package_price'
+  ];
+  const makeRow = (id, status, userId, phone, eventName, date, price, note) => [
+    id, '09/12/2026', status, 'EVT-1', 'SecretName',
+    userId, phone, 'LINE', 'phone_lens_bundle', 'PHONE-003',
+    'LENS-005', '13:00', '', 'unpaid', '0',
+    '', '', 'https://drive.google.com/secret', '0', note,
+    eventName, date, 'CUST-1', price
+  ];
+  const sheetValues = [
+    HEADERS,
+    makeRow('BK-20261220-001', 'confirmed', USER_A, '0891112222', 'JASP.ER CONCERT', '20/12/2026', '1,550', 'SECRET_STAFF_NOTE_A'),
+    makeRow('BK-20261221-002', 'confirmed', USER_B, '0893334444', 'OTHER CUSTOMER EVENT', '21/12/2026', '1,790', 'SECRET_STAFF_NOTE_B')
+  ];
+
+  // 1. User A checks their own bookings in Thai
+  const repliesA = [];
+  const resA = await StatusLookup.handleStatusQuery(
+    { type: 'message', replyToken: 'tok-a', source: { type: 'user', userId: USER_A }, message: { type: 'text', text: 'เช็กคิว' } },
+    { GOOGLE_SHEET_ID: '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU' },
+    { signatureVerified: true, readValuesFn: async () => sheetValues, replyFn: async (_t, msg) => repliesA.push(msg.text) }
+  );
+  assert.equal(resA.handled, true);
+  assert.equal(resA.status, 'STATUS_LOOKUP_FOUND');
+  assert.equal(resA.count, 1);
+  assert.match(repliesA[0], /BK-20261220-001/);
+  assert.match(repliesA[0], /JASP\.ER CONCERT/);
+  assert.match(repliesA[0], /ยืนยันคิวแล้ว/);
+  assert.match(repliesA[0], /1,550 บาท/);
+  assert.doesNotMatch(repliesA[0], /0891112222|SECRET_STAFF_NOTE|PHONE-003|LENS-005|drive\.google\.com|BK-20261221-002|OTHER CUSTOMER EVENT/);
+
+  // 2. User A tries to query User B's exact booking ID in English -> must NOT leak existence or details
+  const repliesCross = [];
+  const resCross = await StatusLookup.handleStatusQuery(
+    { type: 'message', replyToken: 'tok-cross', source: { type: 'user', userId: USER_A }, message: { type: 'text', text: 'check BK-20261221-002' } },
+    { GOOGLE_SHEET_ID: '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU' },
+    { signatureVerified: true, readValuesFn: async () => sheetValues, replyFn: async (_t, msg) => repliesCross.push(msg.text) }
+  );
+  assert.equal(resCross.handled, true);
+  assert.equal(resCross.status, 'STATUS_LOOKUP_EMPTY');
+  assert.equal(resCross.count, 0);
+  assert.match(repliesCross[0], /No booking matching BK-20261221-002 was found/);
+  assert.doesNotMatch(repliesCross[0], /OTHER CUSTOMER EVENT|0893334444|SECRET_STAFF_NOTE/);
+
+  // 3. Unverified signature is rejected without reading sheet
+  let readCalled = false;
+  const resUnsigned = await StatusLookup.handleStatusQuery(
+    { type: 'message', replyToken: 'tok-u', source: { type: 'user', userId: USER_A }, message: { type: 'text', text: 'my booking' } },
+    {},
+    { signatureVerified: false, readValuesFn: async () => { readCalled = true; return sheetValues; }, replyFn: async () => {} }
+  );
+  assert.equal(resUnsigned.handled, false);
+  assert.equal(readCalled, false);
+
+  // 4. Core read failure replies gracefully without throwing
+  const repliesErr = [];
+  const resErr = await StatusLookup.handleStatusQuery(
+    { type: 'message', replyToken: 'tok-err', source: { type: 'user', userId: USER_A }, message: { type: 'text', text: 'my booking' } },
+    {},
+    { signatureVerified: true, readValuesFn: async () => { throw Object.assign(new Error('timeout'), { code: 'TIMEOUT' }); }, replyFn: async (_t, msg) => repliesErr.push(msg.text) }
+  );
+  assert.equal(resErr.handled, true);
+  assert.equal(resErr.status, 'STATUS_LOOKUP_UNAVAILABLE');
+  assert.match(repliesErr[0], /could not load your booking status/i);
+});

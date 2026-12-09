@@ -228,7 +228,10 @@
       <input id="kk-modal-phone" type="tel" maxlength="20" autocomplete="tel" placeholder="เบอร์โทร (ไม่บังคับ)" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid rgba(148,163,184,.45);background:transparent;color:inherit;font:inherit;font-size:13px">
     </div>
     <div class="phone-list" id="phone-list"></div>
-    <button class="modal-close" id="modal-close" type="button" data-modal-close="package">ปิด</button>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+      <button class="modal-close" id="modal-share-btn" type="button" style="margin-top:0;background:transparent;border:1px solid rgba(148,163,184,.4)">คัดลอกลิงก์งานนี้</button>
+      <button class="modal-close" id="modal-close" type="button" data-modal-close="package" style="margin-top:0">ปิด</button>
+    </div>
   </div>
 </div>
 
@@ -293,7 +296,7 @@
 </div>
 
 <script src="config.js" defer></script>
-<script src="script.js?v=first-visit-terms-20261111-bounded-early-feed-20261209-compact" defer></script>
+<script src="script.js?v=first-visit-terms-20261111-phase2-20261209" defer></script>
 <script src="/assets/kk-booking-agreement.js?v=identity-consent-20261111" defer></script>
 </body>
 </html>

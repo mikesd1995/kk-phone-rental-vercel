@@ -17,6 +17,7 @@ const TestAdmission = require('./kk-line-booking-test-admission');
 const TestTarget = require('./kk-line-booking-test-target');
 const NativeConsent = require('./line-booking-native-consent');
 const Intake = require('./line-booking-intake');
+const StatusLookup = require('./line-booking-status-lookup');
 
 const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
 const PUBLIC_DATA_BASE = 'https://kk-phone-rental.vercel.app/api/kk-data';
@@ -300,7 +301,16 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
   if(!event || event.type!=='message' || !event.replyToken || !event.message || event.message.type!=='text') return {handled:false};
   if(isDummyVerifyReplyToken(event.replyToken)) return {handled:true,booking_id:'',automation_status:'VERIFY_TOKEN_SKIPPED'};
   const booking=parseBookingText(event.message.text);
-  if(!booking) return {handled:false};
+  if(!booking){
+    if(!target.enabled && !isRedeliveryEvent(event) && OwnerApproval.automationReadiness(env).ready){
+      const statusRes=await StatusLookup.handleStatusQuery(event,env,{
+        signatureVerified:options.signatureVerified===true,
+        replyFn:(replyToken,msg)=>replyFlex(replyToken,msg,env.LINE_CHANNEL_ACCESS_TOKEN,fetchImpl)
+      });
+      if(statusRes&&statusRes.handled) return {handled:true,booking_id:'',automation_status:statusRes.status};
+    }
+    return {handled:false};
+  }
   const earlyReadiness=OwnerApproval.automationReadiness(env);
   if(!earlyReadiness.ready && !NativeConsent.enabled(env) && !InitialOutbox.enabled(env) && isRedeliveryEvent(event)){
     return {handled:true,booking_id:'',automation_status:'REDELIVERY_REPLY_SKIPPED'};

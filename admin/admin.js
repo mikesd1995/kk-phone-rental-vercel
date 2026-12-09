@@ -587,9 +587,10 @@
       const st=String(b.booking_status||"").toLowerCase().trim();
       const diff=daysFromToday(b.event_date);
       if(["cancelled","completed","no_show"].includes(st)) return;
+      const hasName=String(b.customer_name||"").trim().length>0;
       const hasContact=String(b.customer_phone||"").trim() || String(b.customer_contact||"").trim();
-      if(!hasContact){
-        pushBooking(b,{type:"data", priority:1, task:"ข้อมูลติดต่อไม่ครบ", risk_flag:true});
+      if(!hasName || !hasContact){
+        pushBooking(b,{type:"data", priority:1, task:!hasName?"ชื่อลูกค้าว่าง":"ข้อมูลติดต่อไม่ครบ", risk_flag:true});
       }
       if(['picked_up','returned','uploaded'].includes(st) && isUnpaidPayment(b.payment_status)){
         pushBooking(b,{type:"payment", priority:1, task:"ตรวจยอดรับตอนส่งเครื่อง", risk_flag:true});
@@ -599,6 +600,8 @@
         let task=st==="pending" ? "ยืนยัน booking / นัดเวลา" : (st==="prepared" ? "พร้อมส่งมอบ / รอลูกค้ารับ" : (diff===0 ? "งานวันนี้: เตรียมส่งมอบ" : "งานใน "+diff+" วัน: เตรียมเครื่อง"));
         if(pickupTbd) task += " / เวลารับยัง TBD — ยืนยันเมื่อใกล้งาน";
         pushBooking(b,{type:"prep", priority: diff===0 ? 2 : 3, task});
+      }else if(["pending","confirmed","prepared"].includes(st) && diff!==null && diff>7 && !String(b.pickup_time||"").trim()){
+        pushBooking(b,{type:"prep", priority:4, task:"ยังไม่ระบุเวลารับ (อีก "+diff+" วัน) — นัดเวลาก่อนวันงาน"});
       }
       if(st==="picked_up"){
         pushBooking(b,{type:"return", priority:1, task:"รอรับคืน / ตรวจเครื่อง"});
@@ -1622,11 +1625,15 @@
         const preview=r.effective.kind==="visible"
           ? `<button class="mini-btn" type="button" data-control-preview-event="${esc(r.event_id)}">ดูหน้าเว็บ</button>`
           : `<button class="mini-btn" type="button" disabled title="${esc(r.effective.label)}">ดูหน้าเว็บ</button>`;
+        const copyTh=r.effective.kind==="visible"
+          ? `<button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="th" title="คัดลอกลิงก์จองภาษาไทย">ลิงก์ TH</button><button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="en" title="คัดลอกลิงก์จองภาษาอังกฤษ">ลิงก์ EN</button>`
+          : "";
         return `<div class="inline-actions">
           <button class="mini-btn" type="button" data-control-open-override="${esc(r.event_id)}">แก้ราคา/Package</button>
           <button class="mini-btn" type="button" data-control-toggle-packages="${esc(r.event_id)}" data-mode="${pkgMode}">${esc(pkgLabel)}</button>
           <button class="mini-btn ${r.event_hidden?"":"warn-soft"}" type="button" data-control-toggle-event="${esc(r.event_id)}">${r.event_hidden?"เปิดการ์ด":"ซ่อนการ์ด"}</button>
           ${preview}
+          ${copyTh}
         </div>`;
       }}
     ],shown);
@@ -2823,7 +2830,8 @@
       {label:"งาน",key:"event_name"},
       {label:"สถานที่",key:"venue"},
       {label:"สถานะ",render:r=>`<span class="pill ${r.status==='open'?'ok':'bad'}">${esc(r.status)}</span>`},
-      {label:"โชว์เว็บ",render:r=>r.active_on_web===false?'FALSE':'TRUE'}
+      {label:"โชว์เว็บ",render:r=>r.active_on_web===false?'FALSE':'TRUE'},
+      {label:"ลิงก์จอง",render:r=>r.active_on_web===false?'-':`<div class="inline-actions"><button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="th">TH</button><button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="en">EN</button></div>`}
     ], openEventRows.slice(0,state.eventLimit));
 
     $("#bookingsCount").textContent=Math.min(state.bookingLimit,bookingRows.length)+" / "+bookingRows.length+" รายการ";
@@ -3292,6 +3300,17 @@
       if(preview){
         const id=preview.getAttribute("data-control-preview-event")||"";
         if(id) window.open("/?event="+encodeURIComponent(id),"_blank","noopener");
+        return;
+      }
+      const copyLink=ev.target.closest && ev.target.closest("[data-copy-event-link]");
+      if(copyLink){
+        const id=copyLink.getAttribute("data-copy-event-link")||"";
+        const lang=copyLink.getAttribute("data-lang")==="en"?"en":"th";
+        if(id){
+          const url=window.location.origin+"/?"+(lang==="en"?"lang=en&":"")+"event="+encodeURIComponent(id);
+          try{ await navigator.clipboard.writeText(url); showNotice("คัดลอกลิงก์จอง ("+lang.toUpperCase()+") แล้ว"); }
+          catch(_){ showNotice("ลิงก์จอง ("+lang.toUpperCase()+"): "+url,"warn"); }
+        }
         return;
       }
       const pkgToggle=ev.target.closest && ev.target.closest("[data-control-toggle-packages]");

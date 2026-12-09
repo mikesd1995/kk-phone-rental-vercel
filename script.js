@@ -520,6 +520,7 @@ function applyStaticLanguage(){
   setAttr("#kk-modal-nickname","aria-label","modal_nickname_placeholder");
   setAttr("#kk-modal-phone","placeholder","modal_phone_placeholder");
   setAttr("#kk-modal-phone","aria-label","modal_phone_placeholder");
+  setText("#modal-share-btn","share_event");
   setText("#modal-close","close");
   setAttr("#faq-x-btn","aria-label","faq_close_aria");
   setText("#faq-title","faq_title");
@@ -1984,15 +1985,43 @@ document.addEventListener("DOMContentLoaded",function(){
     }
   });
 
+  var shareBtn=document.getElementById("modal-share-btn");
+  if(shareBtn){
+    shareBtn.addEventListener("click",function(e){
+      e.preventDefault(); e.stopPropagation();
+      if(!activeModalEvent||!activeModalEvent.id)return;
+      var shareUrl=homeUrl()+"?"+(currentLang==="en"?"lang=en&":"")+"event="+encodeURIComponent(activeModalEvent.id);
+      var showCopied=function(){
+        shareBtn.textContent=tr("share_copied")+" ✓";
+        setTimeout(function(){ if(shareBtn)shareBtn.textContent=tr("share_event"); },2000);
+      };
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(shareUrl).then(showCopied).catch(function(){
+          try{ window.prompt(tr("share_event"),shareUrl); }catch(_){}
+        });
+      }else{
+        try{ window.prompt(tr("share_event"),shareUrl); }catch(_){}
+      }
+      track("share_event_link",{event_id:activeModalEvent.id,event_name:activeModalEvent.name||"",lang:currentLang});
+    });
+  }
   var SWR_KEY="kk_storefront_swr_v1:"+(SHOW_PAST?"past":"live");
   var SWR_MAX_AGE_MS=30*60*1000;
   var paintedFromSwr=false;
+  var deepLinkHandled=false;
+  function findRequestedEvent(list){
+    if(!REQUESTED_EVENT||!Array.isArray(list))return null;
+    var wanted=String(REQUESTED_EVENT).trim().toLowerCase();
+    return list.find(function(c){return String(c&&c.id||"").trim().toLowerCase()===wanted;})||null;
+  }
   if(!DEBUG_MODE){
     var swrSnap=localSwrGet(SWR_KEY,SWR_MAX_AGE_MS)||cacheGet(SWR_KEY,SWR_MAX_AGE_MS);
     if(Array.isArray(swrSnap)&&swrSnap.length){
       concertsData=swrSnap;
       renderConcerts(concertsData);
       paintedFromSwr=true;
+      var swrTarget=findRequestedEvent(concertsData);
+      if(swrTarget){ deepLinkHandled=true; setTimeout(function(){ showModal(swrTarget); }, 40); }
     }
   }
   [["kk-modal-nickname","kk_modal_nickname_v1"],["kk-modal-phone","kk_modal_phone_v1"]].forEach(function(pair){
@@ -2020,9 +2049,14 @@ document.addEventListener("DOMContentLoaded",function(){
       }
       renderConcerts(concertsData);
       if(REQUESTED_EVENT){
-        var target=concertsData.find(function(c){return String(c.id)===REQUESTED_EVENT;});
-        if(target){ setTimeout(function(){ showModal(target); }, 80); }
-        else{ clearEventParam(); }
+        var target=findRequestedEvent(concertsData);
+        if(target){
+          if(!deepLinkHandled){ deepLinkHandled=true; setTimeout(function(){ showModal(target); }, 80); }
+          else if(activeModalEvent&&String(activeModalEvent.id||"").toLowerCase()===String(target.id||"").toLowerCase()){
+            showModal(target,{skipTrack:true});
+          }
+        }
+        else if(!deepLinkHandled){ clearEventParam(); }
       }
     })
     .catch(function(e){
