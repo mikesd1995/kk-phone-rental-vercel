@@ -4450,10 +4450,9 @@ function kkBenchmarkLineBookingLookupReadOnly() {
   const t1 = Date.now();
   const sh = kkSheet_(KK.webReady);
   const wrLast = sh.getLastRow();
-  const wrStart = Math.max(5, wrLast - 80);
-  const wrRows = wrLast >= 5 ? sh.getRange(wrStart, 1, wrLast - wrStart + 1, 10).getValues() : [];
-  const sample = wrRows.reverse().find(r => r[0] && String(r[9] || '').toLowerCase() === 'show' && Number(r[6] || 0) > 0);
-  const eventId = sample ? String(sample[0]).trim() : '';
+  const showCell = wrLast >= 5 ? sh.getRange(5, 10, wrLast - 4, 1).createTextFinder('show').matchEntireCell(true).matchFormulaText(false).findNext() : null;
+  const sampleRow = showCell ? sh.getRange(showCell.getRow(), 1, 1, 10).getValues()[0] : null;
+  const eventId = sampleRow && sampleRow[0] ? String(sampleRow[0]).trim() : '';
   mark.sample_event_id = eventId;
   mark.find_sample_ms = Date.now() - t1;
   if (eventId) {
