@@ -91,6 +91,9 @@ var I18N = {
     proof_deposit_title:"ไม่วางมัดจำ", proof_deposit_body:"พร้อมประกันเครื่องฟรี",
     proof_onsite_title:"หน้างาน", proof_onsite_body:"รับ–คืน + สอนใช้",
     proof_drive_title:"30 วัน", proof_drive_body:"เก็บไฟล์บน Drive",
+    hero_trust_1_title:"เครื่องแท้ 100%", hero_trust_1_body:"คุณภาพเชื่อถือได้",
+    hero_trust_2_title:"รับ–คืนหน้างาน", hero_trust_2_body:"สะดวก รวดเร็ว",
+    hero_trust_3_title:"มีทีมงานดูแล", hero_trust_3_body:"ตลอดการใช้งาน",
     events_eyebrow:"UPCOMING EVENTS", events_title:"เลือกงานของคุณ แล้วเช็กคิวว่างได้เลย", events_body:"กดโปสเตอร์ → ดูแพ็กเกจและราคา → จองคิว", journey_kicker:"จองง่ายใน 3 ขั้นตอน", journey_1_title:"เลือกงาน", journey_1_body:"เลือกงานที่คุณจะไป", journey_2_title:"เลือกแพ็กเกจ", journey_2_body:"ดูรุ่น ราคา และคิวว่าง", journey_3_title:"จองผ่าน LINE", journey_3_body:"ร้านยืนยันคิว แล้วรับเครื่องหน้างาน",
     value_steps:"เลือกงาน > ดูแพ็กเกจและคิวว่าง > จองผ่าน LINE",
     value_note:"ไม่พบงานที่ต้องการ? สอบถามผ่าน LINE OA ได้",
@@ -135,6 +138,8 @@ var I18N = {
     modal_title_placeholder:"ชื่องาน",
     modal_date_placeholder:"วันที่",
     modal_venue_placeholder:"สถานที่",
+    modal_nickname_placeholder:"ชื่อเล่น (แนะนำกรอกเพื่อรับการ์ดจอง)",
+    modal_phone_placeholder:"เบอร์โทร (ไม่บังคับ)",
     modal_note_strong:"เลือกแพ็กเกจที่ต้องการ:",
     modal_note_body:"ถ้างานยังว่างให้กด “จองเลย” ถ้างานเต็มให้จองคิวหลุดผ่าน LINE ได้เลย",
     close:"ปิด",
@@ -233,6 +238,9 @@ var I18N = {
     proof_deposit_title:"No deposit", proof_deposit_body:"Free device insurance",
     proof_onsite_title:"At the venue", proof_onsite_body:"Pickup, return + setup help",
     proof_drive_title:"30 days", proof_drive_body:"Drive file storage",
+    hero_trust_1_title:"100% Genuine Phones", hero_trust_1_body:"Trusted quality",
+    hero_trust_2_title:"Venue Pickup & Return", hero_trust_2_body:"Fast & convenient",
+    hero_trust_3_title:"Dedicated Support", hero_trust_3_body:"Throughout your rental",
     events_eyebrow:"UPCOMING EVENTS", events_title:"Find your event and check availability", events_body:"Tap a poster → compare packages & price → book your slot", journey_kicker:"BOOK IN 3 STEPS", journey_1_title:"Choose event", journey_1_body:"Pick the event you are attending.", journey_2_title:"Choose package", journey_2_body:"Compare models, price and availability.", journey_3_title:"Book via LINE", journey_3_body:"We confirm your booking; pick up at the venue.",
     value_steps:"Choose an event > Compare packages and availability > Book via LINE",
     value_note:"Can't find your event? Ask us on LINE OA.",
@@ -277,6 +285,8 @@ var I18N = {
     modal_title_placeholder:"Event name",
     modal_date_placeholder:"Date",
     modal_venue_placeholder:"Venue",
+    modal_nickname_placeholder:"Nickname (recommended for booking card)",
+    modal_phone_placeholder:"Phone number (optional)",
     modal_note_strong:"Choose a package:",
     modal_note_body:"If slots are open, tap “Book now”. If full, join the waitlist via LINE.",
     close:"Close",
@@ -453,6 +463,13 @@ function applyStaticLanguage(){
   ["benefit_insurance","benefit_onsite","benefit_drive","benefit_discount"].forEach(function(key,index){
     if(benefits[index])benefits[index].textContent=tr(key);
   });
+  var heroTrustItems=document.querySelectorAll(".kk-hero-trust .kk-hero-trust-item");
+  [["hero_trust_1_title","hero_trust_1_body"],["hero_trust_2_title","hero_trust_2_body"],["hero_trust_3_title","hero_trust_3_body"]].forEach(function(keys,i){
+    if(!heroTrustItems[i])return;
+    var s=heroTrustItems[i].querySelector("strong"),sm=heroTrustItems[i].querySelector("small");
+    if(s)s.textContent=tr(keys[0]); if(sm)sm.textContent=tr(keys[1]);
+  });
+  setAttr(".kk-hero-trust","aria-label","benefit_group_aria");
   var proofItems=document.querySelectorAll(".v3-proof>div:not(.kk-proof-label)");
   if(proofItems[0]){var p0s=proofItems[0].querySelector("strong"),p0b=proofItems[0].querySelector("span");if(p0s)p0s.textContent=tr("proof_deposit_title");if(p0b)p0b.textContent=tr("proof_deposit_body");}
   if(proofItems[1]){var p1s=proofItems[1].querySelector("strong"),p1b=proofItems[1].querySelector("span");if(p1s)p1s.textContent=tr("proof_onsite_title");if(p1b)p1b.textContent=tr("proof_onsite_body");}
@@ -499,6 +516,10 @@ function applyStaticLanguage(){
   setText("#modal-title","modal_title_placeholder");
   setText("#modal-date","modal_date_placeholder");
   setText("#modal-venue","modal_venue_placeholder");
+  setAttr("#kk-modal-nickname","placeholder","modal_nickname_placeholder");
+  setAttr("#kk-modal-nickname","aria-label","modal_nickname_placeholder");
+  setAttr("#kk-modal-phone","placeholder","modal_phone_placeholder");
+  setAttr("#kk-modal-phone","aria-label","modal_phone_placeholder");
   setText("#modal-close","close");
   setAttr("#faq-x-btn","aria-label","faq_close_aria");
   setText("#faq-title","faq_title");
@@ -870,7 +891,7 @@ function setImgFallback(img, urls, options){
     if(typeof img.remove==="function") img.remove();
     if(w&&!w.querySelector(".poster-placeholder")){
       var ph=document.createElement("div"); ph.className="poster-placeholder";
-      ph.innerHTML="<span>ยังไม่มีรูป</span>"; w.appendChild(ph);
+      ph.innerHTML="<span>"+esc(tr("no_image"))+"</span>"; w.appendChild(ph);
     }
   }
   function next(){

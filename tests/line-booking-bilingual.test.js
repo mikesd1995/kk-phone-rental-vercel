@@ -120,3 +120,14 @@ test('customerDecisionMessage is clearly bilingual TH/EN for both approve and re
   assert.match(no, /ยังไม่สามารถยืนยันได้/);
   assert.match(no, /could not be confirmed/);
 });
+
+test('modal nickname/phone inputs and hero trust strip are translated in applyStaticLanguage', () => {
+  assert.match(scriptSrc, /modal_nickname_placeholder:"Nickname \(recommended for booking card\)"/);
+  assert.match(scriptSrc, /modal_phone_placeholder:"Phone number \(optional\)"/);
+  assert.match(scriptSrc, /setAttr\("#kk-modal-nickname","placeholder","modal_nickname_placeholder"\)/);
+  assert.match(scriptSrc, /setAttr\("#kk-modal-phone","placeholder","modal_phone_placeholder"\)/);
+  assert.match(scriptSrc, /hero_trust_1_title:"100% Genuine Phones"/);
+  assert.match(scriptSrc, /hero_trust_2_title:"Venue Pickup & Return"/);
+  assert.match(scriptSrc, /hero_trust_3_title:"Dedicated Support"/);
+  assert.match(scriptSrc, /document\.querySelectorAll\("\.kk-hero-trust \.kk-hero-trust-item"\)/);
+});

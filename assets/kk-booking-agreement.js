@@ -76,21 +76,24 @@
   }
 
   function updateIdentityUi() {
+    var isEn = document.documentElement && document.documentElement.lang === 'en';
     if (!identityEnabled) {
-      confirm.textContent = originalConfirmText;
-      if (statusNote) statusNote.textContent = originalNote;
+      // Preserve active TH/EN copy managed by script.js applyPublicLegalLanguage().
     } else if (identityState === 'guest') {
-      confirm.textContent = 'เชื่อม LINE เพื่อบันทึกการยอมรับ';
-      if (statusNote) statusNote.textContent =
-        'ต้องเชื่อมบัญชี LINE เพื่อบันทึกหลักฐานการยอมรับไว้หลังบ้าน หลังเข้าสู่ระบบกรุณากดยืนยันอีกครั้ง';
+      confirm.textContent = isEn ? 'Connect LINE to save acceptance' : 'เชื่อม LINE เพื่อบันทึกการยอมรับ';
+      if (statusNote) statusNote.textContent = isEn
+        ? 'Connect your LINE account to record acceptance in our backend, then confirm again.'
+        : 'ต้องเชื่อมบัญชี LINE เพื่อบันทึกหลักฐานการยอมรับไว้หลังบ้าน หลังเข้าสู่ระบบกรุณากดยืนยันอีกครั้ง';
     } else if (identityState === 'unavailable') {
-      confirm.textContent = 'ลองเชื่อม LINE อีกครั้ง';
-      if (statusNote) statusNote.textContent =
-        'ระบบบันทึกการยอมรับชั่วคราวไม่พร้อม ยังไม่บันทึกข้อมูล กรุณาลองใหม่';
+      confirm.textContent = isEn ? 'Retry LINE connection' : 'ลองเชื่อม LINE อีกครั้ง';
+      if (statusNote) statusNote.textContent = isEn
+        ? 'Terms acceptance service is temporarily unavailable. Please try again.'
+        : 'ระบบบันทึกการยอมรับชั่วคราวไม่พร้อม ยังไม่บันทึกข้อมูล กรุณาลองใหม่';
     } else {
-      confirm.textContent = originalConfirmText;
-      if (statusNote) statusNote.textContent =
-        'ระบบบันทึกการยอมรับฉบับปัจจุบันหลังบ้านเฉพาะ LINE ที่ยืนยันตัวตนแล้ว ไม่ใส่ข้อความเงื่อนไขใน LINE จอง';
+      confirm.textContent = isEn ? 'Confirm and browse events' : originalConfirmText;
+      if (statusNote) statusNote.textContent = isEn
+        ? 'Your current Terms acceptance is recorded for your verified LINE account only; no legal text is added to LINE booking messages.'
+        : 'ระบบบันทึกการยอมรับฉบับปัจจุบันหลังบ้านเฉพาะ LINE ที่ยืนยันตัวตนแล้ว ไม่ใส่ข้อความเงื่อนไขใน LINE จอง';
     }
     confirm.disabled = !check.checked || identityState === 'loading' || identityState === 'saving';
   }
