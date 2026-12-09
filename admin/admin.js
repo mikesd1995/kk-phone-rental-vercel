@@ -2965,18 +2965,24 @@
       const next=new Date(p.getFullYear(), p.getMonth(), p.getDate()+1);
       return `${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,"0")}-${String(next.getDate()).padStart(2,"0")}`;
     })();
+    const monthKey=todayKey.slice(0,7);
     const tomorrow=bookings
       .filter(b=>dateToInput(b.event_date)===tomorrowKey && !["cancelled","completed","no_show"].includes(String(b.booking_status||"").toLowerCase()))
       .sort((a,b)=>String(fmtPickupTime(a.pickup_time)||"99:99").localeCompare(String(fmtPickupTime(b.pickup_time)||"99:99")));
+    const monthBookings=bookings
+      .filter(b=>dateToInput(b.event_date).slice(0,7)===monthKey && !["cancelled","completed","no_show"].includes(String(b.booking_status||"").toLowerCase()))
+      .sort((a,b)=>String(dateToInput(a.event_date)||"").localeCompare(String(dateToInput(b.event_date)||"")) || String(fmtPickupTime(a.pickup_time)||"99:99").localeCompare(String(fmtPickupTime(b.pickup_time)||"99:99")));
     const isTomorrow=state.todayMode==="tomorrow";
-    const activeDayRows=isTomorrow ? tomorrow : today;
-    const activeDayKey=isTomorrow ? tomorrowKey : todayKey;
-    const activeDayLabel=isTomorrow ? "พรุ่งนี้" : "วันนี้";
+    const isMonth=state.todayMode==="month";
+    const activeDayRows=isMonth ? monthBookings : (isTomorrow ? tomorrow : today);
+    const activeDayKey=isMonth ? monthKey : (isTomorrow ? tomorrowKey : todayKey);
+    const activeDayLabel=isMonth ? "เดือนนี้" : (isTomorrow ? "พรุ่งนี้" : "วันนี้");
     const unpaidActiveDay=activeDayRows.filter(b=>String(b.payment_status||"").toLowerCase()!=="paid").length;
-    const todayBtn=$("#todayModeTodayBtn"), tomorrowBtn=$("#todayModeTomorrowBtn"), todayHeading=$("#todayHeading");
-    if(todayBtn){ todayBtn.className=`btn ${!isTomorrow?'primary':'ghost'} small`; todayBtn.setAttribute("aria-pressed", String(!isTomorrow)); todayBtn.textContent=`วันนี้ (${today.length})`; }
+    const todayBtn=$("#todayModeTodayBtn"), tomorrowBtn=$("#todayModeTomorrowBtn"), monthBtn=$("#todayModeMonthBtn"), todayHeading=$("#todayHeading");
+    if(todayBtn){ todayBtn.className=`btn ${(!isTomorrow && !isMonth)?'primary':'ghost'} small`; todayBtn.setAttribute("aria-pressed", String(!isTomorrow && !isMonth)); todayBtn.textContent=`วันนี้ (${today.length})`; }
     if(tomorrowBtn){ tomorrowBtn.className=`btn ${isTomorrow?'primary':'ghost'} small`; tomorrowBtn.setAttribute("aria-pressed", String(isTomorrow)); tomorrowBtn.textContent=`พรุ่งนี้ (${tomorrow.length})`; }
-    if(todayHeading) todayHeading.textContent=isTomorrow ? "Tomorrow’s Prep · เตรียมเครื่องพรุ่งนี้" : "Today’s Working · งานวันนี้";
+    if(monthBtn){ monthBtn.className=`btn ${isMonth?'primary':'ghost'} small`; monthBtn.setAttribute("aria-pressed", String(isMonth)); monthBtn.textContent=`เดือนนี้ (${monthBookings.length})`; }
+    if(todayHeading) todayHeading.textContent=isMonth ? "This Month’s Schedule · งานปล่อยเช่าเดือนนี้" : (isTomorrow ? "Tomorrow’s Prep · เตรียมเครื่องพรุ่งนี้" : "Today’s Working · งานวันนี้");
     const todayStats=$("#todayStats");
     if(todayStats){
       todayStats.innerHTML=[
@@ -2986,8 +2992,9 @@
         [unpaidActiveDay,"ยังไม่ paid"]
       ].map(s=>`<div class="card stat"><strong>${esc(s[0])}</strong><span>${esc(s[1])}</span></div>`).join('');
     }
-    if($("#todayCount")) $("#todayCount").textContent=(activeDayKey?("วันที่ "+fmtDate(activeDayKey)+" · "):"")+activeDayRows.length+" รายการ";
+    if($("#todayCount")) $("#todayCount").textContent=(isMonth ? ("เดือน "+monthKey+" · ") : (activeDayKey?("วันที่ "+fmtDate(activeDayKey)+" · "):""))+activeDayRows.length+" รายการ";
     table($("#todayTable"),[
+      ...(isMonth ? [{label:"วันงาน",render:r=>esc(fmtDate(r.event_date))}] : []),
       {label:"งาน",render:r=>esc(r.event_name || r.event_id || "")},
       {label:"ลูกค้า",key:"customer_name"},
       {label:"ติดต่อ",render:r=>esc([r.customer_contact,r.customer_phone].filter(Boolean).join(" / "))},
@@ -3590,7 +3597,8 @@
       const todayModeBtn=ev.target.closest("[data-today-mode]");
       if(todayModeBtn){
         ev.preventDefault();
-        state.todayMode=todayModeBtn.getAttribute("data-today-mode")==="tomorrow" ? "tomorrow" : "today";
+        const m=todayModeBtn.getAttribute("data-today-mode");
+        state.todayMode=["today","tomorrow","month"].includes(m) ? m : "today";
         render();
         return;
       }
@@ -3709,14 +3717,15 @@
     if(accRefreshBtn) accRefreshBtn.addEventListener("click", ()=>loadAccessories());
     const todayDigestBtn=$("#todaySendLineDigestBtn");
     if(todayDigestBtn) todayDigestBtn.addEventListener("click", async()=>{
-      const mode=state.todayMode==="tomorrow" ? "tomorrow" : "today";
-      const label=mode==="tomorrow" ? "งานพรุ่งนี้" : "งานวันนี้";
+      const mode=["today","tomorrow","month"].includes(state.todayMode) ? state.todayMode : "today";
+      const label=mode==="month" ? "งานเดือนนี้" : (mode==="tomorrow" ? "งานพรุ่งนี้" : "งานวันนี้");
       if(!confirm(`ส่งการ์ดสรุป${label}เข้า LINE เจ้าของร้านทันทีใช่ไหม? (ใช้ 1 โควต้า LINE Push)`)) return;
       setBusy(todayDigestBtn, true);
       try{
         const res=await api("sendDailyOwnerDigest", { mode });
-        const count=mode==="tomorrow" ? (res.tomorrow_count||0) : (res.today_count||0);
-        showNotice(`ส่งสรุป${label}เข้า LINE เจ้าของร้านแล้ว (${count} คิว)`);
+        const count=mode==="month" ? (res.month_count||0) : (mode==="tomorrow" ? (res.tomorrow_count||0) : (res.today_count||0));
+        const botName=res.bot==="kk_phone_agent" ? "KKPhoneAgent" : "LINE OA ร้าน";
+        showNotice(`ส่งสรุป${label}เข้า ${botName} แล้ว (${count} คิว)`);
       }catch(e){ showNotice(e.message,"bad"); }finally{ setBusy(todayDigestBtn, false); }
     });
     const accAddForm=$("#accessoryAddForm");

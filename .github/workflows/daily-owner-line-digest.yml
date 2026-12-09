@@ -7,13 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Digest day (today or tomorrow)'
+        description: 'Digest scope (today, tomorrow, or month)'
         required: false
         default: 'today'
         type: choice
         options:
           - today
           - tomorrow
+          - month
       force_send:
         description: 'Send even when 0 bookings today and tomorrow (uses 1 LINE push)'
         required: false
@@ -56,7 +57,7 @@ jobs:
                 action: "dailyOwnerDigestScheduled",
                 run_id: String(process.env.GH_RUN_ID || ""),
                 event_name: String(process.env.GH_EVENT_NAME || ""),
-                mode: process.env.INPUT_MODE === "tomorrow" ? "tomorrow" : "today",
+                mode: ["today", "tomorrow", "month"].includes(process.env.INPUT_MODE) ? process.env.INPUT_MODE : "today",
                 force_send: String(process.env.INPUT_FORCE_SEND) === "true"
               };
 

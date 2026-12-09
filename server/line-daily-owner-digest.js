@@ -1,15 +1,16 @@
 'use strict';
 
-// KK Phone Rental — Daily Owner Rental Digest (LINE Flex Card)
-// Powers:
-// 1. Scheduled 08:00 Asia/Bangkok push to Owner LINE (skips completely empty today+tomorrow days to save free 300/mo quota).
-// 2. Owner-only FREE on-demand LINE chat commands ("งานวันนี้" / "งานพรุ่งนี้") via replyToken (0 push quota).
-// 3. Authenticated Admin CRM manual trigger button ("ส่งสรุปเข้า LINE").
+// KK Phone Rental — Daily & Monthly Owner Rental Digest (LINE Flex Card)
+// Supports Dual-Bot separation:
+// - Dedicated KKPhoneAgent Ops Bot when KK_AGENT_LINE_CHANNEL_ACCESS_TOKEN + KK_AGENT_LINE_OWNER_USER_ID are set
+//   (webhook: /api/line-webhook?bot=agent with KK_AGENT_LINE_CHANNEL_SECRET).
+// - Seamless fallback to Shop OA (@827blnmo) when KK_AGENT_LINE_* is not yet configured.
+// - Customer booking Confirm/Reject remains strictly on Shop OA (@827blnmo) so the bot can reply directly to customers.
 //
 // Security invariants:
 // - Read-only against Core Sheet via existing allowlisted private ranges only.
-// - Owner chat command strictly requires verified webhook signature AND exact verified KK_OWNER_LINE_USER_ID match.
-// - Never pushes to customer IDs; pushes ONLY to OwnerApproval.ownerTargetId(env).
+// - Owner chat commands strictly require verified HMAC-SHA256 webhook signature AND exact verified Owner LINE userId.
+// - Never pushes to customer IDs; pushes ONLY to resolved Owner target ID.
 
 const crypto = require('node:crypto');
 const CorePrivacy = require('./core-sheet-private-reader');
@@ -18,6 +19,7 @@ const LineIdentity = require('./kk-line-identity');
 
 const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
 const LINE_PUSH_URL = 'https://api.line.me/v2/bot/message/push';
+const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
 const ACTIVE_STATUSES = new Set(['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded']);
 const ADMIN_TODAY_URL = 'https://kk-phone-rental.vercel.app/admin/app#today';
 
@@ -26,12 +28,53 @@ const MAX_SEEN_EXECUTIONS = 200;
 
 const TODAY_CMD_RE = /^(?:(?:เช็ก|เช็ค|ดู|สรุป)?(?:งาน|คิว|ปล่อยเช่า)วันนี้|today(?:\s+jobs?)?)(?:\s*(?:หน่อย|ด้วย|ค่ะ|คะ|ครับ))*\s*[?!？]*$/iu;
 const TOMORROW_CMD_RE = /^(?:(?:เช็ก|เช็ค|ดู|สรุป)?(?:งาน|คิว|ปล่อยเช่า)พรุ่งนี้|tomorrow(?:\s+jobs?)?)(?:\s*(?:หน่อย|ด้วย|ค่ะ|คะ|ครับ))*\s*[?!？]*$/iu;
+const MONTH_CMD_RE = /^(?:(?:เช็ก|เช็ค|ดู|สรุป)?(?:งาน|คิว|ปล่อยเช่า)เดือนนี้|(?:this\s+)?month(?:\s+jobs?)?)(?:\s*(?:หน่อย|ด้วย|ค่ะ|คะ|ครับ))*\s*[?!？]*$/iu;
+const MENU_CMD_RE = /^(?:เมนู|ช่วยเหลือ|คำสั่ง|help|menu)\s*[?!？]*$/iu;
+
+const THAI_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+
+function text(v) {
+  return String(v === undefined || v === null ? '' : v).trim();
+}
 
 function safeEqual(a, b) {
   const sa = Buffer.from(String(a || ''), 'utf8');
   const sb = Buffer.from(String(b || ''), 'utf8');
   if (!sa.length || sa.length !== sb.length) return false;
   return crypto.timingSafeEqual(sa, sb);
+}
+
+function validLineSignature(rawBuffer, signature, secret) {
+  if (!Buffer.isBuffer(rawBuffer) || !text(signature) || !text(secret)) return false;
+  const expected = crypto.createHmac('sha256', text(secret)).update(rawBuffer).digest('base64');
+  return safeEqual(expected, text(signature));
+}
+
+function isDummyVerifyReplyToken(token) {
+  return /^(?:0{32}|f{32})$/i.test(text(token));
+}
+
+function resolveOpsBotConfig(env = process.env) {
+  const agentToken = text(env.KK_AGENT_LINE_CHANNEL_ACCESS_TOKEN);
+  const agentOwner = text(env.KK_AGENT_LINE_OWNER_USER_ID);
+  const agentTarget = text(env.KK_AGENT_LINE_TARGET_ID) || agentOwner;
+  const agentSecret = text(env.KK_AGENT_LINE_CHANNEL_SECRET);
+  if (agentToken && LineIdentity.isUserId(agentOwner) && LineIdentity.isPushTarget(agentTarget)) {
+    return {
+      bot: 'kk_phone_agent',
+      token: agentToken,
+      ownerUserId: agentOwner,
+      targetId: agentTarget,
+      channelSecret: agentSecret
+    };
+  }
+  return {
+    bot: 'shop_oa',
+    token: text(env.LINE_CHANNEL_ACCESS_TOKEN),
+    ownerUserId: OwnerApproval.ownerUserId(env),
+    targetId: OwnerApproval.ownerTargetId(env),
+    channelSecret: text(env.LINE_CHANNEL_SECRET)
+  };
 }
 
 function bangkokDateKey(now = new Date(), offsetDays = 0) {
@@ -47,7 +90,7 @@ function bangkokDateKey(now = new Date(), offsetDays = 0) {
 }
 
 function normalizeDateKey(raw) {
-  const s = String(raw || '').trim();
+  const s = text(raw);
   if (!s) return '';
   let m = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
   if (m) {
@@ -69,8 +112,20 @@ function formatDateDisplay(isoKey) {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : String(isoKey || '-');
 }
 
+function formatShortDayMonth(isoKey) {
+  const m = String(isoKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}` : String(isoKey || '-');
+}
+
+function formatMonthDisplay(monthKey) {
+  const m = String(monthKey || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return String(monthKey || '-');
+  const idx = Number(m[2]) - 1;
+  return `${THAI_MONTHS[idx] || m[2]} ${m[1]}`;
+}
+
 function formatPickupTime(raw) {
-  const s = String(raw || '').trim();
+  const s = text(raw);
   if (!s) return 'ยังไม่ระบุเวลา (TBD)';
   let m = s.match(/^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2})/);
   if (m) return `${m[1]}:${m[2]} น.`;
@@ -80,7 +135,7 @@ function formatPickupTime(raw) {
 }
 
 function pickupSortKey(raw) {
-  const s = String(raw || '').trim();
+  const s = text(raw);
   const m = s.match(/(?:^|\s|T)(\d{1,2}):(\d{2})/);
   return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '99:99';
 }
@@ -112,19 +167,19 @@ function packageFallbackLabel(pkgType) {
   if (p === 'phone_lens_bundle') return 'มือถือ + เลนส์';
   if (p === 'phone_only') return 'เฉพาะมือถือ';
   if (p === 'lens_only') return 'เฉพาะเลนส์';
-  return String(pkgType || '').trim() || 'ไม่ระบุแพ็กเกจ';
+  return text(pkgType) || 'ไม่ระบุแพ็กเกจ';
 }
 
 function tableToObjects(values) {
   if (!Array.isArray(values) || values.length < 2) return [];
-  const headers = (values[0] || []).map(h => String(h || '').trim().toLowerCase());
+  const headers = (values[0] || []).map(h => text(h).toLowerCase());
   const out = [];
   for (let i = 1; i < values.length; i++) {
     const r = values[i] || [];
-    if (!r.some(cell => String(cell || '').trim() !== '')) continue;
+    if (!r.some(cell => text(cell) !== '')) continue;
     const obj = {};
     for (let c = 0; c < headers.length; c++) {
-      if (headers[c]) obj[headers[c]] = String(r[c] == null ? '' : r[c]).trim();
+      if (headers[c]) obj[headers[c]] = text(r[c]);
     }
     out.push(obj);
   }
@@ -134,6 +189,7 @@ function tableToObjects(values) {
 function extractDigestFromTables({ bookingsValues, eventsValues, assetsValues, modelsValues, now = new Date() }) {
   const todayKey = bangkokDateKey(now, 0);
   const tomorrowKey = bangkokDateKey(now, 1);
+  const monthKey = todayKey.slice(0, 7);
 
   const modelMap = {};
   for (const m of tableToObjects(modelsValues)) {
@@ -160,13 +216,25 @@ function extractDigestFromTables({ bookingsValues, eventsValues, assetsValues, m
 
   const todayItems = [];
   const tomorrowItems = [];
+  const monthItems = [];
+  let monthCompletedCount = 0;
 
   for (const b of tableToObjects(bookingsValues)) {
     const status = String(b.booking_status || '').toLowerCase().trim();
-    if (!ACTIVE_STATUSES.has(status)) continue;
     const ev = eventMap[b.event_id] || {};
     const dateKey = normalizeDateKey(b.event_date) || ev.event_date || '';
-    if (dateKey !== todayKey && dateKey !== tomorrowKey) continue;
+    if (!dateKey) continue;
+
+    if (dateKey.slice(0, 7) === monthKey && status === 'completed') {
+      monthCompletedCount++;
+      continue;
+    }
+    if (!ACTIVE_STATUSES.has(status)) continue;
+
+    const inToday = dateKey === todayKey;
+    const inTomorrow = dateKey === tomorrowKey;
+    const inMonth = dateKey.slice(0, 7) === monthKey;
+    if (!inToday && !inTomorrow && !inMonth) continue;
 
     const phoneAsset = assetMap[b.phone_asset_id] || null;
     const lensAsset = assetMap[b.lens_asset_id] || null;
@@ -175,6 +243,12 @@ function extractDigestFromTables({ bookingsValues, eventsValues, assetsValues, m
     else if (b.phone_asset_id) equipParts.push(b.phone_asset_id);
     if (lensAsset) equipParts.push(`${lensAsset.model_display} (${lensAsset.asset_id})`);
     else if (b.lens_asset_id) equipParts.push(b.lens_asset_id);
+
+    const compactEquip = [];
+    if (phoneAsset) compactEquip.push(phoneAsset.model_display);
+    else if (b.phone_asset_id) compactEquip.push(b.phone_asset_id);
+    if (lensAsset) compactEquip.push(lensAsset.model_display);
+    else if (b.lens_asset_id) compactEquip.push(b.lens_asset_id);
 
     const item = {
       booking_id: b.booking_id || '',
@@ -189,29 +263,36 @@ function extractDigestFromTables({ bookingsValues, eventsValues, assetsValues, m
       pickup_sort: pickupSortKey(b.pickup_time),
       package_type: b.package_type || '',
       equipment_label: equipParts.length ? equipParts.join(' + ') : `⚠️ ยังไม่ล็อก Asset (${packageFallbackLabel(b.package_type)})`,
+      compact_equipment: compactEquip.length ? compactEquip.join(' + ') : packageFallbackLabel(b.package_type),
       payment_status: b.payment_status || 'unpaid',
       package_price: b.package_price || '',
       amount_received: b.amount_received || ''
     };
 
-    if (dateKey === todayKey) todayItems.push(item);
-    else if (dateKey === tomorrowKey) tomorrowItems.push(item);
+    if (inToday) todayItems.push(item);
+    if (inTomorrow) tomorrowItems.push(item);
+    if (inMonth) monthItems.push(item);
   }
 
-  const sorter = (a, b) => a.pickup_sort.localeCompare(b.pickup_sort) || a.event_name.localeCompare(b.event_name);
-  todayItems.sort(sorter);
-  tomorrowItems.sort(sorter);
+  const daySorter = (a, b) => a.pickup_sort.localeCompare(b.pickup_sort) || a.event_name.localeCompare(b.event_name);
+  const monthSorter = (a, b) => a.event_date.localeCompare(b.event_date) || daySorter(a, b);
+  todayItems.sort(daySorter);
+  tomorrowItems.sort(daySorter);
+  monthItems.sort(monthSorter);
 
   return {
     today_key: todayKey,
     tomorrow_key: tomorrowKey,
+    month_key: monthKey,
     today_items: todayItems,
-    tomorrow_items: tomorrowItems
+    tomorrow_items: tomorrowItems,
+    month_items: monthItems,
+    month_completed_count: monthCompletedCount
   };
 }
 
 async function fetchDigestDataset({ env = process.env, now = new Date(), readValuesBatchFn, readValuesFn } = {}) {
-  const sheetId = String(env.GOOGLE_SHEET_ID || DEFAULT_SHEET_ID).trim();
+  const sheetId = text(env.GOOGLE_SHEET_ID || DEFAULT_SHEET_ID);
   const items = [
     { sheet: '00_Master_Booking', range: 'A4:X' },
     { sheet: '01_Events', range: 'A4:I' },
@@ -243,21 +324,177 @@ function ownerQuickReplies() {
   return {
     items: [
       { type: 'action', action: { type: 'message', label: '📅 งานวันนี้', text: 'งานวันนี้' } },
-      { type: 'action', action: { type: 'message', label: '📆 งานพรุ่งนี้', text: 'งานพรุ่งนี้' } }
+      { type: 'action', action: { type: 'message', label: '📆 งานพรุ่งนี้', text: 'งานพรุ่งนี้' } },
+      { type: 'action', action: { type: 'message', label: '🗓️ งานเดือนนี้', text: 'งานเดือนนี้' } }
     ]
   };
 }
 
-function clip(text, max) {
-  const s = String(text || '').trim();
+function clip(val, max) {
+  const s = text(val);
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }
 
+function buildMonthDigestFlex({ dataset, includeQuickReply = false }) {
+  const items = dataset.month_items || [];
+  const completedCount = Number(dataset.month_completed_count || 0);
+  const monthLabel = formatMonthDisplay(dataset.month_key);
+
+  // Group by date + event_name for compact scannable monthly view
+  const groups = [];
+  const groupByKey = new Map();
+  for (const b of items) {
+    const key = `${b.event_date}|${b.event_id || b.event_name}`;
+    let g = groupByKey.get(key);
+    if (!g) {
+      g = { date: b.event_date, event_name: b.event_name, venue: b.venue, rows: [] };
+      groupByKey.set(key, g);
+      groups.push(g);
+    }
+    g.rows.push(b);
+  }
+
+  const bodyContents = [];
+  if (!items.length) {
+    bodyContents.push({
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#F8FAFC',
+      cornerRadius: 'md',
+      paddingAll: 'md',
+      contents: [
+        {
+          type: 'text',
+          text: `เดือน ${monthLabel} ยังไม่มีคิว active คงเหลือ ✨`,
+          weight: 'bold',
+          size: 'sm',
+          color: '#334155',
+          wrap: true
+        },
+        {
+          type: 'text',
+          text: completedCount > 0 ? `ปิดงานสำเร็จในเดือนนี้แล้ว ${completedCount} คิว` : 'คิวว่างพร้อมรับงานใหม่ตลอดเดือน',
+          size: 'xs',
+          color: '#64748B',
+          margin: 'xs',
+          wrap: true
+        }
+      ]
+    });
+  } else {
+    const shownGroups = groups.slice(0, 10);
+    shownGroups.forEach((g, idx) => {
+      if (idx > 0) bodyContents.push({ type: 'separator', margin: 'md', color: '#E2E8F0' });
+      const block = [
+        {
+          type: 'text',
+          text: `📅 ${formatShortDayMonth(g.date)} · ${clip(g.event_name, 52)} (${g.rows.length} คิว)`,
+          weight: 'bold',
+          size: 'xs',
+          color: '#0F172A',
+          wrap: true
+        }
+      ];
+      g.rows.slice(0, 4).forEach(r => {
+        const payIcon = String(r.payment_status).toLowerCase() === 'paid' ? '✅' : '💳';
+        const timeShort = r.pickup_time ? formatPickupTime(r.pickup_time).replace(' น.', '') : 'TBD';
+        block.push({
+          type: 'text',
+          text: `• ${timeShort} คุณ${clip(r.customer_name, 18)} · ${clip(r.compact_equipment, 34)} · ${payIcon}`,
+          size: 'xxs',
+          color: '#334155',
+          margin: 'xs',
+          wrap: true
+        });
+      });
+      if (g.rows.length > 4) {
+        block.push({
+          type: 'text',
+          text: `  + อีก ${g.rows.length - 4} คิวในงานนี้`,
+          size: 'xxs',
+          color: '#64748B',
+          margin: 'xs'
+        });
+      }
+      bodyContents.push({
+        type: 'box',
+        layout: 'vertical',
+        margin: idx === 0 ? 'none' : 'md',
+        contents: block
+      });
+    });
+
+    if (groups.length > shownGroups.length) {
+      bodyContents.push({
+        type: 'text',
+        text: `+ อีก ${groups.length - shownGroups.length} งานในเดือนนี้ ดูทั้งหมดในหน้า Admin`,
+        size: 'xs',
+        color: '#64748B',
+        margin: 'md',
+        wrap: true
+      });
+    }
+  }
+
+  const titleText = `🗓️ งานปล่อยเช่าเดือนนี้ (${items.length} คิว)`;
+  const subtitleText = `${monthLabel} · ${groups.length} งาน active` + (completedCount > 0 ? ` · ปิดงานแล้ว ${completedCount} คิว` : '');
+
+  const msg = {
+    type: 'flex',
+    altText: clip(`${titleText} · ${subtitleText}`, 380),
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#0F766E',
+        paddingAll: 'lg',
+        contents: [
+          { type: 'text', text: 'KK PHONE RENTAL · MONTHLY OPS', size: 'xxs', color: '#99F6E4', weight: 'bold' },
+          { type: 'text', text: titleText, size: 'md', color: '#FFFFFF', weight: 'bold', margin: 'xs', wrap: true },
+          { type: 'text', text: subtitleText, size: 'xs', color: '#CCFBF1', margin: 'xs', wrap: true }
+        ]
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: 'lg',
+        contents: bodyContents
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: 'md',
+        contents: [
+          {
+            type: 'button',
+            style: 'primary',
+            color: '#0F766E',
+            height: 'sm',
+            action: {
+              type: 'uri',
+              label: 'เปิด Admin · งานเดือนนี้',
+              uri: ADMIN_TODAY_URL
+            }
+          }
+        ]
+      }
+    }
+  };
+  if (includeQuickReply) msg.quickReply = ownerQuickReplies();
+  return msg;
+}
+
 function buildDailyDigestFlex({ mode = 'today', dataset, includeQuickReply = false }) {
+  if (mode === 'month') {
+    return buildMonthDigestFlex({ dataset, includeQuickReply });
+  }
   const isTomorrow = mode === 'tomorrow';
   const targetDate = isTomorrow ? dataset.tomorrow_key : dataset.today_key;
   const items = isTomorrow ? dataset.tomorrow_items : dataset.today_items;
   const tomorrowItems = dataset.tomorrow_items || [];
+  const monthItems = dataset.month_items || [];
   const dateDisplay = formatDateDisplay(targetDate);
 
   const headerBg = isTomorrow ? '#312E81' : '#0F172A';
@@ -374,6 +611,17 @@ function buildDailyDigestFlex({ mode = 'today', dataset, includeQuickReply = fal
     });
   }
 
+  if (!isTomorrow && monthItems.length > 0) {
+    bodyContents.push({
+      type: 'text',
+      text: `🗓️ เดือนนี้ (${formatMonthDisplay(dataset.month_key)}) มีคิว active รวม ${monthItems.length} คิว · พิมพ์ "งานเดือนนี้" เพื่อดูทั้งหมด`,
+      size: 'xxs',
+      color: '#475569',
+      margin: 'md',
+      wrap: true
+    });
+  }
+
   const altParts = [titleText, `วันที่ ${dateDisplay}`];
   if (!isTomorrow && tomorrowItems.length > 0) altParts.push(`พรุ่งนี้ ${tomorrowItems.length} คิว`);
 
@@ -435,45 +683,49 @@ async function sendDailyOwnerDigest({
   readValuesBatchFn,
   readValuesFn
 } = {}) {
-  const execKey = String(executionId || '').trim();
+  const safeMode = mode === 'tomorrow' ? 'tomorrow' : (mode === 'month' ? 'month' : 'today');
+  const execKey = text(executionId);
   if (execKey && SEEN_EXECUTION_IDS.has(execKey)) {
     return { ok: true, sent: false, skipped: true, reason: 'DUPLICATE_EXECUTION_ID', execution_id: execKey };
   }
 
-  const token = String(env.LINE_CHANNEL_ACCESS_TOKEN || '').trim();
-  const targetId = OwnerApproval.ownerTargetId(env);
-  if (!token) throw Object.assign(new Error('LINE_CHANNEL_ACCESS_TOKEN is not configured'), { code: 'LINE_ACCESS_TOKEN_MISSING' });
-  if (!targetId || !LineIdentity.isPushTarget(targetId)) {
-    throw Object.assign(new Error('KK_OWNER_LINE_USER_ID is not configured or invalid'), { code: 'OWNER_TARGET_ID_INVALID' });
+  const botCfg = resolveOpsBotConfig(env);
+  if (!botCfg.token) throw Object.assign(new Error('LINE access token is not configured'), { code: 'LINE_ACCESS_TOKEN_MISSING' });
+  if (!botCfg.targetId || !LineIdentity.isPushTarget(botCfg.targetId)) {
+    throw Object.assign(new Error('Owner LINE target ID is not configured or invalid'), { code: 'OWNER_TARGET_ID_INVALID' });
   }
 
   const dataset = await fetchDigestDataset({ env, now, readValuesBatchFn, readValuesFn });
   const todayCount = dataset.today_items.length;
   const tomorrowCount = dataset.tomorrow_items.length;
+  const monthCount = dataset.month_items.length;
 
-  if (!forceSend && todayCount === 0 && tomorrowCount === 0) {
+  if (!forceSend && safeMode === 'today' && todayCount === 0 && tomorrowCount === 0) {
     if (execKey) recordExecution(execKey);
     return {
       ok: true,
       sent: false,
       skipped: true,
       reason: 'NO_BOOKINGS_TODAY_OR_TOMORROW',
-      mode,
+      bot: botCfg.bot,
+      mode: safeMode,
       today_key: dataset.today_key,
       tomorrow_key: dataset.tomorrow_key,
+      month_key: dataset.month_key,
       today_count: 0,
-      tomorrow_count: 0
+      tomorrow_count: 0,
+      month_count: monthCount
     };
   }
 
-  const flexMsg = buildDailyDigestFlex({ mode, dataset, includeQuickReply: true });
+  const flexMsg = buildDailyDigestFlex({ mode: safeMode, dataset, includeQuickReply: true });
   const resp = await fetchImpl(LINE_PUSH_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`
+      Authorization: `Bearer ${botCfg.token}`
     },
-    body: JSON.stringify({ to: targetId, messages: [flexMsg] })
+    body: JSON.stringify({ to: botCfg.targetId, messages: [flexMsg] })
   });
   if (!resp.ok) {
     const bodyText = await resp.text().catch(() => '');
@@ -488,11 +740,14 @@ async function sendDailyOwnerDigest({
     ok: true,
     sent: true,
     skipped: false,
-    mode,
+    bot: botCfg.bot,
+    mode: safeMode,
     today_key: dataset.today_key,
     tomorrow_key: dataset.tomorrow_key,
+    month_key: dataset.month_key,
     today_count: todayCount,
-    tomorrow_count: tomorrowCount
+    tomorrow_count: tomorrowCount,
+    month_count: monthCount
   };
 }
 
@@ -504,14 +759,33 @@ function recordExecution(execKey) {
   SEEN_EXECUTION_IDS.add(execKey);
 }
 
-function parseOwnerDigestCommand(text) {
-  const raw = String(text || '');
+function parseOwnerDigestCommand(input) {
+  const raw = String(input || '');
   if (raw.includes('\n') || raw.includes('\r')) return null;
   const s = raw.normalize('NFC').replace(/\s+/g, ' ').trim();
   if (!s || s.length > 60) return null;
   if (TODAY_CMD_RE.test(s)) return { mode: 'today' };
   if (TOMORROW_CMD_RE.test(s)) return { mode: 'tomorrow' };
+  if (MONTH_CMD_RE.test(s)) return { mode: 'month' };
   return null;
+}
+
+async function replyLine(replyToken, message, token, fetchImpl = fetch) {
+  const resp = await fetchImpl(LINE_REPLY_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({ replyToken, messages: [message] })
+  });
+  if (!resp.ok) {
+    const bodyText = await resp.text().catch(() => '');
+    throw Object.assign(new Error(`LINE reply failed (${resp.status}): ${bodyText.slice(0, 180)}`), {
+      code: 'LINE_REPLY_FAILED',
+      status: resp.status
+    });
+  }
 }
 
 async function handleOwnerDigestQuery(event, env = process.env, options = {}) {
@@ -519,15 +793,25 @@ async function handleOwnerDigestQuery(event, env = process.env, options = {}) {
   const replyFn = options.replyFn;
   if (typeof replyFn !== 'function') return { handled: false };
 
-  const text = event && event.message && event.message.type === 'text' ? event.message.text : '';
-  const cmd = parseOwnerDigestCommand(text);
-  if (!cmd) return { handled: false };
+  const msgText = event && event.message && event.message.type === 'text' ? event.message.text : '';
+  const cmd = parseOwnerDigestCommand(msgText);
+  const isMenu = options.allowMenu === true && MENU_CMD_RE.test(String(msgText || '').normalize('NFC').trim());
+  if (!cmd && !isMenu) return { handled: false };
 
-  const senderUserId = event && event.source && event.source.type === 'user' ? String(event.source.userId || '').trim() : '';
-  const ownerId = OwnerApproval.ownerUserId(env);
-  if (!LineIdentity.isUserId(senderUserId) || !LineIdentity.isUserId(ownerId) || !safeEqual(senderUserId, ownerId)) {
+  const senderUserId = event && event.source && event.source.type === 'user' ? text(event.source.userId) : '';
+  const expectedOwnerId = text(options.ownerUserId) || OwnerApproval.ownerUserId(env);
+  if (!LineIdentity.isUserId(senderUserId) || !LineIdentity.isUserId(expectedOwnerId) || !safeEqual(senderUserId, expectedOwnerId)) {
     // Strictly owner-only: never disclose store schedule or even confirm command existence to non-owners.
     return { handled: false };
+  }
+
+  if (isMenu) {
+    await replyFn(event.replyToken, {
+      type: 'text',
+      text: '🤖 KKPhoneAgent — เมนูตรวจงานเจ้าของร้าน (ฟรี 0 โควต้า)\n• พิมพ์ "งานวันนี้" — ดูคิวปล่อยเช่าวันนี้\n• พิมพ์ "งานพรุ่งนี้" — ดูคิวเตรียมเครื่องพรุ่งนี้\n• พิมพ์ "งานเดือนนี้" — ดูภาพรวมคิวทั้งเดือน\n\nแตะปุ่มลัดด้านล่างได้เลยครับ 👇',
+      quickReply: ownerQuickReplies()
+    });
+    return { handled: true, status: 'OWNER_OPS_MENU_REPLIED' };
   }
 
   try {
@@ -539,12 +823,18 @@ async function handleOwnerDigestQuery(event, env = process.env, options = {}) {
     });
     const flexMsg = buildDailyDigestFlex({ mode: cmd.mode, dataset, includeQuickReply: true });
     await replyFn(event.replyToken, flexMsg);
+    const statusMap = {
+      today: 'OWNER_DIGEST_TODAY_REPLIED',
+      tomorrow: 'OWNER_DIGEST_TOMORROW_REPLIED',
+      month: 'OWNER_DIGEST_MONTH_REPLIED'
+    };
     return {
       handled: true,
-      status: cmd.mode === 'tomorrow' ? 'OWNER_DIGEST_TOMORROW_REPLIED' : 'OWNER_DIGEST_TODAY_REPLIED',
+      status: statusMap[cmd.mode] || 'OWNER_DIGEST_TODAY_REPLIED',
       mode: cmd.mode,
       today_count: dataset.today_items.length,
-      tomorrow_count: dataset.tomorrow_items.length
+      tomorrow_count: dataset.tomorrow_items.length,
+      month_count: dataset.month_items.length
     };
   } catch (err) {
     console.warn('[line-owner-digest]', JSON.stringify({ code: String(err && err.code || 'OWNER_DIGEST_FAILED').slice(0, 60) }));
@@ -557,14 +847,75 @@ async function handleOwnerDigestQuery(event, env = process.env, options = {}) {
   }
 }
 
+async function handleAgentWebhook(req, res, options = {}) {
+  const env = options.env || process.env;
+  const fetchImpl = options.fetchImpl || fetch;
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (req.method !== 'POST') {
+    res.statusCode = 405;
+    return res.end('Method Not Allowed');
+  }
+  const secret = text(env.KK_AGENT_LINE_CHANNEL_SECRET);
+  const token = text(env.KK_AGENT_LINE_CHANNEL_ACCESS_TOKEN);
+  const ownerId = text(env.KK_AGENT_LINE_OWNER_USER_ID);
+  if (!secret || !token || !LineIdentity.isUserId(ownerId)) {
+    res.statusCode = 503;
+    return res.end('KKPhoneAgent webhook is not configured');
+  }
+  const raw = Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(String(req.rawBody || ''), 'utf8');
+  const sig = req.headers && (req.headers['x-line-signature'] || req.headers['X-Line-Signature']);
+  if (!validLineSignature(raw, sig, secret)) {
+    res.statusCode = 401;
+    return res.end('Invalid signature');
+  }
+  let payload;
+  try {
+    payload = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw));
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !Array.isArray(payload.events)) {
+      throw new Error('Invalid envelope');
+    }
+  } catch (_) {
+    res.statusCode = 400;
+    return res.end('Invalid JSON');
+  }
+
+  for (const event of payload.events) {
+    if (!event || event.type !== 'message' || !event.replyToken || !event.message || event.message.type !== 'text') continue;
+    if (isDummyVerifyReplyToken(event.replyToken)) continue;
+    if (event.deliveryContext && event.deliveryContext.isRedelivery === true) continue;
+    try {
+      await handleOwnerDigestQuery(event, env, {
+        signatureVerified: true,
+        ownerUserId: ownerId,
+        allowMenu: true,
+        now: options.now,
+        readValuesBatchFn: options.readValuesBatchFn,
+        readValuesFn: options.readValuesFn,
+        replyFn: (replyToken, msg) => replyLine(replyToken, msg, token, fetchImpl)
+      });
+    } catch (err) {
+      if (err && err.code === 'LINE_REPLY_FAILED' && err.status === 400) continue;
+      console.warn('[kk-agent-webhook]', JSON.stringify({ code: String(err && err.code || 'AGENT_EVENT_FAILED').slice(0, 60) }));
+    }
+  }
+
+  res.statusCode = 200;
+  return res.end('OK');
+}
+
 module.exports = {
+  resolveOpsBotConfig,
   bangkokDateKey,
   normalizeDateKey,
+  formatMonthDisplay,
   extractDigestFromTables,
   fetchDigestDataset,
   buildDailyDigestFlex,
+  buildMonthDigestFlex,
   sendDailyOwnerDigest,
   parseOwnerDigestCommand,
   handleOwnerDigestQuery,
+  handleAgentWebhook,
   _clearSeenExecutions: () => SEEN_EXECUTION_IDS.clear()
 };

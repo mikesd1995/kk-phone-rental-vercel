@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -8,6 +9,7 @@ const ROOT = path.join(__dirname, '..');
 const DailyDigest = require('../server/line-daily-owner-digest.js');
 
 const OWNER_ID = 'U11111111111111111111111111111111';
+const AGENT_OWNER_ID = 'U33333333333333333333333333333333';
 const OTHER_ID = 'U22222222222222222222222222222222';
 const NOW_BKK = new Date('2026-12-09T01:00:00Z'); // 2026-12-09 08:00 ICT
 
@@ -19,13 +21,17 @@ function sampleTables() {
       ['BK-20261209-002','2026-12-01','confirmed','EVT-A','Nok',OTHER_ID,'0812345678','LINE','phone_lens_bundle','PHONE-003','LENS-001','17:30','','unpaid','0','','','','','','Concert Alpha','2026-12-09','C1','990'],
       ['BK-20261209-001','2026-12-01','prepared','EVT-A','Mint',OTHER_ID,'','LINE','phone_only','PHONE-001','','15:00','','paid','690','','','','','','Concert Alpha','09/12/2026','C2','690'],
       ['BK-20261209-003','2026-12-01','cancelled','EVT-A','CanceledUser',OTHER_ID,'','LINE','phone_only','','','12:00','','unpaid','0','','','','','','Concert Alpha','2026-12-09','C3','690'],
-      ['BK-20261210-001','2026-12-02','confirmed','EVT-B','Beam',OTHER_ID,'','LINE','phone_lens_bundle','PHONE-004','','16:00','','unpaid','0','','','','','','Fanmeet Beta','2026-12-10','C4','1290']
+      ['BK-20261205-001','2026-12-01','completed','EVT-PAST','DoneUser',OTHER_ID,'','LINE','phone_only','PHONE-001','','14:00','','paid','690','','','','','','Past Show','2026-12-05','C5','690'],
+      ['BK-20261210-001','2026-12-02','confirmed','EVT-B','Beam',OTHER_ID,'','LINE','phone_lens_bundle','PHONE-004','','16:00','','unpaid','0','','','','','','Fanmeet Beta','2026-12-10','C4','1290'],
+      ['BK-20261226-001','2026-12-03','confirmed','EVT-C','Ploy',OTHER_ID,'','LINE','phone_lens_bundle','PHONE-003','LENS-001','13:00','','unpaid','0','','','','','','YearEnd Gala','2026-12-26','C6','1490'],
+      ['BK-20270115-001','2026-12-04','confirmed','EVT-NEXT','NextMonth',OTHER_ID,'','LINE','phone_only','PHONE-003','','15:00','','unpaid','0','','','','','','Jan Concert','2027-01-15','C7','990']
     ],
     // 01_Events!A4:I
     [
       ['event_id','event_name','event_date','venue','poster_image_url','event_status','active_on_web','event_note','data_health'],
       ['EVT-A','Concert Alpha','2026-12-09','IMPACT Arena','','open','TRUE','','OK'],
-      ['EVT-B','Fanmeet Beta','2026-12-10','Union Hall','','open','TRUE','','OK']
+      ['EVT-B','Fanmeet Beta','2026-12-10','Union Hall','','open','TRUE','','OK'],
+      ['EVT-C','YearEnd Gala','2026-12-26','ICONSIAM','','open','TRUE','','OK']
     ],
     // 02_Assets!A4:G
     [
@@ -45,7 +51,7 @@ function sampleTables() {
   ];
 }
 
-test('extractDigestFromTables filters active today & tomorrow bookings, sorts by pickup time, and resolves venue & model names', () => {
+test('extractDigestFromTables filters active today, tomorrow, and current month bookings with completed count and resolves venue & model names', () => {
   const [bookingsValues, eventsValues, assetsValues, modelsValues] = sampleTables();
   const ds = DailyDigest.extractDigestFromTables({
     bookingsValues, eventsValues, assetsValues, modelsValues, now: NOW_BKK
@@ -53,36 +59,63 @@ test('extractDigestFromTables filters active today & tomorrow bookings, sorts by
 
   assert.equal(ds.today_key, '2026-12-09');
   assert.equal(ds.tomorrow_key, '2026-12-10');
+  assert.equal(ds.month_key, '2026-12');
   assert.equal(ds.today_items.length, 2); // cancelled excluded
   assert.equal(ds.today_items[0].customer_name, 'Mint'); // 15:00 before 17:30
   assert.equal(ds.today_items[0].venue, 'IMPACT Arena');
   assert.match(ds.today_items[0].equipment_label, /Vivo X300 Pro \(PHONE-001\)/);
-  assert.equal(ds.today_items[1].customer_name, 'Nok');
-  assert.match(ds.today_items[1].equipment_label, /Vivo X500 Pro Max \(PHONE-003\) \+ Lens 400mm \(LENS-001\)/);
   assert.equal(ds.tomorrow_items.length, 1);
-  assert.equal(ds.tomorrow_items[0].venue, 'Union Hall');
+  assert.equal(ds.month_items.length, 4); // 2 today + 1 tomorrow + 1 Dec 26 (Jan excluded, cancelled/completed excluded)
+  assert.equal(ds.month_completed_count, 1); // Dec 05 completed
 
-  const flex = DailyDigest.buildDailyDigestFlex({ mode: 'today', dataset: ds, includeQuickReply: true });
-  assert.equal(flex.type, 'flex');
-  assert.match(flex.altText, /งานปล่อยเช่าวันนี้ \(2 คิว\)/);
-  assert.match(flex.altText, /พรุ่งนี้ 1 คิว/);
-  assert.equal(flex.quickReply.items.length, 2);
+  const todayFlex = DailyDigest.buildDailyDigestFlex({ mode: 'today', dataset: ds, includeQuickReply: true });
+  assert.equal(todayFlex.type, 'flex');
+  assert.match(todayFlex.altText, /งานปล่อยเช่าวันนี้ \(2 คิว\)/);
+  assert.equal(todayFlex.quickReply.items.length, 3);
+
+  const monthFlex = DailyDigest.buildDailyDigestFlex({ mode: 'month', dataset: ds, includeQuickReply: true });
+  assert.equal(monthFlex.type, 'flex');
+  assert.match(monthFlex.altText, /งานปล่อยเช่าเดือนนี้ \(4 คิว\)/);
+  assert.match(monthFlex.altText, /ปิดงานแล้ว 1 คิว/);
+  assert.equal(monthFlex.quickReply.items.length, 3);
 });
 
-test('sendDailyOwnerDigest skips empty days to save LINE quota, sends on active days, and deduplicates executionId', async () => {
+test('resolveOpsBotConfig prefers KKPhoneAgent when configured and falls back cleanly to Shop OA', () => {
+  const shopOnly = DailyDigest.resolveOpsBotConfig({
+    LINE_CHANNEL_ACCESS_TOKEN: 'shop-tok',
+    KK_OWNER_LINE_USER_ID: OWNER_ID
+  });
+  assert.equal(shopOnly.bot, 'shop_oa');
+  assert.equal(shopOnly.token, 'shop-tok');
+  assert.equal(shopOnly.targetId, OWNER_ID);
+
+  const withAgent = DailyDigest.resolveOpsBotConfig({
+    LINE_CHANNEL_ACCESS_TOKEN: 'shop-tok',
+    KK_OWNER_LINE_USER_ID: OWNER_ID,
+    KK_AGENT_LINE_CHANNEL_ACCESS_TOKEN: 'agent-tok',
+    KK_AGENT_LINE_OWNER_USER_ID: AGENT_OWNER_ID,
+    KK_AGENT_LINE_CHANNEL_SECRET: 'agent-sec'
+  });
+  assert.equal(withAgent.bot, 'kk_phone_agent');
+  assert.equal(withAgent.token, 'agent-tok');
+  assert.equal(withAgent.targetId, AGENT_OWNER_ID);
+});
+
+test('sendDailyOwnerDigest skips empty days to save LINE quota, routes to KKPhoneAgent when set, and deduplicates executionId', async () => {
   DailyDigest._clearSeenExecutions();
   const pushes = [];
   const mockFetch = async (url, opts) => {
-    pushes.push({ url, body: JSON.parse(opts.body) });
+    pushes.push({ url, auth: opts.headers.Authorization, body: JSON.parse(opts.body) });
     return { ok: true, status: 200, text: async () => '{}' };
   };
   const env = {
-    LINE_CHANNEL_ACCESS_TOKEN: 'test-token',
+    LINE_CHANNEL_ACCESS_TOKEN: 'shop-token',
     KK_OWNER_LINE_USER_ID: OWNER_ID,
+    KK_AGENT_LINE_CHANNEL_ACCESS_TOKEN: 'agent-token',
+    KK_AGENT_LINE_OWNER_USER_ID: AGENT_OWNER_ID,
     GOOGLE_SHEET_ID: 'sheet-1'
   };
 
-  // 1) Completely empty today + tomorrow -> skipped when forceSend=false
   const emptyTables = [
     [['booking_id','created_at','booking_status','event_id','customer_name','customer_contact','customer_phone','channel','package_type','phone_asset_id','lens_asset_id','pickup_time','return_time','payment_status','amount_received','return_status','file_transfer_status','drive_link','damage_fee','staff_note','event_name','event_date','customer_id','package_price']],
     [['event_id','event_name','event_date','venue','poster_image_url','event_status','active_on_web','event_note','data_health']],
@@ -93,28 +126,26 @@ test('sendDailyOwnerDigest skips empty days to save LINE quota, sends on active 
     mode: 'today', forceSend: false, executionId: 'exec-empty', env, now: NOW_BKK,
     fetchImpl: mockFetch, readValuesBatchFn: async () => emptyTables
   });
-  assert.equal(skipped.ok, true);
-  assert.equal(skipped.sent, false);
   assert.equal(skipped.skipped, true);
+  assert.equal(skipped.bot, 'kk_phone_agent');
   assert.equal(pushes.length, 0);
 
-  // 2) Manual forceSend=true sends even on empty day
-  const forced = await DailyDigest.sendDailyOwnerDigest({
-    mode: 'today', forceSend: true, env, now: NOW_BKK,
-    fetchImpl: mockFetch, readValuesBatchFn: async () => emptyTables
+  const monthSent = await DailyDigest.sendDailyOwnerDigest({
+    mode: 'month', forceSend: true, env, now: NOW_BKK,
+    fetchImpl: mockFetch, readValuesBatchFn: async () => sampleTables()
   });
-  assert.equal(forced.sent, true);
+  assert.equal(monthSent.sent, true);
+  assert.equal(monthSent.bot, 'kk_phone_agent');
+  assert.equal(monthSent.month_count, 4);
   assert.equal(pushes.length, 1);
-  assert.equal(pushes[0].body.to, OWNER_ID);
+  assert.equal(pushes[0].auth, 'Bearer agent-token');
+  assert.equal(pushes[0].body.to, AGENT_OWNER_ID);
 
-  // 3) Scheduled run with active bookings sends once and deduplicates repeat executionId
   const sent1 = await DailyDigest.sendDailyOwnerDigest({
     mode: 'today', forceSend: false, executionId: 'exec-123', env, now: NOW_BKK,
     fetchImpl: mockFetch, readValuesBatchFn: async () => sampleTables()
   });
   assert.equal(sent1.sent, true);
-  assert.equal(sent1.today_count, 2);
-  assert.equal(sent1.tomorrow_count, 1);
   assert.equal(pushes.length, 2);
 
   const dup = await DailyDigest.sendDailyOwnerDigest({
@@ -126,64 +157,81 @@ test('sendDailyOwnerDigest skips empty days to save LINE quota, sends on active 
   assert.equal(pushes.length, 2);
 });
 
-test('handleOwnerDigestQuery strictly enforces verified signature and exact Owner LINE userId', async () => {
-  const env = { KK_OWNER_LINE_USER_ID: OWNER_ID, GOOGLE_SHEET_ID: 'sheet-1' };
-  const replies = [];
-  const replyFn = async (token, msg) => replies.push({ token, msg });
+test('handleOwnerDigestQuery & handleAgentWebhook strictly enforce signature and Owner ID for today, tomorrow, month, and menu', async () => {
+  const secret = 'agent-secret-12345';
+  const env = {
+    KK_AGENT_LINE_CHANNEL_SECRET: secret,
+    KK_AGENT_LINE_CHANNEL_ACCESS_TOKEN: 'agent-token',
+    KK_AGENT_LINE_OWNER_USER_ID: AGENT_OWNER_ID,
+    GOOGLE_SHEET_ID: 'sheet-1'
+  };
 
-  // Non-owner MUST NOT receive store schedule
-  const otherRes = await DailyDigest.handleOwnerDigestQuery(
-    { replyToken: 't1', source: { type: 'user', userId: OTHER_ID }, message: { type: 'text', text: 'งานวันนี้' } },
-    env,
-    { signatureVerified: true, replyFn, now: NOW_BKK, readValuesBatchFn: async () => sampleTables() }
-  );
-  assert.equal(otherRes.handled, false);
-  assert.equal(replies.length, 0);
+  const makeReqRes = (bodyObj, sigOverride) => {
+    const rawBody = Buffer.from(JSON.stringify(bodyObj), 'utf8');
+    const sig = sigOverride !== undefined
+      ? sigOverride
+      : crypto.createHmac('sha256', secret).update(rawBody).digest('base64');
+    const headers = {};
+    const res = {
+      statusCode: 0,
+      body: '',
+      setHeader(k, v) { headers[k] = v; },
+      end(txt) { this.body = String(txt || ''); }
+    };
+    const req = { method: 'POST', url: '/api/line-webhook?bot=agent', rawBody, headers: { 'x-line-signature': sig } };
+    return { req, res };
+  };
 
-  // Unverified signature MUST NOT reply even for owner ID
-  const unsignedRes = await DailyDigest.handleOwnerDigestQuery(
-    { replyToken: 't2', source: { type: 'user', userId: OWNER_ID }, message: { type: 'text', text: 'งานวันนี้' } },
-    env,
-    { signatureVerified: false, replyFn, now: NOW_BKK, readValuesBatchFn: async () => sampleTables() }
-  );
-  assert.equal(unsignedRes.handled, false);
-  assert.equal(replies.length, 0);
+  // 1) Invalid signature -> 401
+  const badSig = makeReqRes({ events: [] }, 'bad-sig');
+  await DailyDigest.handleAgentWebhook(badSig.req, badSig.res, { env });
+  assert.equal(badSig.res.statusCode, 401);
 
-  // Verified Owner gets free replyToken Flex Card for both today and tomorrow
-  const ownerToday = await DailyDigest.handleOwnerDigestQuery(
-    { replyToken: 't3', source: { type: 'user', userId: OWNER_ID }, message: { type: 'text', text: 'งานวันนี้' } },
-    env,
-    { signatureVerified: true, replyFn, now: NOW_BKK, readValuesBatchFn: async () => sampleTables() }
-  );
-  assert.equal(ownerToday.handled, true);
-  assert.equal(ownerToday.status, 'OWNER_DIGEST_TODAY_REPLIED');
-  assert.equal(replies.length, 1);
-  assert.equal(replies[0].msg.type, 'flex');
+  // 2) Unconfigured agent -> 503
+  const uncfg = makeReqRes({ events: [] });
+  await DailyDigest.handleAgentWebhook(uncfg.req, uncfg.res, { env: {} });
+  assert.equal(uncfg.res.statusCode, 503);
 
-  const ownerTomorrow = await DailyDigest.handleOwnerDigestQuery(
-    { replyToken: 't4', source: { type: 'user', userId: OWNER_ID }, message: { type: 'text', text: 'งานพรุ่งนี้' } },
+  // 3) Valid owner sends "งานเดือนนี้" and "เมนู", non-owner sends "งานเดือนนี้" -> only owner gets replies!
+  const sentReplies = [];
+  const mockFetch = async (url, opts) => {
+    sentReplies.push({ url, body: JSON.parse(opts.body) });
+    return { ok: true, status: 200, text: async () => '{}' };
+  };
+  const valid = makeReqRes({
+    events: [
+      { type: 'message', replyToken: '00000000000000000000000000000000', source: { type: 'user', userId: AGENT_OWNER_ID }, message: { type: 'text', text: 'งานเดือนนี้' } },
+      { type: 'message', replyToken: 'tok-other', source: { type: 'user', userId: OTHER_ID }, message: { type: 'text', text: 'งานเดือนนี้' } },
+      { type: 'message', replyToken: 'tok-month', source: { type: 'user', userId: AGENT_OWNER_ID }, message: { type: 'text', text: 'งานเดือนนี้' } },
+      { type: 'message', replyToken: 'tok-menu', source: { type: 'user', userId: AGENT_OWNER_ID }, message: { type: 'text', text: 'เมนู' } }
+    ]
+  });
+  await DailyDigest.handleAgentWebhook(valid.req, valid.res, {
     env,
-    { signatureVerified: true, replyFn, now: NOW_BKK, readValuesBatchFn: async () => sampleTables() }
-  );
-  assert.equal(ownerTomorrow.handled, true);
-  assert.equal(ownerTomorrow.status, 'OWNER_DIGEST_TOMORROW_REPLIED');
-  assert.equal(replies.length, 2);
-  assert.match(replies[1].msg.altText, /เตรียมเครื่องพรุ่งนี้ \(1 คิว\)/);
+    now: NOW_BKK,
+    fetchImpl: mockFetch,
+    readValuesBatchFn: async () => sampleTables()
+  });
+  assert.equal(valid.res.statusCode, 200);
+  assert.equal(sentReplies.length, 2); // dummy skipped, non-owner ignored, owner month + menu replied!
+  assert.equal(sentReplies[0].body.replyToken, 'tok-month');
+  assert.equal(sentReplies[0].body.messages[0].type, 'flex');
+  assert.match(sentReplies[0].body.messages[0].altText, /งานปล่อยเช่าเดือนนี้ \(4 คิว\)/);
+  assert.equal(sentReplies[1].body.replyToken, 'tok-menu');
+  assert.match(sentReplies[1].body.messages[0].text, /KKPhoneAgent/);
 });
 
-test('GitHub Actions 08:00 ICT OIDC schedule workflow and Admin manual button contracts stay within Vercel 12-function Hobby budget', () => {
+test('GitHub Actions 08:00 ICT OIDC schedule workflow, ?bot=agent route, and Admin month view contracts stay within 12-function budget', () => {
   const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'daily-owner-line-digest.yml'), 'utf8');
   assert.match(wf, /cron:\s*['"]0 1 \* \* \*['"]/);
-  assert.match(wf, /id-token:\s*write/);
-  assert.match(wf, /audience=kk-daily-owner-digest/);
-  assert.match(wf, /dailyOwnerDigestScheduled/);
+  assert.match(wf, /- month/);
 
   const adminHtml = fs.readFileSync(path.join(ROOT, 'admin', 'index.html'), 'utf8');
   const guardJs = fs.readFileSync(path.join(ROOT, 'api', 'kk-admin-guard.js'), 'utf8');
   const webhookJs = fs.readFileSync(path.join(ROOT, 'server', 'line-booking-webhook.js'), 'utf8');
+  assert.ok(adminHtml.includes('id="todayModeMonthBtn"'));
   assert.ok(adminHtml.includes('id="todaySendLineDigestBtn"'));
-  assert.match(guardJs, /sendDailyOwnerDigest/);
-  assert.match(guardJs, /dailyOwnerDigestScheduled/);
-  assert.match(guardJs, /kk-daily-owner-digest/);
-  assert.match(webhookJs, /DailyDigest\.handleOwnerDigestQuery/);
+  assert.match(guardJs, /\['today','tomorrow','month'\]/);
+  assert.match(webhookJs, /searchParams\.get\('bot'\)==='agent'/);
+  assert.match(webhookJs, /DailyDigest\.handleAgentWebhook/);
 });

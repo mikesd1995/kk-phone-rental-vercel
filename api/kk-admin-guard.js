@@ -551,7 +551,8 @@ module.exports=async function handler(req,res){
       return reply(res,403,{ok:false,error_code:String(err&&err.code||'OIDC_VERIFY_FAILED')});
     }
     try{
-      const mode=String(payload.mode||'today').trim().toLowerCase()==='tomorrow'?'tomorrow':'today';
+      const rawMode=String(payload.mode||'today').trim().toLowerCase();
+      const mode=['today','tomorrow','month'].includes(rawMode)?rawMode:'today';
       const forceSend=eventName==='workflow_dispatch'&&payload.force_send===true;
       const result=await DailyDigest.sendDailyOwnerDigest({
         mode,
@@ -621,7 +622,8 @@ module.exports=async function handler(req,res){
   if(!signedSession&&!legacyPinOk) return reply(res,401,{ok:false,error:'Invalid admin session'});
   if(digestAction){
     try{
-      const mode=String(payload.mode||'today').trim().toLowerCase()==='tomorrow'?'tomorrow':'today';
+      const rawMode=String(payload.mode||'today').trim().toLowerCase();
+      const mode=['today','tomorrow','month'].includes(rawMode)?rawMode:'today';
       const result=await DailyDigest.sendDailyOwnerDigest({mode,forceSend:true,env:process.env});
       return reply(res,200,result);
     }catch(err){

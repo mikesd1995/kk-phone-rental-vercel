@@ -528,6 +528,12 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
   return {handled:true,booking_id:pending&&pending.booking_id||'',automation_status:automationStatus};
 }
 module.exports=async function handler(req,res){
+  try{
+    const parsedUrl=new URL(String(req&&req.url||'/'),'https://kk-local.invalid');
+    if(parsedUrl.searchParams.get('bot')==='agent'){
+      return DailyDigest.handleAgentWebhook(req,res,{env:process.env,fetchImpl:fetch});
+    }
+  }catch(_){}
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   if(req.method!=='POST'){res.statusCode=405; return res.end('Method Not Allowed');}
