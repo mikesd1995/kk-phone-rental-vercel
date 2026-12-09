@@ -1964,22 +1964,64 @@ const KK_PRIVATE_CORE_READ_ALLOWLIST = Object.freeze({
   '13_Event_Archive':['A1:Z']
 });
 const KK_PRIVATE_CORE_CACHE_TTL_SEC_ = 1800;
-const KK_PRIVATE_CORE_ADMIN_CACHE_TTL_SEC_ = 300;
+const KK_PRIVATE_CORE_ADMIN_CACHE_TTL_SEC_ = 1800;
 const KK_PRIVATE_CORE_CACHE_ASCII_CHUNK_ = 80000;
 const KK_PRIVATE_CORE_CACHE_RAW_CHUNK_ = 28000;
 const KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_ = 20;
 const KK_PRIVATE_CORE_CACHEABLE_SHEETS_ = Object.freeze({
   '08_Web_Ready': 1800,
   '09_Web_Packages': 1800,
-  '01_Events': 300,
-  '02_Assets': 300,
-  '03_Packages': 300,
-  '04_Event_Overrides': 300,
-  '10_Admin_Health_Check': 300,
-  '11_Customer_Stats': 300,
-  '18_Event_Visibility_Locks': 300,
-  'Model_Master': 300
+  '01_Events': 1800,
+  '02_Assets': 1800,
+  '03_Packages': 1800,
+  '04_Event_Overrides': 1800,
+  '10_Admin_Health_Check': 1800,
+  '11_Customer_Stats': 1800,
+  '18_Event_Visibility_Locks': 1800,
+  'Model_Master': 1800
 });
+// Keep getDisplayValues() for tabs with leading-zero phone numbers or custom time formats;
+// use 3-4x faster getValues() + deterministic formatting for reference/catalog tabs.
+const KK_PRIVATE_CORE_DISPLAY_ONLY_SHEETS_ = Object.freeze({
+  '00_Master_Booking': true,
+  '11_Customer_Stats': true
+});
+
+function kkPrivateCoreTrimTrailingEmpty_(rows) {
+  if (!Array.isArray(rows) || rows.length <= 1) return rows;
+  let end = rows.length - 1;
+  while (end > 0) {
+    const r = rows[end];
+    let hasValue = false;
+    if (Array.isArray(r)) {
+      for (let i = 0; i < r.length; i++) {
+        if (r[i] !== '' && r[i] !== null && r[i] !== undefined) { hasValue = true; break; }
+      }
+    }
+    if (hasValue) break;
+    end--;
+  }
+  return end === rows.length - 1 ? rows : rows.slice(0, end + 1);
+}
+
+function kkPrivateCoreReadRangeValues_(rng, sheet, tz) {
+  let values;
+  if (!Object.prototype.hasOwnProperty.call(KK_PRIVATE_CORE_DISPLAY_ONLY_SHEETS_, sheet) && typeof rng.getValues === 'function') {
+    values = rng.getValues().map(function(row) {
+      return row.map(function(v) {
+        if (v === null || v === undefined) return '';
+        if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+        if (v instanceof Date && typeof Utilities !== 'undefined' && Utilities && typeof Utilities.formatDate === 'function') {
+          return Utilities.formatDate(v, tz, 'dd/MM/yyyy');
+        }
+        return String(v);
+      });
+    });
+  } else {
+    values = rng.getDisplayValues();
+  }
+  return kkPrivateCoreTrimTrailingEmpty_(values);
+}
 
 function kkPrivateCoreCacheKey_(boundId, sheet, range) {
   if (!Object.prototype.hasOwnProperty.call(KK_PRIVATE_CORE_CACHEABLE_SHEETS_, sheet)) return '';
@@ -2090,24 +2132,8 @@ function kkApiPrivateCoreRead_(payload){
   if(requestedEnd>4000 || requestedEnd<start) throw new Error('PRIVATE_CORE_RANGE_NOT_READY');
   const safeRange=match[1]+start+':'+match[3]+requestedEnd;
   const rng=sh.getRange(safeRange);
-  let values;
-  if((sheet==='09_Web_Packages' || sheet==='04_Event_Overrides') && typeof rng.getValues==='function'){
-    // 09_Web_Packages (~3,900 rows) and 04_Event_Overrides (~2,500 rows) hold plain
-    // text/integers/booleans; getValues() is ~3-4x faster than getDisplayValues().
-    const tz=(typeof Session!=='undefined'&&Session&&typeof Session.getScriptTimeZone==='function')?Session.getScriptTimeZone():'Asia/Bangkok';
-    values=rng.getValues().map(function(row){
-      return row.map(function(v){
-        if(v===null||v===undefined) return '';
-        if(typeof v==='boolean') return v?'TRUE':'FALSE';
-        if(v instanceof Date && typeof Utilities!=='undefined' && Utilities && typeof Utilities.formatDate==='function'){
-          return Utilities.formatDate(v, tz, 'dd/MM/yyyy');
-        }
-        return String(v);
-      });
-    });
-  } else {
-    values=rng.getDisplayValues();
-  }
+  const tz=(typeof Session!=='undefined'&&Session&&typeof Session.getScriptTimeZone==='function')?Session.getScriptTimeZone():'Asia/Bangkok';
+  const values=(typeof kkPrivateCoreReadRangeValues_==='function')?kkPrivateCoreReadRangeValues_(rng,sheet,tz):rng.getDisplayValues();
   const result={spreadsheet_id:ss.getId(),sheet:sheet,range:range,values:values};
   if(cacheKey&&typeof kkPrivateCoreCachePut_==='function') {
     const ttl=(typeof kkPrivateCoreCacheTtl_==='function')?kkPrivateCoreCacheTtl_(sheet):300;
@@ -2151,21 +2177,7 @@ function kkApiPrivateCoreReadBatch_(payload){
     if(requestedEnd>4000 || requestedEnd<start) throw new Error('PRIVATE_CORE_RANGE_NOT_READY');
     const safeRange=entry.match[1]+start+':'+entry.match[3]+requestedEnd;
     const rng=sh.getRange(safeRange);
-    let values;
-    if((entry.sheet==='09_Web_Packages' || entry.sheet==='04_Event_Overrides') && typeof rng.getValues==='function'){
-      values=rng.getValues().map(function(row){
-        return row.map(function(v){
-          if(v===null||v===undefined) return '';
-          if(typeof v==='boolean') return v?'TRUE':'FALSE';
-          if(v instanceof Date && typeof Utilities!=='undefined' && Utilities && typeof Utilities.formatDate==='function'){
-            return Utilities.formatDate(v, tz, 'dd/MM/yyyy');
-          }
-          return String(v);
-        });
-      });
-    } else {
-      values=rng.getDisplayValues();
-    }
+    const values=kkPrivateCoreReadRangeValues_(rng,entry.sheet,tz);
     const result={spreadsheet_id:ss.getId(),sheet:entry.sheet,range:entry.range,values:values};
     if(entry.cacheKey&&typeof kkPrivateCoreCachePut_==='function'){
       const ttl=(typeof kkPrivateCoreCacheTtl_==='function')?kkPrivateCoreCacheTtl_(entry.sheet):300;

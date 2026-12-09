@@ -361,14 +361,27 @@ async function buildSnapshotUncached(options={}){
         (!CorePrivacy._defaultReadValues||CorePrivacy.readValues===CorePrivacy._defaultReadValues);
       if(canBatch){
         try{
-          const rawBatch=await CorePrivacy.readValuesBatch({
+          // Split into 3 balanced parallel batches to avoid both 11-way GAS concurrency
+          // queuing and 1-way serial read waterfalls (cuts cold latency ~6-8x).
+          const groups=[
+            ['bookings','assets','packages','model_master','health','customers'],
+            ['events','web_ready','visibility_locks'],
+            ['overrides','web_packages']
+          ].map(g=>g.filter(k=>keys.includes(k))).filter(g=>g.length);
+          const remaining=keys.filter(k=>!groups.some(g=>g.includes(k)));
+          if(remaining.length) groups.push(remaining);
+          const groupResults=await Promise.all(groups.map(groupKeys=>CorePrivacy.readValuesBatch({
             sheetId,
-            items:keys.map(k=>({sheet:SPECS[k].sheet,range:SPECS[k].range})),
+            items:groupKeys.map(k=>({sheet:SPECS[k].sheet,range:SPECS[k].range})),
             env,
             fetchImpl
+          })));
+          const byKey={};
+          groups.forEach((groupKeys,gi)=>{
+            groupKeys.forEach((k,ii)=>{ byKey[k]=groupResults[gi][ii]; });
           });
-          batched=keys.map((k,i)=>{
-            const spec=SPECS[k],rawValues=rawBatch[i];
+          batched=keys.map(k=>{
+            const spec=SPECS[k],rawValues=byKey[k];
             if(!Array.isArray(rawValues)||!Array.isArray(rawValues[0])||
               !rawValues[0].some(v=>String(v||'').trim()===spec.header)){
               const err=new Error('CORE_PRIVATE_SCHEMA_INVALID');

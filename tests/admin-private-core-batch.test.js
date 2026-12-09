@@ -29,13 +29,14 @@ function headerRowFor(sheet, range) {
   return spec.orderedHeaders.slice();
 }
 
-test('admin snapshot uses single privateCoreReadBatch roundtrip when supported by GAS', async () => {
+test('admin snapshot uses 3 balanced parallel privateCoreReadBatch calls covering all 11 Admin specs', async () => {
   const calls = [];
+  const requestedSheets = [];
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body);
     calls.push(body.action);
     assert.equal(body.action, 'privateCoreReadBatch');
-    assert.equal(body.items.length, Object.keys(AdminFallback.SPECS).length);
+    body.items.forEach(it => requestedSheets.push(it.sheet));
     return {
       ok: true,
       status: 200,
@@ -56,7 +57,8 @@ test('admin snapshot uses single privateCoreReadBatch roundtrip when supported b
     };
   };
   const snap = await AdminFallback.buildSnapshotUncached({ sheetId: SHEET_ID, env: makeEnv(), fetchImpl });
-  assert.deepEqual(calls, ['privateCoreReadBatch']);
+  assert.deepEqual(calls, ['privateCoreReadBatch', 'privateCoreReadBatch', 'privateCoreReadBatch']);
+  assert.equal(requestedSheets.length, Object.keys(AdminFallback.SPECS).length);
   assert.equal(snap.snapshot_source, 'direct-sheet-private-owner-apps-script-readonly-fallback');
   assert.deepEqual(snap.events, []);
   assert.deepEqual(snap.bookings, []);
