@@ -21,5 +21,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: 'npm'
+      - name: Install dependencies and run postinstall gates
+        run: npm ci
       - name: Run full repository regression and poster ACL test suites
         run: npm test
