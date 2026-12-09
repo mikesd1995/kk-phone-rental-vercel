@@ -91,6 +91,7 @@ async function readValuesBatch({sheetId,items,env=process.env,fetchImpl}={}){
     env,
     ...(fetchImpl?{fetchImpl}:{})
   });
+  if(!Array.isArray(list)||list.length!==specs.length)throw fail('CORE_PRIVATE_SCHEMA_INVALID');
   return list.map((values,i)=>{
     if(!schemaResult(values,specs[i]).ok)throw fail('CORE_PRIVATE_SCHEMA_INVALID');
     return values;

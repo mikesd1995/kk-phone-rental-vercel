@@ -248,4 +248,17 @@ test('terminal CANCELLED initial outbox rows are validated without claiming or r
  assert.equal(res2.owner_notifications,0);
  assert.equal(res2.customer_notifications,0);
  assert.equal(f.provider.length,sentCount);
+ // Half-cancelled pair (owner READY, customer CANCELLED) must also halt before any claim/send.
+ const f2=flow();
+ await f2.run();
+ f2.ledger.deliveries[0].state='READY';
+ f2.ledger.deliveries[0].claim_key='';
+ f2.ledger.deliveries[0].message_hash='';
+ f2.ledger.deliveries[0].provider_message_id='';
+ f2.ledger.deliveries[1].state='CANCELLED';
+ const beforeHalf=f2.provider.length;
+ const resHalf=await f2.run();
+ assert.equal(resHalf.automation_status,'PENDING_DELIVERY_REVIEW_REQUIRED');
+ assert.equal(resHalf.owner_notifications,0);
+ assert.equal(f2.provider.length,beforeHalf);
 });

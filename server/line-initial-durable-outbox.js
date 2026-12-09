@@ -107,6 +107,7 @@ async function deliver(context={},deps={}){
   if(!message||message.type!=='flex'||(row.state==='SENT'
    &&row.message_hash!==hash(JSON.stringify(message))))return result;
  }
+ if(envelope.deliveries.some(r=>r.state==='CANCELLED'))return result;
  for(const kind of KINDS){
   const row=envelope.deliveries.find(r=>r.kind===kind);
   if(sentProof(row))continue;

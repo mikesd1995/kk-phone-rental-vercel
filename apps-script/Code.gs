@@ -4086,7 +4086,7 @@ function kkLineInitialOutboxReplay_(payload,claim,initial) {
   let records=kkLineInitialOutboxRecords_(initial,bookingId,requestId,contact,marked);
   // A decided booking can acknowledge redelivery only when neither initial
   // notification needs work. Reuse settlement's exact decided-row binding.
-  const complete=claim.status==='OK' && records && records.every(record=>record.cells[3]==='SENT');
+  const complete=claim.status==='OK' && records && records.every(record=>record.cells[3]==='SENT'||record.cells[3]==='CANCELLED');
   const canonical=kkLineInitialOutboxCanonical_(claim,requestId,initial.context,contact,complete);
   const status=String(canonical.row[2]||'').toLowerCase().trim();
   if(status!=='pending'){
