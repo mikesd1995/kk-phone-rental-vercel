@@ -623,8 +623,15 @@ td{font-size:13px!important}
 .capex-roi-card{margin-top:16px}
 .capex-roi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
 .capex-roi-metric{padding:12px;border:1px solid var(--line,#dce3ee);border-radius:10px;background:var(--surface-soft,#f8fafc)}
-.capex-roi-metric strong{display:block;font-size:18px;line-height:1.25;margin-bottom:4px}
-.capex-roi-metric span{font-size:12px;color:var(--muted,#5b677a)}
+.capex-roi-metric strong{display:block;font-size:18px;line-height:1.25;margin-bottom:4px;color:var(--ux31-ink,#0f172a)}
+.capex-roi-metric span{font-size:12px;color:var(--ux31-muted,#5b677a)}
+:root[data-admin-theme="dark"] .capex-roi-metric{background:rgba(15,23,42,.62)!important;border-color:rgba(148,163,184,.24)!important}
+:root[data-admin-theme="dark"] .capex-roi-metric strong{color:#f8fafc!important}
+:root[data-admin-theme="dark"] .capex-roi-metric span{color:#94a3b8!important}
+:root[data-admin-theme="dark"] .edit-discount-bar{background:rgba(37,99,235,.14)!important;border-color:rgba(96,165,250,.28)!important}
+:root[data-admin-theme="dark"] .edit-discount-bar small{color:#cbd5e1!important}
+:root[data-admin-theme="dark"] .edit-drive-box{background:rgba(16,185,129,.12)!important;border-color:rgba(52,211,153,.28)!important}
+:root[data-admin-theme="dark"] .capex-roi-legend{color:#cbd5e1!important}
 .capex-roi-track{position:relative;height:14px;border-radius:999px;background:rgba(148,163,184,.24);overflow:hidden;margin:8px 0}
 .capex-roi-fill-forecast{position:absolute;inset:0 auto 0 0;background:rgba(59,130,246,.32);border-radius:999px}
 .capex-roi-fill-actual{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#16a34a,#22c55e);border-radius:999px}
