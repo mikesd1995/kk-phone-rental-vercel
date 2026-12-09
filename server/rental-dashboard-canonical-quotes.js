@@ -33,10 +33,15 @@ function bookingQuoteMap(csv){
   if(!rows.length)return {byComposite,byId};
   const h=rows[0];
   // A4:X is expected to start at its own schema header, not a customer data row.
-  if(h.length<24||norm(h[1])!=='bookingid'||norm(h[4])!=='eventid'||norm(h[23])!=='packageprice')
+  // Live 00_Master_Booking!A4:X starts at column A = booking_id (0), D = event_id (3), X = package_price (23);
+  // keep compatibility with legacy Row-prefixed test fixtures (Row, booking_id, ..., event_id, ..., package_price).
+  const isCanonical=h.length>=24&&norm(h[0])==='bookingid'&&norm(h[3])==='eventid'&&norm(h[23])==='packageprice';
+  const isRowPrefixed=h.length>=24&&norm(h[0])==='row'&&norm(h[1])==='bookingid'&&norm(h[4])==='eventid'&&norm(h[23])==='packageprice';
+  if(!isCanonical&&!isRowPrefixed)
     throw fail('CORE_QUOTE_HEADER_INVALID');
+  const idCol=isCanonical?0:1,evCol=isCanonical?3:4;
   for(const r of rows.slice(1)){
-    const id=String(r[1]||'').trim(),event=String(r[4]||'').trim();
+    const id=String(r[idCol]||'').trim(),event=String(r[evCol]||'').trim();
     const price=positiveAmount(r[23]);
     if(!id||!price)continue;
     const key=id+'\u001f'+event;

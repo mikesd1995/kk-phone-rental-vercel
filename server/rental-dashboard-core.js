@@ -302,15 +302,27 @@ module.exports=async function handler(req,res){
   const sheetId=String(process.env.GOOGLE_SHEET_ID||DEFAULT_SHEET_ID).trim();
   const trackerId=String(process.env.KK_EVENT_TRACKER_SHEET_ID||"1O1PwrnR4DOa5PH8j8vdcgMnSi7pXVEFWk0Gh-_esWMo").trim();
   try{
-    const [[helperCsv,currentEventsCsv,archiveEventsCsv],registryResult,privateMaster]=await Promise.all([
-      coreCsvBatch(sheetId,[
-        {sheet:"_Rental_Dashboard_Data",range:"A1:O"},
-        {sheet:"01_Events",range:"A4:Z"},
-        {sheet:"13_Event_Archive",range:"A1:Z"}
-      ]),
+    const canonicalEnabled=String(process.env[CanonicalQuote.FLAG]||'').trim()==='1';
+    const canBatchMaster=canonicalEnabled&&CorePrivacy.enabled(process.env)&&CorePrivacy.state(process.env).transport==='apps-script'&&String(process.env.GOOGLE_SHEET_ID||'').trim()===sheetId&&CorePrivacy.state(process.env).configured&&typeof CorePrivacy.readCsvBatch==='function';
+    const batchItems=[
+      {sheet:"_Rental_Dashboard_Data",range:"A1:O"},
+      {sheet:"01_Events",range:"A4:Z"},
+      {sheet:"13_Event_Archive",range:"A1:Z"},
+      ...(canBatchMaster?[{sheet:"00_Master_Booking",range:"A4:X"}]:[])
+    ];
+    const [batchCsvs,registryResult,separateMaster]=await Promise.all([
+      coreCsvBatch(sheetId,batchItems),
       fetchCsv(trackerId,"_Artist_Registry","A1:E").then(x=>({ok:true,csv:x})).catch(()=>({ok:false,csv:""})),
-      fetchAppsScriptPrivateQuotes(sheetId,process.env)
+      canBatchMaster?Promise.resolve(null):fetchAppsScriptPrivateQuotes(sheetId,process.env)
     ]);
+    const [helperCsv,currentEventsCsv,archiveEventsCsv,batchedMasterCsv]=batchCsvs;
+    let privateMaster=separateMaster;
+    if(canBatchMaster){
+      if(!CanonicalQuote.parseCsv(batchedMasterCsv).length)throw Object.assign(new Error('CORE_QUOTE_PRIVATE_READ_FAILED'),{code:'CORE_QUOTE_PRIVATE_READ_FAILED'});
+      try{CanonicalQuote.bookingQuoteMap(batchedMasterCsv);}
+      catch(_){throw Object.assign(new Error('CORE_QUOTE_PRIVATE_READ_FAILED'),{code:'CORE_QUOTE_PRIVATE_READ_FAILED'});}
+      privateMaster={status:'PRIVATE_VERIFIED',csv:batchedMasterCsv};
+    }
     const registryRules=registryAffiliationRules(registryResult.csv);
     const meta=eventMetadata(currentEventsCsv,archiveEventsCsv,registryRules);
     const helperRows=parseHelper(helperCsv,meta,registryRules);

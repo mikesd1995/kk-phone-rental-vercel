@@ -61,3 +61,25 @@ test('unknown cancelled no-show statuses do not inflate revenue',()=>{
   assert.equal(Core.aggregate(rows).metrics.reportable_bookings,3); // two active + one completed; duplicate Archive excluded
   assert.doesNotMatch(JSON.stringify(Core.aggregate(rows)),/Alpha|0811111111|Beta|0822222222/);
 });
+test('canonical map accepts real live 00_Master_Booking!A4:X schema (booking_id at col 0, event_id at col 3, package_price at col 23)',()=>{
+  const LIVE_HEADER='booking_id,created_at,booking_status,event_id,customer_name,customer_contact,customer_phone,channel,package_type,phone_asset_id,lens_asset_id,pickup_time,return_time,payment_status,amount_received,return_status,file_transfer_status,drive_link,damage_fee,staff_note,event_name,event_date,customer_id,package_price';
+  function mkLive(id,status,event,pkg,price){
+    const r=Array(24).fill('');
+    r[0]=id;r[2]=status;r[3]=event;r[8]=pkg;r[23]=String(price);
+    return r.join(',');
+  }
+  const liveMaster=[LIVE_HEADER,
+    mkLive('BK-A','confirmed','E1','phone_only',890),
+    mkLive('BK-B','picked_up','E2','phone_lens',1090)
+  ].join('\n');
+  const map=Quote.bookingQuoteMap(liveMaster);
+  assert.equal(map.byComposite['BK-A\u001fE1'],890);
+  assert.equal(map.byComposite['BK-B\u001fE2'],1090);
+  const strictMap=Core.buildStrictBookingQuoteMap(liveMaster);
+  const helperRows=Core.parseHelper(helper,{},[]);
+  const priced=require('../server/rental-analytics-booked-quote.js').bookedPriceRows(helperRows,strictMap);
+  const agg=Core.aggregate(priced,{strictQuotes:true}).metrics;
+  assert.equal(agg.actual_revenue,690);
+  assert.equal(agg.future_revenue,1980);
+  assert.equal(agg.forecast_revenue,2670);
+});
