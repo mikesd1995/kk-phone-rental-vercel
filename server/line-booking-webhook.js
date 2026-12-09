@@ -19,6 +19,7 @@ const NativeConsent = require('./line-booking-native-consent');
 const Intake = require('./line-booking-intake');
 const StatusLookup = require('./line-booking-status-lookup');
 const SmartFaq = require('./line-booking-faq');
+const DailyDigest = require('./line-daily-owner-digest');
 
 const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
 const PUBLIC_DATA_BASE = 'https://kk-phone-rental.vercel.app/api/kk-data';
@@ -304,6 +305,11 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
   const booking=parseBookingText(event.message.text);
   if(!booking){
     if(!target.enabled && !isRedeliveryEvent(event) && OwnerApproval.automationReadiness(env).ready){
+      const ownerDigestRes=await DailyDigest.handleOwnerDigestQuery(event,env,{
+        signatureVerified:options.signatureVerified===true,
+        replyFn:(replyToken,msg)=>replyFlex(replyToken,msg,env.LINE_CHANNEL_ACCESS_TOKEN,fetchImpl)
+      });
+      if(ownerDigestRes&&ownerDigestRes.handled) return {handled:true,booking_id:'',automation_status:ownerDigestRes.status};
       const statusRes=await StatusLookup.handleStatusQuery(event,env,{
         signatureVerified:options.signatureVerified===true,
         replyFn:(replyToken,msg)=>replyFlex(replyToken,msg,env.LINE_CHANNEL_ACCESS_TOKEN,fetchImpl)

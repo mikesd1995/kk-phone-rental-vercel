@@ -3707,6 +3707,18 @@
     if(copyDriveEnBtn) copyDriveEnBtn.addEventListener("click", ()=>copyDriveMsg("en"));
     const accRefreshBtn=$("#accessoriesRefreshBtn");
     if(accRefreshBtn) accRefreshBtn.addEventListener("click", ()=>loadAccessories());
+    const todayDigestBtn=$("#todaySendLineDigestBtn");
+    if(todayDigestBtn) todayDigestBtn.addEventListener("click", async()=>{
+      const mode=state.todayMode==="tomorrow" ? "tomorrow" : "today";
+      const label=mode==="tomorrow" ? "งานพรุ่งนี้" : "งานวันนี้";
+      if(!confirm(`ส่งการ์ดสรุป${label}เข้า LINE เจ้าของร้านทันทีใช่ไหม? (ใช้ 1 โควต้า LINE Push)`)) return;
+      setBusy(todayDigestBtn, true);
+      try{
+        const res=await api("sendDailyOwnerDigest", { mode });
+        const count=mode==="tomorrow" ? (res.tomorrow_count||0) : (res.today_count||0);
+        showNotice(`ส่งสรุป${label}เข้า LINE เจ้าของร้านแล้ว (${count} คิว)`);
+      }catch(e){ showNotice(e.message,"bad"); }finally{ setBusy(todayDigestBtn, false); }
+    });
     const accAddForm=$("#accessoryAddForm");
     if(accAddForm) accAddForm.addEventListener("submit", async ev=>{
       ev.preventDefault();

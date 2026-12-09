@@ -39,6 +39,7 @@ const EVENT_GUARDED_ACTIONS = new Set(['createEvent']);
 const EVENT_VISIBILITY_GUARDED_ACTIONS = new Set(['updateEvent']);
 const AGENT_GATEWAY_ACTIONS = new Set(['agentGateway','agentGatewayHealth']);
 const INBOX_ACTIONS = new Set(['inboxListConversations','inboxListMessages','inboxGetImage','inboxHydrateLineProfiles','inboxSetOwnerLabel','inboxMarkRead','inboxListOutboundAttempts','inboxReviewOutboundAttempt','inboxSendLineMessage','inboxAiSmartAssist']);
+const DailyDigest = require('../server/line-daily-owner-digest.js');
 const INBOX_IMAGE_ERROR_STATUS = Object.freeze({
   INBOX_MEDIA_ID_INVALID:400,
   INBOX_MEDIA_NOT_ARCHIVED:404,
@@ -512,7 +513,8 @@ module.exports=async function handler(req,res){
     VisibilityGuard.requestedVisibility(payload)===true;
   const eventDateGuarded=action==='updateEvent'&&!!String(payload&&payload.event_date||'').trim();
   const cleanupGuarded=action==='cleanupOldData';
-  const passthrough=!payload||typeof payload!=='object'||Array.isArray(payload)||(!ultraDeepAction&&!agentGatewayAction&&!inboxAction&&!bookingGuarded&&!eventGuarded&&!visibilityGuarded&&!eventDateGuarded&&!cleanupGuarded);
+  const digestAction=action==='sendDailyOwnerDigest';
+  const passthrough=!payload||typeof payload!=='object'||Array.isArray(payload)||(!ultraDeepAction&&!agentGatewayAction&&!inboxAction&&!bookingGuarded&&!eventGuarded&&!visibilityGuarded&&!eventDateGuarded&&!cleanupGuarded&&!digestAction);
 
   if(action==='ultraDeepFullLoopHealth'){
     return reply(res,200,{
@@ -580,6 +582,15 @@ module.exports=async function handler(req,res){
   const signedSession=AdminSecurity.hasValidSession(req)||AdminSecurity.isAuthorizedRequest(req);
   const legacyPinOk=!!providedPin&&safeSecretEqual(providedPin,adminPin);
   if(!signedSession&&!legacyPinOk) return reply(res,401,{ok:false,error:'Invalid admin session'});
+  if(digestAction){
+    try{
+      const mode=String(payload.mode||'today').trim().toLowerCase()==='tomorrow'?'tomorrow':'today';
+      const result=await DailyDigest.sendDailyOwnerDigest({mode,forceSend:true,env:process.env});
+      return reply(res,200,result);
+    }catch(err){
+      return reply(res,500,{ok:false,error:String(err&&err.message||err).slice(0,220),error_code:String(err&&err.code||'DAILY_DIGEST_FAILED')});
+    }
+  }
   if(passthrough) return LegacyAdmin(authorizedClone(req,raw,adminPin),res);
 
   if(inboxAction){
