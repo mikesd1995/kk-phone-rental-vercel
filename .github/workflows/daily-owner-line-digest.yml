@@ -1,0 +1,75 @@
+name: Daily Owner LINE Rental Digest (08:00 ICT)
+
+on:
+  schedule:
+    # 01:00 UTC = 08:00 Asia/Bangkok (ICT, UTC+7) every morning
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Digest day (today or tomorrow)'
+        required: false
+        default: 'today'
+        type: choice
+        options:
+          - today
+          - tomorrow
+      force_send:
+        description: 'Send even when 0 bookings today and tomorrow (uses 1 LINE push)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: daily-owner-line-digest
+  cancel-in-progress: false
+
+jobs:
+  send-daily-digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger Daily Owner Rental Digest via GitHub OIDC
+        env:
+          GH_RUN_ID: ${{ github.run_id }}
+          GH_EVENT_NAME: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode || 'today' }}
+          INPUT_FORCE_SEND: ${{ inputs.force_send || false }}
+        run: |
+          node -e '
+            (async () => {
+              const reqUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+              const reqToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+              if (!reqUrl || !reqToken) throw new Error("OIDC request environment missing");
+              const oidcRes = await fetch(reqUrl + "&audience=kk-daily-owner-digest", {
+                headers: { Authorization: "Bearer " + reqToken }
+              });
+              if (!oidcRes.ok) throw new Error("OIDC token request failed: " + oidcRes.status);
+              const { value: jwt } = await oidcRes.json();
+              if (!jwt) throw new Error("Empty OIDC JWT");
+
+              const payload = {
+                action: "dailyOwnerDigestScheduled",
+                run_id: String(process.env.GH_RUN_ID || ""),
+                event_name: String(process.env.GH_EVENT_NAME || ""),
+                mode: process.env.INPUT_MODE === "tomorrow" ? "tomorrow" : "today",
+                force_send: String(process.env.INPUT_FORCE_SEND) === "true"
+              };
+
+              const res = await fetch("https://kk-phone-rental.vercel.app/api/kk-admin-guard", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: "Bearer " + jwt
+                },
+                body: JSON.stringify(payload)
+              });
+              const body = await res.json().catch(() => ({}));
+              console.log(JSON.stringify({ http_status: res.status, ok: body.ok, sent: body.sent, skipped: body.skipped, reason: body.reason || null, today_count: body.today_count, tomorrow_count: body.tomorrow_count }));
+              if (!res.ok || !body.ok) process.exit(1);
+            })().catch(err => { console.error(err.message || err); process.exit(1); });
+          '

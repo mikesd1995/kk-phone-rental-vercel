@@ -402,21 +402,6 @@
     },
     "api/kk-scanner-dispatch.js": {
       "maxDuration": 300
-    },
-    "api/kk-daily-digest.mjs": {
-      "maxDuration": 30,
-      "experimentalTriggers": [
-        {
-          "type": "schedule/v1beta"
-        }
-      ]
-    }
-  },
-  "schedules": {
-    "daily-owner-rental-digest": {
-      "schedule": "0 8 * * *",
-      "timezone": "Asia/Bangkok",
-      "function": "api/kk-daily-digest"
     }
   },
   "git": {

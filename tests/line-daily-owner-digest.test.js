@@ -171,26 +171,19 @@ test('handleOwnerDigestQuery strictly enforces verified signature and exact Owne
   assert.match(replies[1].msg.altText, /เตรียมเครื่องพรุ่งนี้ \(1 คิว\)/);
 });
 
-test('Vercel Schedule 08:00 Asia/Bangkok private trigger and Admin manual button contracts are intact', () => {
-  const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
-  const sched = vercel.schedules && vercel.schedules['daily-owner-rental-digest'];
-  assert.ok(sched, 'Missing daily-owner-rental-digest schedule in vercel.json');
-  assert.equal(sched.schedule, '0 8 * * *');
-  assert.equal(sched.timezone, 'Asia/Bangkok');
-  assert.equal(sched.function, 'api/kk-daily-digest');
-
-  const fnCfg = vercel.functions && vercel.functions['api/kk-daily-digest.mjs'];
-  assert.ok(fnCfg && Array.isArray(fnCfg.experimentalTriggers));
-  assert.equal(fnCfg.experimentalTriggers[0].type, 'schedule/v1beta');
-
-  const mjsSrc = fs.readFileSync(path.join(ROOT, 'api', 'kk-daily-digest.mjs'), 'utf8');
-  assert.match(mjsSrc, /handleSchedule/);
-  assert.match(mjsSrc, /sendDailyOwnerDigest/);
+test('GitHub Actions 08:00 ICT OIDC schedule workflow and Admin manual button contracts stay within Vercel 12-function Hobby budget', () => {
+  const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'daily-owner-line-digest.yml'), 'utf8');
+  assert.match(wf, /cron:\s*['"]0 1 \* \* \*['"]/);
+  assert.match(wf, /id-token:\s*write/);
+  assert.match(wf, /audience=kk-daily-owner-digest/);
+  assert.match(wf, /dailyOwnerDigestScheduled/);
 
   const adminHtml = fs.readFileSync(path.join(ROOT, 'admin', 'index.html'), 'utf8');
   const guardJs = fs.readFileSync(path.join(ROOT, 'api', 'kk-admin-guard.js'), 'utf8');
   const webhookJs = fs.readFileSync(path.join(ROOT, 'server', 'line-booking-webhook.js'), 'utf8');
   assert.ok(adminHtml.includes('id="todaySendLineDigestBtn"'));
   assert.match(guardJs, /sendDailyOwnerDigest/);
+  assert.match(guardJs, /dailyOwnerDigestScheduled/);
+  assert.match(guardJs, /kk-daily-owner-digest/);
   assert.match(webhookJs, /DailyDigest\.handleOwnerDigestQuery/);
 });

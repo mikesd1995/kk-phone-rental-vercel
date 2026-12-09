@@ -514,7 +514,8 @@ module.exports=async function handler(req,res){
   const eventDateGuarded=action==='updateEvent'&&!!String(payload&&payload.event_date||'').trim();
   const cleanupGuarded=action==='cleanupOldData';
   const digestAction=action==='sendDailyOwnerDigest';
-  const passthrough=!payload||typeof payload!=='object'||Array.isArray(payload)||(!ultraDeepAction&&!agentGatewayAction&&!inboxAction&&!bookingGuarded&&!eventGuarded&&!visibilityGuarded&&!eventDateGuarded&&!cleanupGuarded&&!digestAction);
+  const digestScheduledAction=action==='dailyOwnerDigestScheduled';
+  const passthrough=!payload||typeof payload!=='object'||Array.isArray(payload)||(!ultraDeepAction&&!agentGatewayAction&&!inboxAction&&!bookingGuarded&&!eventGuarded&&!visibilityGuarded&&!eventDateGuarded&&!cleanupGuarded&&!digestAction&&!digestScheduledAction);
 
   if(action==='ultraDeepFullLoopHealth'){
     return reply(res,200,{
@@ -526,6 +527,42 @@ module.exports=async function handler(req,res){
       commit_sha:String(process.env.VERCEL_GIT_COMMIT_SHA||'').trim()||null,
       production_writes:0
     });
+  }
+
+  if(digestScheduledAction){
+    const token=bearer(req);
+    if(!token) return reply(res,401,{ok:false,error_code:'OIDC_TOKEN_REQUIRED'});
+    const runId=String(payload.run_id||'').trim();
+    const eventName=String(payload.event_name||'').trim();
+    if(!/^\d+$/.test(runId)||!['schedule','workflow_dispatch'].includes(eventName)){
+      return reply(res,400,{ok:false,error_code:'DAILY_DIGEST_IDENTITY_INVALID'});
+    }
+    try{
+      await UltraDeepOIDC.verifyToken(token,{
+        audience:'kk-daily-owner-digest',
+        repository:'mikesd1995/kk-phone-rental-vercel',
+        owner:'mikesd1995',
+        ref:'refs/heads/main',
+        workflow_ref:'mikesd1995/kk-phone-rental-vercel/.github/workflows/daily-owner-line-digest.yml@',
+        run_id:runId,
+        event_name:eventName
+      });
+    }catch(err){
+      return reply(res,403,{ok:false,error_code:String(err&&err.code||'OIDC_VERIFY_FAILED')});
+    }
+    try{
+      const mode=String(payload.mode||'today').trim().toLowerCase()==='tomorrow'?'tomorrow':'today';
+      const forceSend=eventName==='workflow_dispatch'&&payload.force_send===true;
+      const result=await DailyDigest.sendDailyOwnerDigest({
+        mode,
+        forceSend,
+        executionId:'gh-run-'+runId,
+        env:process.env
+      });
+      return reply(res,200,result);
+    }catch(err){
+      return reply(res,500,{ok:false,error_code:String(err&&err.code||'DAILY_DIGEST_FAILED'),error:String(err&&err.message||err).slice(0,220)});
+    }
   }
 
   if(action==='ultraDeepFullLoop'){
