@@ -46,18 +46,25 @@ function validSignature(body, signature, secret) {
   const a=Buffer.from(expected), b=Buffer.from(String(signature));
   return a.length===b.length && crypto.timingSafeEqual(a,b);
 }
+function detectBookingLang(text) {
+  const s=String(text||'');
+  const hasThaiLabel=/(?:^|\n)[^\p{L}\p{N}\n]*?(?:งาน|วันที่|สถานที่|ชื่อเล่น|เบอร์โทร|รุ่น|เวลาที่สะดวกรับอุปกรณ์|เวลารับอุปกรณ์)[ \t]*:/iu.test(s);
+  const hasEnLabel=/(?:^|\n)[^\p{L}\p{N}\n]*?(?:Event|Date|Venue|Model|Package[ \t]*\/[ \t]*model|Nickname|Phone(?:[ \t]+number)?|Preferred[ \t]+equipment[ \t]+pick-?up[ \t]+time|Pick-?up(?:[ \t]+time)?|Pickup)[ \t]*:/iu.test(s);
+  return hasEnLabel && !hasThaiLabel ? 'en' : 'th';
+}
 function parseBookingText(text) {
   const s=String(text||'');
   const line=(label)=>{const m=s.match(new RegExp('(?:^|\\n)[^\\p{L}\\p{N}\\n]*?(?:'+label+')[ \\t]*:[ \\t]*([^\\r\\n]*)','iu')); return m&&m[1]?m[1].trim():'';};
   const interest=s.match(/(?:สนใจเช่า|Interested in renting)\s+([^\n]+)/i);
   const event=line('งาน|Event'), date=line('วันที่|Date'), venue=line('สถานที่|Venue'), price=line('ราคา|Price');
-  const nickname=line('ชื่อเล่น|Nickname'), phone=line('เบอร์โทร|Phone'), pickup=line('เวลาที่สะดวกรับอุปกรณ์|เวลารับอุปกรณ์|Pickup');
+  const nickname=line('ชื่อเล่น|Nickname'), phone=line('เบอร์โทร|Phone(?:[ \\t]+number)?');
+  const pickup=line('เวลาที่สะดวกรับอุปกรณ์|เวลารับอุปกรณ์|Preferred[ \\t]+equipment[ \\t]+pick-?up[ \\t]+time|Pick-?up(?:[ \\t]+time)?|Pickup');
   const model=line('รุ่น/แพ็กเกจ|Package[ \\t]*/[ \\t]*model|รุ่น|Model');
   const packageName=model || (interest && interest[1] ? interest[1].trim() : '');
   if(!event || !date || !venue || !packageName) return null;
   const terms=TermsEvidence.extractFromCustomerText(s);
   return {event_name:event,event_date:date,venue,package_name:packageName,price_display:price,nickname,phone,pickup_time:pickup,
-    terms_acknowledged:terms.matched,terms_version:terms.version};
+    lang:detectBookingLang(s),terms_acknowledged:terms.matched,terms_version:terms.version};
 }
 function parseCsv(text){
   const rows=[]; let row=[],cell='',q=false; const s=String(text||'').replace(/^\uFEFF/,'');
@@ -359,13 +366,20 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
   const nonPrivateSender=readiness.ready && (!event.source || event.source.type!=='user');
   if(canonical && (!booking.nickname || invalidSender || nonPrivateSender)){
     const missingName=!booking.nickname;
+    const isEn=booking.lang==='en';
     await replyFlex(event.replyToken,{
       type:'text',
       text:missingName
-        ? 'กรุณาระบุชื่อเล่นในข้อความจอง แล้วส่งใหม่อีกครั้งเพื่อให้ร้านตรวจสอบคิวค่ะ'
+        ? (isEn
+          ? 'Please include your nickname in the booking message and send it again so we can check availability.'
+          : 'กรุณาระบุชื่อเล่นในข้อความจอง แล้วส่งใหม่อีกครั้งเพื่อให้ร้านตรวจสอบคิวค่ะ')
         : missingSender||nonPrivateSender
-          ? 'กรุณาส่งคำขอจองจากแชทส่วนตัวกับ LINE OA เพื่อให้ร้านตรวจสอบได้ค่ะ'
-          : 'ยังไม่สามารถตรวจสอบบัญชี LINE สำหรับจองได้ค่ะ กรุณาส่งคำขอใหม่จากแชทส่วนตัวกับ LINE OA'
+          ? (isEn
+            ? 'Please send your booking request from a 1-on-1 chat with our LINE OA so we can check availability.'
+            : 'กรุณาส่งคำขอจองจากแชทส่วนตัวกับ LINE OA เพื่อให้ร้านตรวจสอบได้ค่ะ')
+          : (isEn
+            ? 'We could not verify your LINE account for booking. Please send a new request from a 1-on-1 chat with our LINE OA.'
+            : 'ยังไม่สามารถตรวจสอบบัญชี LINE สำหรับจองได้ค่ะ กรุณาส่งคำขอใหม่จากแชทส่วนตัวกับ LINE OA')
     },env.LINE_CHANNEL_ACCESS_TOKEN,fetchImpl);
     // A signed but malformed sender cannot reach private consent lookup,
     // Pending writer or owner Push. Acknowledge safely without provider retry.
@@ -427,7 +441,7 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
       if(InitialOutbox.enabled(env)){
         const frozen=InitialOutbox.parseContext(pending.initial_outbox.context_json,pending.initial_outbox.context_hash);
         const customerCard=buildBookingFlex({event:frozen,package:frozen,
-          customer:frozen,booking:{booking_id:pending.booking_id}});
+          customer:frozen,booking:{booking_id:pending.booking_id},lang:booking.lang});
         if(NativeConsent.enabled(env) && frozen.terms_status!=='VERIFIED_LINE_IDENTITY_TERMS_ACCEPTED'){
           customerCard.contents.footer=NativeConsent.consentFooter(NativeConsent.issue({
             bookingId:pending.booking_id,requestId:pending.initial_outbox.request_id,
@@ -480,12 +494,13 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
     }));
   }
 
-  const safePackage=canonical || {package_name:booking.package_name,price_display:'รอร้านตรวจสอบราคา'};
+  const safePackage=canonical || {package_name:booking.package_name,price_display:booking.lang==='en'?'Price to be confirmed':'รอร้านตรวจสอบราคา'};
   const flex=buildBookingFlex({
     event:booking,
     package:safePackage,
     customer:{nickname:booking.nickname,pickup_time:booking.pickup_time},
-    booking:pending?{booking_id:pending.booking_id}:{}
+    booking:pending?{booking_id:pending.booking_id}:{},
+    lang:booking.lang
   });
   await replyFlex(event.replyToken,flex,env.LINE_CHANNEL_ACCESS_TOKEN,fetchImpl);
   return {handled:true,booking_id:pending&&pending.booking_id||'',automation_status:automationStatus};

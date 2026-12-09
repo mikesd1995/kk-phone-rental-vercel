@@ -278,8 +278,8 @@ async function notifyOwner(context,env=process.env,fetchImpl=fetch){
   return {status:'OWNER_NOTIFIED',target:ownerTargetId(env)};
 }
 function customerDecisionMessage(decision,bookingId){
-  if(decision==='approve') return {type:'text',text:'✅ ยืนยันการจองแล้ว\nBooking ID: '+bookingId+'\nร้านจะใช้ข้อมูลนี้ในการเตรียมอุปกรณ์และนัดรับต่อไป'};
-  return {type:'text',text:'❌ คำขอเช่า '+bookingId+' ยังไม่สามารถยืนยันได้\nหากต้องการเปลี่ยนงาน/แพ็กเกจ กรุณาส่งคำขอใหม่'};
+  if(decision==='approve') return {type:'text',text:'✅ ยืนยันการจองแล้ว / Booking Confirmed\nBooking ID: '+bookingId+'\nร้านจะใช้ข้อมูลนี้ในการเตรียมอุปกรณ์และนัดรับต่อไป\nWe will use these details to prepare your equipment and coordinate venue pick-up.'};
+  return {type:'text',text:'❌ คำขอเช่า '+bookingId+' ยังไม่สามารถยืนยันได้\nYour booking request '+bookingId+' could not be confirmed.\nหากต้องการเปลี่ยนงาน/แพ็กเกจ กรุณาส่งคำขอใหม่ / Please send a new request to choose another event or package.'};
 }
 function ownerDecisionMessage(decision,bookingId){
   return {type:'text',text:(decision==='approve'?'✅ Confirmed ':'❌ Rejected ')+bookingId};

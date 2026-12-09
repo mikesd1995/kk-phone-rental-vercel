@@ -199,6 +199,8 @@ var I18N = {
     waitlist_aria:"จองคิวหลุดสำหรับงาน {event}",
     event_details:"รายละเอียดงาน",
     booking_interest:"สนใจเช่า {package}",
+    line_booking_header:"สนใจเช่ามือถือ",
+    line_model:"รุ่น",
     line_event:"งาน",
     line_date:"วันที่",
     line_venue:"สถานที่",
@@ -339,6 +341,8 @@ var I18N = {
     waitlist_aria:"Join the waitlist for {event}",
     event_details:"Event details",
     booking_interest:"Interested in renting {package}",
+    line_booking_header:"Interested in renting a phone",
+    line_model:"Model",
     line_event:"Event",
     line_date:"Date",
     line_venue:"Venue",
@@ -1600,12 +1604,16 @@ function buildBookingMsg(c,p){
   // The pick-up field intentionally says "equipment" so lens-only rentals are covered.
   var nick=typeof modalCustomerValue==="function"?modalCustomerValue("kk-modal-nickname"):"";
   var phone=typeof modalCustomerValue==="function"?modalCustomerValue("kk-modal-phone"):"";
+  var header=tr("line_booking_header");
+  if(header==="line_booking_header") header="สนใจเช่ามือถือ";
+  var modelLabel=tr("line_model");
+  if(modelLabel==="line_model") modelLabel="รุ่น";
   return [
-    "สนใจเช่ามือถือ",
+    header,
     "🎫 "+tr("line_event")+": "+lineVal(c&&c.name),
     "📅 "+tr("line_date")+": "+lineVal(c&&c.date),
     "📍 "+tr("line_venue")+": "+lineVal(c&&c.venue),
-    "📱 รุ่น: "+lineVal(p&&p.model),
+    "📱 "+modelLabel+": "+lineVal(p&&p.model),
     "💰 "+tr("line_price")+": "+((p&&p.inquiryOnly)?tr("ask_price"):fmtPriceLine(p&&p.price)),
     "⏰ "+tr("line_pickup")+": ",
     "",
