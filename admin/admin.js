@@ -336,7 +336,7 @@
   }
   function activeTabId(){
     const nav=$(".nav[data-tab].active");
-    return nav ? String(nav.dataset.tab||"overview") : "overview";
+    return nav && nav.dataset ? String(nav.dataset.tab||"overview") : "overview";
   }
   function activateTab(tab,{scroll=false,writeHash=true,force=false}={}){
     const id=String(tab||"overview").replace(/^#/,"");
