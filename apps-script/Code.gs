@@ -4449,9 +4449,10 @@ function kkBenchmarkLineBookingLookupReadOnly() {
   mark.private_core_ms = Date.now() - t0;
   const t1 = Date.now();
   const sh = kkSheet_(KK.webReady);
-  const wrLast = Math.min(sh.getLastRow(), 60);
-  const wrRows = wrLast >= 5 ? sh.getRange(5, 1, wrLast - 4, 10).getValues() : [];
-  const sample = wrRows.find(r => r[0] && String(r[9] || '').toLowerCase() === 'show' && Number(r[6] || 0) > 0);
+  const wrLast = sh.getLastRow();
+  const wrStart = Math.max(5, wrLast - 80);
+  const wrRows = wrLast >= 5 ? sh.getRange(wrStart, 1, wrLast - wrStart + 1, 10).getValues() : [];
+  const sample = wrRows.reverse().find(r => r[0] && String(r[9] || '').toLowerCase() === 'show' && Number(r[6] || 0) > 0);
   const eventId = sample ? String(sample[0]).trim() : '';
   mark.sample_event_id = eventId;
   mark.find_sample_ms = Date.now() - t1;
