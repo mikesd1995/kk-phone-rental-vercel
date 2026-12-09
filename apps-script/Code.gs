@@ -388,10 +388,13 @@ function kkEmptyRows_(sheetName, keyCol, startRow, writeStartCol, writeColCount,
 
   if (last >= startRow) {
     const scanRows = last - startRow + 1;
-    const keyValues = sh.getRange(startRow, keyCol, scanRows, 1).getValues();
     const guardValues = sh.getRange(startRow, writeStartCol, scanRows, writeColCount).getValues();
+    const keyInsideGuard = keyCol >= writeStartCol && keyCol < writeStartCol + writeColCount;
+    const keyValues = keyInsideGuard ? null : sh.getRange(startRow, keyCol, scanRows, 1).getValues();
+    const keyOffset = keyCol - writeStartCol;
     for (let i = 0; i < scanRows && rows.length < neededRows; i++) {
-      if (kkBlank_(keyValues[i][0]) && kkRowBlank_(guardValues[i])) rows.push(startRow + i);
+      const keyVal = keyInsideGuard ? guardValues[i][keyOffset] : keyValues[i][0];
+      if (kkBlank_(keyVal) && kkRowBlank_(guardValues[i])) rows.push(startRow + i);
     }
   }
 
@@ -1446,6 +1449,24 @@ function kkRepairLensCompatibilityPatch() {
 
 function kkGetEventById_(eventId) {
   const id = String(eventId || '').trim();
+  if (id && typeof kkSheet_ === 'function') {
+    const sh = kkSheet_(KK.events);
+    if (sh && typeof sh.createTextFinder === 'function' && typeof sh.getLastRow === 'function') {
+      const lastRow = sh.getLastRow();
+      if (lastRow >= 5) {
+        const colRange = sh.getRange(5, 1, lastRow - 4, 1);
+        const found = colRange.createTextFinder(id).matchEntireCell(true).matchCase(true).matchFormulaText(false).findAll();
+        if (found.length > 1) throw new Error('EVENT_ID_AMBIGUOUS');
+        if (found.length === 1) {
+          const r = sh.getRange(found[0].getRow(), 1, 1, 9).getValues()[0];
+          if (String(r[0] || '').trim() === id) {
+            return { event_id: r[0], event_name: r[1], event_date: r[2], venue: r[3], status: r[5], active: kkIsTrue_(r[6]), data_health: r[8] };
+          }
+        }
+        throw new Error('Event not found: ' + eventId);
+      }
+    }
+  }
   const rows = kkGetValues_(KK.events, 5, 1, 9);
   const matches = id ? rows.filter(r => String(r[0] || '').trim() === id) : [];
   if (matches.length > 1) throw new Error('EVENT_ID_AMBIGUOUS');
@@ -2302,12 +2323,26 @@ function kkApiWebReadyRows_() {
   }));
 }
 
-function kkApiWebPackageRows_() {
+function kkApiWebPackageRows_(eventIdFilter) {
   const sh = kkSheet_(KK.webPackages);
   const lastRow = sh.getLastRow();
   if (lastRow < 5) return [];
-  const raw = sh.getRange(5, 1, lastRow - 4, 14).getValues();
-  return raw.filter(r => r[0] && r[1] && !kkIsRetiredG2LensGroup_(r[5])).map(r => ({
+  const evId = String(eventIdFilter || '').trim();
+  let raw;
+  if (evId && typeof sh.createTextFinder === 'function') {
+    const colRange = sh.getRange(5, 2, lastRow - 4, 1);
+    if (colRange && typeof colRange.createTextFinder === 'function') {
+      const found = colRange.createTextFinder(evId).matchEntireCell(true).matchCase(true).matchFormulaText(false).findAll();
+      if (!found.length) return [];
+      const rowNums = found.map(r => r.getRow()).sort((a, b) => a - b);
+      const minRow = rowNums[0], maxRow = rowNums[rowNums.length - 1];
+      raw = (maxRow - minRow + 1 <= 40)
+        ? sh.getRange(minRow, 1, maxRow - minRow + 1, 14).getValues()
+        : rowNums.map(rn => sh.getRange(rn, 1, 1, 14).getValues()[0]);
+    }
+  }
+  if (!raw) raw = sh.getRange(5, 1, lastRow - 4, 14).getValues();
+  return raw.filter(r => r[0] && r[1] && (!evId || String(r[1] || '').trim() === evId) && !kkIsRetiredG2LensGroup_(r[5])).map(r => ({
     package_id: String(r[0] || '').trim(),
     event_id: String(r[1] || '').trim(),
     package_type: r[2] || '',
@@ -2352,7 +2387,7 @@ function kkIsWebPackageBookable_(p) {
 
 function kkAssertWebPackageBookable_(eventId, templateId) {
   const normalizedTemplateId = kkNormalizeTemplateIdForEvent_(eventId, templateId);
-  const eventRows = kkApiWebPackageRows_().filter(p => String(p.event_id || '').trim() === String(eventId || '').trim());
+  const eventRows = kkApiWebPackageRows_(eventId).filter(p => String(p.event_id || '').trim() === String(eventId || '').trim());
   // Missing package data must fail closed for both manual and LINE booking.
   const matches = eventRows.filter(p => {
     const webPackageId = String(p.package_id || '').trim();
@@ -3204,6 +3239,16 @@ function kkFindBookingRow_(rowNumber, bookingId) {
   // booking_id is the stable identity. row_number from public GViz snapshots is
   // only a display hint because GViz can collapse physical blank rows.
   if (id) {
+    if (sh && typeof sh.createTextFinder === 'function' && typeof sh.getLastRow === 'function') {
+      const lastRow = sh.getLastRow();
+      if (lastRow >= 5) {
+        const colRange = sh.getRange(5, 1, lastRow - 4, 1);
+        const found = colRange.createTextFinder(id).matchEntireCell(true).matchCase(true).matchFormulaText(false).findAll();
+        if (found.length === 1) return found[0].getRow();
+        if (found.length > 1) throw new Error('Duplicate booking_id: ' + id);
+        throw new Error('Booking not found: ' + id);
+      }
+    }
     const values = kkGetValues_(KK.bookings, 5, 1, 1);
     const matches = [];
     for (let i = 0; i < values.length; i++) {
@@ -3346,7 +3391,13 @@ function kkAssertManualBookingReplayIdentity_(row, payload) {
 
 function kkBookingIdValues_() {
   const ids = [];
-  kkGetValues_(KK.bookings, 5, 1, 1).forEach(r => {
+  const bookingSh = typeof kkSheet_ === 'function' ? kkSheet_(KK.bookings) : null;
+  const bookingLastRow = bookingSh && typeof bookingSh.createTextFinder === 'function' && typeof bookingSh.getLastRow === 'function'
+    ? bookingSh.getLastRow() : 0;
+  const currentRows = bookingLastRow >= 5
+    ? bookingSh.getRange(5, 1, bookingLastRow - 4, 1).getValues()
+    : kkGetValues_(KK.bookings, 5, 1, 1);
+  currentRows.forEach(r => {
     const id = String(r[0] || '').trim();
     if (id) ids.push(id);
   });
@@ -4390,6 +4441,48 @@ function kkVerifyLineReadinessReadOnly() {
   report.elapsed_ms = Date.now() - startedAt;
   Logger.log('KK_LINE_READINESS_CHECK ' + JSON.stringify(report));
   return report;
+}
+function kkBenchmarkLineBookingLookupReadOnly() {
+  const t0 = Date.now();
+  const mark = {};
+  kkLineNativeConsentRequirePrivateCore_();
+  mark.private_core_ms = Date.now() - t0;
+  const t1 = Date.now();
+  const sh = kkSheet_(KK.webReady);
+  const wrLast = Math.min(sh.getLastRow(), 60);
+  const wrRows = wrLast >= 5 ? sh.getRange(5, 1, wrLast - 4, 10).getValues() : [];
+  const sample = wrRows.find(r => r[0] && String(r[9] || '').toLowerCase() === 'show' && Number(r[6] || 0) > 0);
+  const eventId = sample ? String(sample[0]).trim() : '';
+  mark.sample_event_id = eventId;
+  mark.find_sample_ms = Date.now() - t1;
+  if (eventId) {
+    const t2 = Date.now();
+    const ev = kkGetEventById_(eventId);
+    mark.get_event_ms = Date.now() - t2;
+    const t3 = Date.now();
+    const pkgs = kkApiWebPackageRows_(eventId);
+    mark.get_event_packages_ms = Date.now() - t3;
+    mark.event_package_count = pkgs.length;
+    const bookable = pkgs.find(kkIsWebPackageBookable_);
+    if (bookable) {
+      const tpl = kkNormalizeTemplateIdForEvent_(eventId, bookable.package_id);
+      const t4 = Date.now();
+      kkGetPackageByTemplateId_(tpl);
+      mark.get_package_ms = Date.now() - t4;
+      const t5 = Date.now();
+      kkAssertWebPackageBookable_(eventId, tpl);
+      mark.assert_bookable_ms = Date.now() - t5;
+    }
+    const t6 = Date.now();
+    kkFirstEmptyRow_(KK.bookings, 4, 5, 2, 19);
+    mark.first_empty_row_ms = Date.now() - t6;
+    const t7 = Date.now();
+    kkGenerateUniqueBookingId_(ev.event_date);
+    mark.generate_id_ms = Date.now() - t7;
+  }
+  mark.total_ms = Date.now() - t0;
+  Logger.log('KK_BOOKING_LOOKUP_BENCH ' + JSON.stringify(mark));
+  return mark;
 }
 function kkAuditPosterDriveAclReadOnly() {
   const startedAt = Date.now();

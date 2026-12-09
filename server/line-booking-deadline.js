@@ -1,10 +1,12 @@
 'use strict';
 
 const DEADLINE_MS=6000;
+const APPS_SCRIPT_DEADLINE_MS=20000;
 
 // One absolute transport/body budget, independent of AbortSignal cooperation.
 // A timeout never retries an operation or establishes a delivery receipt.
-async function fetchWithDeadline(fetchImpl,url,options={},consume=response=>response){
+async function fetchWithDeadline(fetchImpl,url,options={},consume=response=>response,budgetMs=DEADLINE_MS){
+  const limit=Number.isInteger(budgetMs)&&budgetMs>0?budgetMs:DEADLINE_MS;
   const controller=new AbortController();
   let timer;
   const deadline=new Promise((_,reject)=>{
@@ -14,7 +16,7 @@ async function fetchWithDeadline(fetchImpl,url,options={},consume=response=>resp
       // Reject first so even an immediate transport abort uses our fixed code.
       reject(error);
       controller.abort();
-    },DEADLINE_MS);
+    },limit);
   });
   try{
     return await Promise.race([
@@ -26,4 +28,4 @@ async function fetchWithDeadline(fetchImpl,url,options={},consume=response=>resp
   }
 }
 
-module.exports={DEADLINE_MS,fetchWithDeadline};
+module.exports={DEADLINE_MS,APPS_SCRIPT_DEADLINE_MS,fetchWithDeadline};

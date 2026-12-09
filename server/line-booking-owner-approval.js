@@ -76,7 +76,7 @@ async function appsScriptCall(payload,env=process.env,fetchImpl=fetch){
     },async response=>{
       r=response;
       raw=await response.text();
-    });
+    },Deadline.APPS_SCRIPT_DEADLINE_MS);
   }catch(_){
     // Both transport exceptions and response-body read exceptions are untrusted.
     // Never let provider/redirect details reach webhook error logs.

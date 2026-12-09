@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const Webhook=require('../server/line-booking-webhook')._test;
 const Approval=require('../server/line-booking-owner-approval');
 const Messaging=require('../server/kk-line-messaging-api');
+const Deadline=require('../server/line-booking-deadline');
 
 const CUSTOMER='U'+'c'.repeat(32),OWNER='U'+'a'.repeat(32);
 const BOOKING='BK-SYNTHETIC-DEADLINE',OUTBOX='LINE_OWNER_V1_'+'a'.repeat(48);
@@ -28,30 +29,30 @@ async function withClock(run){
   try{await run(clock);}finally{globalThis.setTimeout=originalSet;globalThis.clearTimeout=originalClear;}
 }
 const cases=[
-  ['poster read',f=>Webhook.resolvePoster(booking,f),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true],
-  ['canonical WebReady read',f=>Webhook.resolveCanonicalPackage(booking,f),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true],
+  ['poster read',f=>Webhook.resolvePoster(booking,f),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true,Deadline.DEADLINE_MS],
+  ['canonical WebReady read',f=>Webhook.resolveCanonicalPackage(booking,f),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true,Deadline.DEADLINE_MS],
   ['canonical package read',f=>Webhook.resolveCanonicalPackage(booking,(u,o)=>
-    u.includes('08_Web_Ready')?Promise.resolve(response(webReady)):f(u,o)),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true],
-  ['Apps Script action',f=>Approval.appsScriptCall({action:'createLineBookingPending'},env(),f),'LINE_BOOKING_UPSTREAM_TRANSPORT_FAILED',true],
-  ['customer reply Flex',f=>Webhook.replyFlex('synthetic-reply',{type:'text',text:'test'},'synthetic-token',f),'LINE_BOOKING_REPLY_TRANSPORT_FAILED',false],
-  ['owner push',f=>Approval.pushMessage(OWNER,{type:'text',text:'test'},env(),f),'LINE_SEND_TRANSPORT_FAILED',false],
-  ['owner reply',f=>Approval.replyMessage('synthetic-reply',{type:'text',text:'test'},env(),f),'LINE_SEND_TRANSPORT_FAILED',false],
+    u.includes('08_Web_Ready')?Promise.resolve(response(webReady)):f(u,o)),'LINE_BOOKING_NETWORK_DEADLINE_EXCEEDED',true,Deadline.DEADLINE_MS],
+  ['Apps Script action',f=>Approval.appsScriptCall({action:'createLineBookingPending'},env(),f),'LINE_BOOKING_UPSTREAM_TRANSPORT_FAILED',true,Deadline.APPS_SCRIPT_DEADLINE_MS],
+  ['customer reply Flex',f=>Webhook.replyFlex('synthetic-reply',{type:'text',text:'test'},'synthetic-token',f),'LINE_BOOKING_REPLY_TRANSPORT_FAILED',false,Deadline.DEADLINE_MS],
+  ['owner push',f=>Approval.pushMessage(OWNER,{type:'text',text:'test'},env(),f),'LINE_SEND_TRANSPORT_FAILED',false,Deadline.DEADLINE_MS],
+  ['owner reply',f=>Approval.replyMessage('synthetic-reply',{type:'text',text:'test'},env(),f),'LINE_SEND_TRANSPORT_FAILED',false,Deadline.DEADLINE_MS],
   ['customer decision push',f=>Messaging.pushText({to:CUSTOMER,text:'test'},{token:'synthetic-token',
-    retryKey:'123e4567-e89b-42d3-a456-426614174000',fetchImpl:f}),'LINE_PUSH_FAILED',true],
-  ['inbox profile read',f=>Messaging.getProfile(CUSTOMER,'synthetic-token',f),'LINE_PROFILE_FAILED',true]
+    retryKey:'123e4567-e89b-42d3-a456-426614174000',fetchImpl:f}),'LINE_PUSH_FAILED',true,Deadline.DEADLINE_MS],
+  ['inbox profile read',f=>Messaging.getProfile(CUSTOMER,'synthetic-token',f),'LINE_PROFILE_FAILED',true,Deadline.DEADLINE_MS]
 ];
-for(const [name,run,code,readsBody] of cases){
+for(const [name,run,code,readsBody,budgetMs] of cases){
   for(const stage of readsBody?['headers','body']:['headers']){
-    test(name+' bounds stalled '+stage+' to six seconds without retry',async()=>withClock(async clock=>{
+    test(name+' bounds stalled '+stage+' to its deadline ('+budgetMs+'ms) without retry',async()=>withClock(async clock=>{
       let signal,calls=0,outcome;
       const pending=run(async(_url,options)=>{calls++;signal=options.signal;
         return stage==='headers'?never():{...response(''),text:never};});
       pending.then(value=>{outcome={value};},error=>{outcome={error};});
-      await drain();await clock.tick(5999);assert.equal(outcome,undefined,'operation must retain its available budget');
+      await drain();await clock.tick(budgetMs-1);assert.equal(outcome,undefined,'operation must retain its available budget');
       await clock.tick(1);assert.ok(outcome,'hung operation must settle at the absolute deadline');
       assert.equal(outcome.error&&outcome.error.code,code);
       assert.equal(signal&&signal.aborted,true,'deadline must abort its underlying request');
-      await clock.tick(6000);assert.equal(calls,1,'timeout never authorizes a retry');
+      await clock.tick(budgetMs);assert.equal(calls,1,'timeout never authorizes a retry');
       assert.equal(clock.timers.size,0);
     }));
   }
@@ -61,8 +62,8 @@ test('Apps Script headers and response body share one absolute budget',async()=>
   const pending=Approval.appsScriptCall({action:'createLineBookingPending'},env(),async(_u,o)=>{
     signal=o.signal;return new Promise(resolve=>{resolveHeaders=resolve;});});
   pending.then(value=>{outcome={value};},error=>{outcome={error};});
-  await drain();await clock.tick(4000);resolveHeaders({...response(''),text:never});await drain();
-  await clock.tick(1999);assert.equal(outcome,undefined);await clock.tick(1);
+  await drain();await clock.tick(14000);resolveHeaders({...response(''),text:never});await drain();
+  await clock.tick(Deadline.APPS_SCRIPT_DEADLINE_MS-14001);assert.equal(outcome,undefined);await clock.tick(1);
   assert.equal(outcome&&outcome.error&&outcome.error.code,'LINE_BOOKING_UPSTREAM_TRANSPORT_FAILED');
   assert.equal(signal&&signal.aborted,true);assert.equal(clock.timers.size,0);
 }));
