@@ -3044,6 +3044,7 @@
     renderPricingCenter(d);
     renderRentalAnalytics();
     renderDriveExpiryCard(d);
+    renderSocialPromoCard(d);
     renderEventControlCenter();
     renderAccessories();
 
@@ -3595,6 +3596,23 @@
         catch(_){ showNotice(msg, "warn"); }
         return;
       }
+      const promoBtn=ev.target.closest("[data-copy-promo]");
+      if(promoBtn){
+        ev.preventDefault();
+        const eid=promoBtn.getAttribute("data-copy-promo")||"";
+        const lang=promoBtn.getAttribute("data-lang")==="en"?"en":"th";
+        const name=promoBtn.getAttribute("data-name")||eid;
+        const dateText=promoBtn.getAttribute("data-date")||"";
+        const venue=promoBtn.getAttribute("data-venue")||"";
+        const price=toNum(promoBtn.getAttribute("data-price"));
+        const shareUrl=window.location.origin+"/event/"+encodeURIComponent(eid)+(lang==="en"?"?lang=en":"");
+        const caption=lang==="en"
+          ? `📱 Phone & Telephoto Lens Rental — ${name}\n📅 ${dateText}${venue?" · "+venue:""}\n💰 ${price>0?("From "+money(price)+" THB/day"):"Check live rates"} · Zero Deposit (follow X @KK_PhoneRental)\n✨ 40 THB off for new customers · 100 THB off for returning customers with review\n👉 Check slots & book: ${shareUrl}`
+          : `📱 คิวเช่ามือถือถ่ายคอนเสิร์ตยังว่าง! — ${name}\n📅 ${dateText}${venue?" · "+venue:""}\n💰 ${price>0?("เริ่มต้น "+money(price)+"฿/วัน"):"เช็กราคาหน้าเว็บ"} · ฟรีประกัน & ไม่เก็บมัดจำ (เพียงฟอล X @KK_PhoneRental)\n✨ ลูกค้าใหม่ลด 40฿ · ลูกค้าเก่ามีรีวิวลด 100฿\n👉 ดูคิวว่างและจองเลย: ${shareUrl}`;
+        try{ await navigator.clipboard.writeText(caption); showNotice(`Copy แคปชันโปรโมต (${lang.toUpperCase()}) แล้ว`); }
+        catch(_){ showNotice(caption,"warn"); }
+        return;
+      }
       const todayModeBtn=ev.target.closest("[data-today-mode]");
       if(todayModeBtn){
         ev.preventDefault();
@@ -3714,6 +3732,29 @@
     if(copyDriveThBtn) copyDriveThBtn.addEventListener("click", ()=>copyDriveMsg("th"));
     const copyDriveEnBtn=$("#editCopyDriveEnBtn");
     if(copyDriveEnBtn) copyDriveEnBtn.addEventListener("click", ()=>copyDriveMsg("en"));
+    const copyHandover=async lang=>{
+      const form=$("#bookingEditForm");
+      const rowNum=form && form.elements.row_number ? form.elements.row_number.value : "";
+      const b=findBookingByRow(rowNum);
+      if(!b) return showNotice("กรุณาเลือก Booking ก่อน", "warn");
+      const amt=toNum(form.elements.amount_received && form.elements.amount_received.value) || bookingQuotedPrice(b);
+      const msg=crmHandoverChecklist(b, lang, amt);
+      try{ await navigator.clipboard.writeText(msg); showNotice(`Copy Checklist ส่งมอบ (${lang.toUpperCase()}) แล้ว`); }
+      catch(_){ showNotice(msg, "warn"); }
+    };
+    const copyHandoverThBtn=$("#editCopyHandoverThBtn");
+    if(copyHandoverThBtn) copyHandoverThBtn.addEventListener("click", ()=>copyHandover("th"));
+    const copyHandoverEnBtn=$("#editCopyHandoverEnBtn");
+    if(copyHandoverEnBtn) copyHandoverEnBtn.addEventListener("click", ()=>copyHandover("en"));
+    const sendSocialAgentBtn=$("#adminSendSocialAgentBtn");
+    if(sendSocialAgentBtn) sendSocialAgentBtn.addEventListener("click", async()=>{
+      if(!confirm("ส่งการ์ดงานว่างพร้อมโปรโมต (14 วัน) เข้า KKPhoneAgent ทันทีใช่ไหม? (ใช้ 1 โควต้า Push)")) return;
+      setBusy(sendSocialAgentBtn, true);
+      try{
+        const res=await api("sendDailyOwnerDigest", { mode: "social" });
+        showNotice(`ส่งการ์ดงานว่างโปรโมตเข้า ${res.bot==="kk_phone_agent"?"KKPhoneAgent":"LINE OA"} แล้ว (${res.count||0} งาน)`);
+      }catch(e){ showNotice(e.message,"bad"); }finally{ setBusy(sendSocialAgentBtn, false); }
+    });
     const accRefreshBtn=$("#accessoriesRefreshBtn");
     if(accRefreshBtn) accRefreshBtn.addEventListener("click", ()=>loadAccessories());
     const todayDigestBtn=$("#todaySendLineDigestBtn");
@@ -4049,6 +4090,56 @@
       showAdminClientRecovery(id,"async");
       showNotice(`Admin async error ${id} · กด “ลองโหลดข้อมูลใหม่” ก่อน Refresh ทั้งหน้า`,"bad");
     });
+  }
+  function crmHandoverChecklist(b, lang, netAmount){
+    const isEn=String(lang||"th").toLowerCase()==="en";
+    const name=b.customer_name || (isEn?"Customer":"คุณลูกค้า");
+    const ev=b.event_name || b.event_id || "-";
+    const date=fmtDate(b.event_date) || "-";
+    const pickup=fmtPickupTime(b.pickup_time) || "TBD";
+    const equip=[b.phone_model_display||b.phone_asset_id, b.lens_model_display||b.lens_asset_id].filter(Boolean).join(" + ") || b.package_display || b.package_type || "-";
+    const priceLine=toNum(netAmount)>0 ? (isEn ? `${money(netAmount)} THB (collected at handover, zero deposit)` : `${money(netAmount)} บาท (ชำระเต็มจำนวนตอนรับเครื่อง ไม่มีมัดจำ)`) : (isEn ? "Full rental fee collected at handover (zero deposit)" : "ชำระค่าเช่าเต็มจำนวนตอนรับเครื่อง (ไม่มีมัดจำ)");
+    if(isEn){
+      return `✅ Venue Handover Checklist — KK Phone Rental\n• Customer: ${name}\n• Event: ${ev} (${date})\n• Pick-up time: ${pickup}\n• Equipment: ${equip}\n• Included accessories: Phone pouch + Powerbank${b.lens_asset_id?" + Lens pouch & cloth":""}\n• Payment: ${priceLine}\n• Please prepare: Photo ID (Thai ID / Driver’s licence / Passport) + event ticket/entry proof for quick verification at handover.\nSee you at the venue!`;
+    }
+    return `✅ เช็กลิสต์นัดรับเครื่องหน้างาน — KK Phone Rental\n• ลูกค้า: คุณ${name}\n• งาน: ${ev} (วันที่ ${date})\n• เวลานัดรับ: ${pickup}\n• อุปกรณ์: ${equip}\n• อุปกรณ์ในเซ็ต: กระเป๋าใส่มือถือ + แบตสำรอง (Powerbank)${b.lens_asset_id?" + ถุงเลนส์และผ้าเช็ดเลนส์":""}\n• ยอดชำระหน้างาน: ${priceLine}\n• เอกสารที่ต้องเตรียม: บัตรประชาชน/ใบขับขี่/Passport คู่กับหลักฐานเข้างาน (บัตรคอนเสิร์ต/สิทธิ์เข้างาน)\nแล้วพบกันที่หน้างานนะคะ`;
+  }
+  function renderSocialPromoCard(d){
+    const badge=$("#adminSocialPromoBadge"), statusEl=$("#adminSocialPromoStatus"), tableEl=$("#adminSocialPromoTable");
+    if(!tableEl) return;
+    const today=parseLocalDate((d&&d.today_key)||KKSnapshotHealth.bangkokDay());
+    const pkgByEvent={};
+    ((d&&d.web_packages)||[]).forEach(p=>{
+      const eid=String(p.event_id||"").trim();
+      const st=String(p.package_status||"").toLowerCase();
+      const avail=toNum(p.available_count);
+      const price=toNum(p.price);
+      if(!eid || st==="hidden" || st==="full" || avail<=0) return;
+      if(!pkgByEvent[eid]) pkgByEvent[eid]={minPrice:Infinity};
+      if(price>0 && price<pkgByEvent[eid].minPrice) pkgByEvent[eid].minPrice=price;
+    });
+    const rows=((d&&d.web_ready)||[]).map(ev=>{
+      const eid=String(ev.event_id||"").trim();
+      const action=String(ev.action_for_web||"").toLowerCase();
+      const status=String(ev.booking_status_for_web||"").toLowerCase();
+      const phones=toNum(ev.available_phone_count), lenses=toNum(ev.available_lens_count);
+      if(!eid || action==="hide" || status==="full" || (phones<=0 && lenses<=0)) return null;
+      const evDate=parseLocalDate(ev.event_date_text);
+      if(!evDate || !today) return null;
+      const daysAway=Math.round((evDate.getTime()-today.getTime())/86400000);
+      if(daysAway<0 || daysAway>14) return null;
+      const minPrice=pkgByEvent[eid] && Number.isFinite(pkgByEvent[eid].minPrice) ? pkgByEvent[eid].minPrice : 0;
+      return { event_id:eid, event_name:ev.event_name||eid, event_date:ev.event_date_text||"", venue:ev.venue||"", days_away:daysAway, phones, lenses, min_price:minPrice };
+    }).filter(Boolean).sort((a,b)=>a.days_away-b.days_away || b.phones-a.phones);
+    if(badge){ badge.className="pill "+(rows.length?"ok":""); badge.textContent=rows.length+" งาน"; }
+    if(statusEl){ statusEl.textContent=rows.length ? `พบ ${rows.length} งานใน 14 วันข้างหน้าที่ยังมีคิวว่าง · กด Copy โพสต์ TH/EN เพื่อแชร์ลง X ได้ทันที` : "ไม่มีงานใน 14 วันข้างหน้าที่ยังมีคิวว่าง (เต็มครบทุกงานแล้ว)"; }
+    table(tableEl, [
+      {label:"วันงาน",render:r=>`<strong>${esc(r.event_date)}</strong><br><small>${r.days_away===0?"วันนี้":(r.days_away===1?"พรุ่งนี้":"อีก "+r.days_away+" วัน")}</small>`},
+      {label:"งาน / สถานที่",render:r=>`<strong>${esc(r.event_name)}</strong><br><small>${esc(r.venue||"-")}</small>`},
+      {label:"คิวว่าง",render:r=>`📱 ${esc(r.phones)} · 🔭 ${esc(r.lenses)}`},
+      {label:"ราคาเริ่ม",render:r=>r.min_price>0?esc(money(r.min_price))+"฿":"-"},
+      {label:"Copy โพสต์ X/Social",render:r=>`<div class="inline-actions"><button class="mini-btn" type="button" data-copy-promo="${esc(r.event_id)}" data-lang="th" data-name="${esc(r.event_name)}" data-date="${esc(r.event_date)}" data-venue="${esc(r.venue)}" data-price="${esc(r.min_price)}">Copy TH</button><button class="mini-btn" type="button" data-copy-promo="${esc(r.event_id)}" data-lang="en" data-name="${esc(r.event_name)}" data-date="${esc(r.event_date)}" data-venue="${esc(r.venue)}" data-price="${esc(r.min_price)}">Copy EN</button></div>`}
+    ], rows);
   }
   function renderDriveExpiryCard(d){
     const badge=$("#adminDriveExpiryBadge"), statusEl=$("#adminDriveExpiryStatus"), tableEl=$("#adminDriveExpiryTable");

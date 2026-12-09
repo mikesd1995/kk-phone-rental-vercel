@@ -72,7 +72,73 @@ test('Tier 1: LINE Smart FAQ matches all 8 TH/EN topics with Quick Replies and z
   assert.equal(sent[0].token, 'tok-2');
   assert.equal(sent[0].msg.type, 'text');
   assert.ok(Array.isArray(sent[0].msg.quickReply.items));
-  assert.equal(sent[0].msg.quickReply.items.length, 4);
+  assert.equal(sent[0].msg.quickReply.items.length, 5);
+});
+
+test('Final Roadmap: LINE Smart FAQ live open events lookup replies with upcoming open events & /event/<id> links (TH/EN, free replyToken)', async () => {
+  assert.deepEqual(SmartFaq.matchAvailabilityQuery('คิวว่าง'), { topicId: 'live_availability', lang: 'th' });
+  assert.deepEqual(SmartFaq.matchAvailabilityQuery('มีงานไหนว่างบ้างคะ'), { topicId: 'live_availability', lang: 'th' });
+  assert.deepEqual(SmartFaq.matchAvailabilityQuery('Open events'), { topicId: 'live_availability', lang: 'en' });
+  assert.deepEqual(SmartFaq.matchAvailabilityQuery('Check availability please'), { topicId: 'live_availability', lang: 'en' });
+  assert.equal(SmartFaq.matchAvailabilityQuery('สนใจเช่ามือถือ\nEvent: Test\nคิวว่าง'), null);
+  assert.equal(SmartFaq.matchAvailabilityQuery('BK-20261220-001 คิวว่าง'), null);
+
+  const webReadyValues = [
+    ['event_id','event_name','event_date_text','venue','poster_image_url','event_note','available_phone_count','available_lens_count','booking_status_for_web','action_for_web','line_message_template'],
+    ['EVT-20261201-PAST','Past Concert','01/12/2026','IMPACT','','','2','2','open','show',''],
+    ['EVT-20261215-OPEN','Winter Live 2026','15/12/2026','IMPACT Arena','','','3','2','open','show',''],
+    ['EVT-20261216-FULL','Sold Out Show','16/12/2026','Union Hall','','','0','0','full','show',''],
+    ['EVT-20261217-HIDE','Hidden Draft','17/12/2026','Paragon Hall','','','2','2','open','hide',''],
+    ['EVT-20261220-OPEN2','Fanmeet Gala','20/12/2026','ICONSIAM','','','1','0','open','show','']
+  ];
+  const nowBkk = new Date('2026-12-09T01:00:00Z');
+
+  const sent = [];
+  const thRes = await SmartFaq.handleFaqQuery(
+    { replyToken: 'tok-th-avail', message: { type: 'text', text: 'งานไหนว่างบ้าง' } },
+    {
+      signatureVerified: true,
+      now: nowBkk,
+      readValuesFn: async () => webReadyValues,
+      replyFn: async (token, msg) => sent.push({ token, msg })
+    }
+  );
+  assert.equal(thRes.handled, true);
+  assert.equal(thRes.topic, 'live_availability');
+  assert.equal(thRes.lang, 'th');
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].msg.text, /Winter Live 2026/);
+  assert.match(sent[0].msg.text, /https:\/\/kk-phone-rental\.vercel\.app\/event\/EVT-20261215-OPEN/);
+  assert.match(sent[0].msg.text, /Fanmeet Gala/);
+  assert.doesNotMatch(sent[0].msg.text, /Past Concert|Sold Out Show|Hidden Draft/);
+  assert.equal(sent[0].msg.quickReply.items.length, 5);
+
+  const enRes = await SmartFaq.handleFaqQuery(
+    { replyToken: 'tok-en-avail', message: { type: 'text', text: 'Open events' } },
+    {
+      signatureVerified: true,
+      now: nowBkk,
+      readValuesFn: async () => webReadyValues,
+      replyFn: async (token, msg) => sent.push({ token, msg })
+    }
+  );
+  assert.equal(enRes.handled, true);
+  assert.equal(enRes.lang, 'en');
+  assert.match(sent[1].msg.text, /Upcoming Open Events \(2 available\)/);
+  assert.match(sent[1].msg.text, /\/event\/EVT-20261215-OPEN\?lang=en/);
+
+  // Graceful fallback on private reader failure
+  const fallbackRes = await SmartFaq.handleFaqQuery(
+    { replyToken: 'tok-err', message: { type: 'text', text: 'คิวว่าง' } },
+    {
+      signatureVerified: true,
+      now: nowBkk,
+      readValuesFn: async () => { throw new Error('network error'); },
+      replyFn: async (token, msg) => sent.push({ token, msg })
+    }
+  );
+  assert.equal(fallbackRes.handled, true);
+  assert.match(sent[2].msg.text, /https:\/\/kk-phone-rental\.vercel\.app\//);
 });
 
 test('Tier 1 + Tier 2: GAS kkApiUpdateBooking_ persists post-handover fields without touching return_time, and Accessory Stock API preserves col D formula', () => {

@@ -5,8 +5,22 @@
 // Strictly conservative matching: only triggers on clear short FAQ questions,
 // never intercepts booking requests, status lookups, or multi-line custom chats.
 
-const STOREFRONT_TH = 'https://kk-phone-rental.vercel.app/';
-const STOREFRONT_EN = 'https://kk-phone-rental.vercel.app/?lang=en';
+const CorePrivacy = require('./core-sheet-private-reader');
+const {
+  bangkokDateKey,
+  normalizeDateKey,
+  formatShortDayMonth,
+  tableToObjects,
+  clip
+} = require('./kk-bangkok-date-utils');
+
+const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
+const SITE_ORIGIN = 'https://kk-phone-rental.vercel.app';
+const STOREFRONT_TH = SITE_ORIGIN + '/';
+const STOREFRONT_EN = SITE_ORIGIN + '/?lang=en';
+
+const AVAIL_TH_RE = /(?:มีคิวว่างไหม|ดูคิวว่าง|คิวว่าง|งานไหนว่าง|มีงานอะไรบ้าง|เปิดจองงานไหน|ว่างไหม)/u;
+const AVAIL_EN_RE = /\b(?:available\s+(?:dates?|events?|slots?)|upcoming\s+(?:events?|concerts?)|open\s+events?|what\s+events?\s+are\s+open|check\s+availability)\b/i;
 
 const FAQ_TOPICS = [
   {
@@ -71,6 +85,7 @@ function quickReplyItems(lang) {
   if (lang === 'en') {
     return {
       items: [
+        { type: 'action', action: { type: 'message', label: '📅 Open Events', text: 'open events' } },
         { type: 'action', action: { type: 'message', label: '📋 My Booking', text: 'my booking' } },
         { type: 'action', action: { type: 'message', label: '💰 Pricing', text: 'pricing' } },
         { type: 'action', action: { type: 'message', label: '💳 Deposit?', text: 'deposit' } },
@@ -80,12 +95,72 @@ function quickReplyItems(lang) {
   }
   return {
     items: [
+      { type: 'action', action: { type: 'message', label: '📅 คิวว่างเร็วๆ นี้', text: 'คิวว่าง' } },
       { type: 'action', action: { type: 'message', label: '📋 เช็กคิวของฉัน', text: 'เช็กคิว' } },
       { type: 'action', action: { type: 'message', label: '💰 ดูราคา/รุ่น', text: 'ราคาเท่าไหร่' } },
       { type: 'action', action: { type: 'message', label: '💳 มีมัดจำไหม?', text: 'มีมัดจำไหม' } },
       { type: 'action', action: { type: 'message', label: '📱 วิธีเช่า', text: 'เช่ายังไง' } }
     ]
   };
+}
+
+function matchAvailabilityQuery(text) {
+  const raw = String(text || '');
+  if (raw.includes('\n') || raw.includes('\r')) return null;
+  const s = raw.normalize('NFC').replace(/\s+/g, ' ').trim();
+  if (!s || s.length > 100) return null;
+  if (/\bBK-\d{8}-\d{3,4}\b/i.test(s)) return null;
+  if (/(?:สนใจเช่ามือถือ|Interested in phone rental|Event:|งาน:)/i.test(s)) return null;
+  const hasThai = /[\u0E00-\u0E7F]/.test(s);
+  if (hasThai && AVAIL_TH_RE.test(s)) return { topicId: 'live_availability', lang: 'th' };
+  if (!hasThai && AVAIL_EN_RE.test(s)) return { topicId: 'live_availability', lang: 'en' };
+  return null;
+}
+
+function formatOpenEventsReply(webReadyValues, lang, now = new Date()) {
+  const today = bangkokDateKey(now, 0);
+  const en = lang === 'en';
+  const open = [];
+  for (const row of tableToObjects(webReadyValues)) {
+    const eid = String(row.event_id || '').trim();
+    if (!eid) continue;
+    const action = String(row.action_for_web || '').toLowerCase();
+    const status = String(row.booking_status_for_web || '').toLowerCase();
+    if (action === 'hide' || status === 'full') continue;
+    const dateKey = normalizeDateKey(row.event_date_text) || (eid.match(/^EVT-(\d{4})(\d{2})(\d{2})-/) ? `${eid.slice(4, 8)}-${eid.slice(8, 10)}-${eid.slice(10, 12)}` : '');
+    if (dateKey && dateKey < today) continue;
+    const phones = Number(String(row.available_phone_count || '0').replace(/,/g, '')) || 0;
+    const lenses = Number(String(row.available_lens_count || '0').replace(/,/g, '')) || 0;
+    if (phones <= 0 && lenses <= 0) continue;
+    open.push({
+      event_id: eid,
+      event_name: row.event_name || eid,
+      event_date: dateKey || '9999-99-99',
+      date_label: dateKey ? formatShortDayMonth(dateKey) : (row.event_date_text || '-'),
+      phones,
+      lenses,
+      url: `${SITE_ORIGIN}/event/${encodeURIComponent(eid)}${en ? '?lang=en' : ''}`
+    });
+  }
+  open.sort((a, b) => a.event_date.localeCompare(b.event_date) || a.event_name.localeCompare(b.event_name));
+  if (!open.length) {
+    return en
+      ? `📅 Live Availability\nAll upcoming listed dates are currently full or being updated. Check full schedule anytime at:\n${STOREFRONT_EN}`
+      : `📅 เช็กคิวว่างล่าสุด\nตอนนี้หน้าเว็บกำลังอัปเดตรอบงานใหม่ ดูตารางทั้งหมดและจองคิวหลุดได้ที่:\n${STOREFRONT_TH}`;
+  }
+  const top = open.slice(0, 5);
+  const lines = top.map((ev, i) =>
+    `${i + 1}. ${ev.date_label} · ${clip(ev.event_name, 46)}\n` +
+    (en ? `   Slots: 📱${ev.phones} phone / 🔭${ev.lenses} lens\n` : `   คิวว่าง: มือถือ ${ev.phones} · เลนส์ ${ev.lenses}\n`) +
+    `   👉 ${ev.url}`
+  );
+  const more = open.length > top.length
+    ? (en ? `\n\n+${open.length - top.length} more open events at:\n${STOREFRONT_EN}` : `\n\n+ อีก ${open.length - top.length} งานที่ยังเปิดรับจอง ดูทั้งหมดที่:\n${STOREFRONT_TH}`)
+    : (en ? `\n\nBrowse all events:\n${STOREFRONT_EN}` : `\n\nดูงานทั้งหมดและจองเลย:\n${STOREFRONT_TH}`);
+  const header = en
+    ? `📅 Upcoming Open Events (${open.length} available)`
+    : `📅 งานคอนเสิร์ต/แฟนมีทที่ยังมีคิวว่าง (${open.length} งาน)`;
+  return `${header}\n\n${lines.join('\n\n')}${more}`;
 }
 
 function matchFaqQuery(text) {
@@ -113,6 +188,36 @@ async function handleFaqQuery(event, options = {}) {
   const replyFn = options.replyFn;
   if (typeof replyFn !== 'function') return { handled: false };
   const text = event && event.message && event.message.type === 'text' ? event.message.text : '';
+
+  const avail = matchAvailabilityQuery(text);
+  if (avail) {
+    const env = options.env || process.env;
+    const sheetId = String(env.GOOGLE_SHEET_ID || DEFAULT_SHEET_ID).trim();
+    const readValuesFn = options.readValuesFn || CorePrivacy.readValues;
+    let replyText;
+    try {
+      const canRead = typeof options.readValuesFn === 'function' || (CorePrivacy.enabled(env) && CorePrivacy.state(env).configured);
+      if (canRead) {
+        const values = await readValuesFn({ sheetId, sheet: '08_Web_Ready', range: 'A4:K', env });
+        replyText = formatOpenEventsReply(values, avail.lang, options.now || new Date());
+      } else {
+        replyText = avail.lang === 'en'
+          ? `📅 Check live slot availability and book anytime at:\n${STOREFRONT_EN}`
+          : `📅 เช็กคิวว่างแบบเรียลไทม์และเลือกงานที่ต้องการได้ที่:\n${STOREFRONT_TH}`;
+      }
+    } catch (_) {
+      replyText = avail.lang === 'en'
+        ? `📅 Check live slot availability and book anytime at:\n${STOREFRONT_EN}`
+        : `📅 เช็กคิวว่างแบบเรียลไทม์และเลือกงานที่ต้องการได้ที่:\n${STOREFRONT_TH}`;
+    }
+    await replyFn(event.replyToken, {
+      type: 'text',
+      text: replyText,
+      quickReply: quickReplyItems(avail.lang)
+    });
+    return { handled: true, status: 'FAQ_LIVE_AVAILABILITY_REPLIED', topic: 'live_availability', lang: avail.lang };
+  }
+
   const match = matchFaqQuery(text);
   if (!match) return { handled: false };
 
@@ -125,6 +230,8 @@ async function handleFaqQuery(event, options = {}) {
 }
 
 module.exports = {
+  matchAvailabilityQuery,
+  formatOpenEventsReply,
   matchFaqQuery,
   quickReplyItems,
   handleFaqQuery

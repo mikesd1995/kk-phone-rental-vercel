@@ -231,7 +231,49 @@ test('GitHub Actions 08:00 ICT OIDC schedule workflow, ?bot=agent route, and Adm
   const webhookJs = fs.readFileSync(path.join(ROOT, 'server', 'line-booking-webhook.js'), 'utf8');
   assert.ok(adminHtml.includes('id="todayModeMonthBtn"'));
   assert.ok(adminHtml.includes('id="todaySendLineDigestBtn"'));
-  assert.match(guardJs, /\['today','tomorrow','month'\]/);
+  assert.match(guardJs, /\['today','tomorrow','month','social','risk','drive'\]/);
   assert.match(webhookJs, /searchParams\.get\('bot'\)==='agent'/);
   assert.match(webhookJs, /DailyDigest\.handleAgentWebhook/);
+});
+
+test('sendDailyOwnerDigest supports Alert Hub push modes (social/risk/drive) routed to KKPhoneAgent', async () => {
+  const pushes = [];
+  const env = {
+    LINE_CHANNEL_ACCESS_TOKEN: 'shop-token',
+    KK_OWNER_LINE_USER_ID: OWNER_ID,
+    KK_AGENT_LINE_CHANNEL_ACCESS_TOKEN: 'agent-token',
+    KK_AGENT_LINE_OWNER_USER_ID: AGENT_OWNER_ID,
+    GOOGLE_SHEET_ID: 'sheet-1'
+  };
+  const alertTables = [
+    sampleTables()[0],
+    sampleTables()[1],
+    [
+      ['event_id','event_name','event_date_text','venue','poster_image_url','event_note','available_phone_count','available_lens_count','booking_status_for_web','action_for_web','line_message_template'],
+      ['EVT-20261215-OPEN','Open Concert 15 Dec','15/12/2026','IMPACT Arena','','','2','1','open','show','']
+    ],
+    [
+      ['package_id','event_id','package_type','model_group','model_display','lens_group','lens_display','price','available_count','package_status','sort_order','web_note','raw_available_count','use_case'],
+      ['PKG-1','EVT-20261215-OPEN','phone_only','VIVO_X300_PRO','Vivo X300 Pro','NONE','','590','2','available','1','','2','']
+    ]
+  ];
+  const res = await DailyDigest.sendDailyOwnerDigest({
+    mode: 'social',
+    forceSend: true,
+    env,
+    now: NOW_BKK,
+    readValuesBatchFn: async () => alertTables,
+    fetchImpl: async (url, opts) => {
+      pushes.push({ url, auth: opts.headers.Authorization, body: JSON.parse(opts.body) });
+      return { ok: true, status: 200, text: async () => '{}' };
+    }
+  });
+  assert.equal(res.sent, true);
+  assert.equal(res.bot, 'kk_phone_agent');
+  assert.equal(res.mode, 'social');
+  assert.equal(res.count, 1);
+  assert.equal(pushes.length, 1);
+  assert.equal(pushes[0].auth, 'Bearer agent-token');
+  assert.equal(pushes[0].body.to, AGENT_OWNER_ID);
+  assert.match(pushes[0].body.messages[0].altText, /งานใกล้ถึงที่ยังมีคิวว่าง \(1 งานใน 14 วัน\)/);
 });

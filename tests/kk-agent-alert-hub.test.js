@@ -169,7 +169,13 @@ test('Dynamic sitemap.xml renders valid XML with core TH/EN routes and visible e
   const adminHtml = fs.readFileSync(path.join(ROOT, 'admin', 'index.html'), 'utf8');
   const adminJs = fs.readFileSync(path.join(ROOT, 'admin', 'admin.js'), 'utf8');
   assert.ok(adminHtml.includes('id="adminDriveExpiryCard"'));
+  assert.ok(adminHtml.includes('id="adminSocialPromoCard"'));
+  assert.ok(adminHtml.includes('id="adminSendSocialAgentBtn"'));
+  assert.ok(adminHtml.includes('id="editCopyHandoverThBtn"'));
+  assert.ok(adminHtml.includes('id="editCopyHandoverEnBtn"'));
   assert.match(adminJs, /function renderDriveExpiryCard\(d\)/);
+  assert.match(adminJs, /function renderSocialPromoCard\(d\)/);
+  assert.match(adminJs, /function crmHandoverChecklist\(b, lang, netAmount\)/);
 });
 
 test('Deep Technical Debt Zero: GAS payment_status index, zero phantom package.json scripts, robots.txt disallow, and deduplicated date utils', () => {

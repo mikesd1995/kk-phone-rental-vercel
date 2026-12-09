@@ -438,6 +438,8 @@
                 <button class="mini-btn" type="button" id="editOpenDriveBtn">เปิดลิงก์</button>
                 <button class="mini-btn" type="button" id="editCopyDriveThBtn">Copy ส่งไฟล์ (TH)</button>
                 <button class="mini-btn" type="button" id="editCopyDriveEnBtn">Copy Send Files (EN)</button>
+                <button class="mini-btn" type="button" id="editCopyHandoverThBtn">Copy Checklist ส่งมอบ (TH)</button>
+                <button class="mini-btn" type="button" id="editCopyHandoverEnBtn">Copy Handover Checklist (EN)</button>
               </div>
             </div>
             <label>หมายเหตุ <textarea name="booking_note" rows="3"></textarea></label>
@@ -872,6 +874,22 @@
             <div class="table-wrap"><table id="adminDriveExpiryTable"></table></div>
           </div>
 
+          <div class="card" id="adminSocialPromoCard">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Social Media &amp; X Promo Radar · 14 Days</span>
+                <h2>งานใกล้ถึงที่ยังมีคิวว่าง · พร้อม Copy โพสต์โปรโมต</h2>
+                <p class="hint">ดึงงานเปิดขายใน 14 วันข้างหน้าที่ยังมีมือถือ/เลนส์ว่าง พร้อมปุ่ม Copy แคปชัน TH/EN แนบลิงก์ <code>/event/...</code> (แสดงภาพโปสเตอร์ OG อัตโนมัติบน X/LINE)</p>
+              </div>
+              <div class="inline-actions">
+                <span class="pill ok" id="adminSocialPromoBadge">0 งาน</span>
+                <button class="btn secondary small" type="button" id="adminSendSocialAgentBtn">ส่งเข้า KKPhoneAgent</button>
+              </div>
+            </div>
+            <div id="adminSocialPromoStatus" class="hint">กำลังสแกนงานที่ยังมีคิวว่างใน 14 วันข้างหน้า...</div>
+            <div class="table-wrap"><table id="adminSocialPromoTable"></table></div>
+          </div>
+
           <div class="grid two-col rental-analytics-grid">
             <div class="card">
               <div class="card-head"><div><span class="eyebrow">Monthly Demand</span><h2>คนเช่ารายเดือน</h2></div><small>อิง Event Date</small></div>
@@ -1046,7 +1064,7 @@
 
   <script src="/admin/snapshot-health.js?v=resilience-1"></script>
   <script src="/admin/write-policy.js?v=write-admission-20260924"></script>
-  <script src="/admin/admin.js?v=diagnostic-evidence-authority-20261013-customer-metrics-20261124-crm-targeted-render-20261209-lazy-reports-archive-preflight-1-phase2-links-followup-1-tier1-tier2-complete-1-daily-digest-1-month-agent-1-final-polish-1"></script>
+  <script src="/admin/admin.js?v=diagnostic-evidence-authority-20261013-customer-metrics-20261124-crm-targeted-render-20261209-lazy-reports-archive-preflight-1-phase2-links-followup-1-tier1-tier2-complete-1-daily-digest-1-month-agent-1-final-polish-1-roadmap-complete-1"></script>
   <script src="/admin/inbox-preview.js?v=unified-inbox-v1-tier1-tier2-complete-1"></script>
 </body>
 </html>

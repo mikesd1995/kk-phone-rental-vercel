@@ -624,7 +624,7 @@ async function sendDailyOwnerDigest({
   readValuesBatchFn,
   readValuesFn
 } = {}) {
-  const safeMode = mode === 'tomorrow' ? 'tomorrow' : (mode === 'month' ? 'month' : 'today');
+  const safeMode = ['today', 'tomorrow', 'month', 'social', 'risk', 'drive'].includes(mode) ? mode : 'today';
   const execKey = text(executionId);
   if (execKey && SEEN_EXECUTION_IDS.has(execKey)) {
     return { ok: true, sent: false, skipped: true, reason: 'DUPLICATE_EXECUTION_ID', execution_id: execKey };
@@ -634,6 +634,34 @@ async function sendDailyOwnerDigest({
   if (!botCfg.token) throw Object.assign(new Error('LINE access token is not configured'), { code: 'LINE_ACCESS_TOKEN_MISSING' });
   if (!botCfg.targetId || !LineIdentity.isPushTarget(botCfg.targetId)) {
     throw Object.assign(new Error('Owner LINE target ID is not configured or invalid'), { code: 'OWNER_TARGET_ID_INVALID' });
+  }
+
+  if (['social', 'risk', 'drive'].includes(safeMode)) {
+    const alertData = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn, readValuesFn });
+    const flexMsg = safeMode === 'social'
+      ? AlertHub.buildSocialPromoFlex({ candidates: alertData.social_candidates, todayKey: alertData.today_key, includeQuickReply: true })
+      : (safeMode === 'drive'
+        ? AlertHub.buildDriveExpiryFlex({ items: alertData.drive_expiry, todayKey: alertData.today_key, includeQuickReply: true })
+        : AlertHub.buildRiskAlertsFlex({ risks: alertData.risk_bookings, todayKey: alertData.today_key, includeQuickReply: true }));
+    const resp = await fetchImpl(LINE_PUSH_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${botCfg.token}` },
+      body: JSON.stringify({ to: botCfg.targetId, messages: [flexMsg] })
+    });
+    if (!resp.ok) {
+      const bodyText = await resp.text().catch(() => '');
+      throw Object.assign(new Error(`LINE push failed (${resp.status}): ${bodyText.slice(0, 180)}`), { code: 'LINE_PUSH_FAILED', status: resp.status });
+    }
+    if (execKey) recordExecution(execKey);
+    return {
+      ok: true,
+      sent: true,
+      skipped: false,
+      bot: botCfg.bot,
+      mode: safeMode,
+      today_key: alertData.today_key,
+      count: safeMode === 'social' ? alertData.social_candidates.length : (safeMode === 'drive' ? alertData.drive_expiry.length : alertData.risk_bookings.length)
+    };
   }
 
   const dataset = await fetchDigestDataset({ env, now, readValuesBatchFn, readValuesFn });

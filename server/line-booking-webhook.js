@@ -316,6 +316,7 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
       });
       if(statusRes&&statusRes.handled) return {handled:true,booking_id:'',automation_status:statusRes.status};
       const faqRes=await SmartFaq.handleFaqQuery(event,{
+        env,
         signatureVerified:options.signatureVerified===true,
         replyFn:(replyToken,msg)=>replyFlex(replyToken,msg,env.LINE_CHANNEL_ACCESS_TOKEN,fetchImpl)
       });

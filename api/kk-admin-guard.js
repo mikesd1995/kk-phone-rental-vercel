@@ -552,7 +552,7 @@ module.exports=async function handler(req,res){
     }
     try{
       const rawMode=String(payload.mode||'today').trim().toLowerCase();
-      const mode=['today','tomorrow','month'].includes(rawMode)?rawMode:'today';
+      const mode=['today','tomorrow','month','social','risk','drive'].includes(rawMode)?rawMode:'today';
       const forceSend=eventName==='workflow_dispatch'&&payload.force_send===true;
       const result=await DailyDigest.sendDailyOwnerDigest({
         mode,
@@ -623,7 +623,7 @@ module.exports=async function handler(req,res){
   if(digestAction){
     try{
       const rawMode=String(payload.mode||'today').trim().toLowerCase();
-      const mode=['today','tomorrow','month'].includes(rawMode)?rawMode:'today';
+      const mode=['today','tomorrow','month','social','risk','drive'].includes(rawMode)?rawMode:'today';
       const result=await DailyDigest.sendDailyOwnerDigest({mode,forceSend:true,env:process.env});
       return reply(res,200,result);
     }catch(err){
