@@ -611,7 +611,7 @@ async function sendPromoPreviewForCandidate({
       phones,
       lenses,
       days_away: Number(candidate.days_away) || 0,
-      template_style: 'standard',
+      template_style: 'canva',
       creative_version: (Number(existing && existing.meta && existing.meta.creative_version) || 0) + 1,
       open_packages: Array.isArray(candidate.open_packages) ? candidate.open_packages : []
     })
@@ -627,7 +627,7 @@ async function sendPromoPreviewForCandidate({
     phones,
     lenses,
     daysAway: Number.isFinite(Number(candidate.days_away)) ? Number(candidate.days_away) : null,
-    templateStyle: 'standard',
+    templateStyle: 'canva',
     lang,
     env,
     fetchImpl
@@ -1489,9 +1489,9 @@ async function handleTelegramUpdate(update, options = {}) {
       if (!item || isItemActivelyLocked(item) || item.status === 'published') {
         return { ok: true, action: 'promo_not_editable' };
       }
-      const styles = ['standard', 'spotlight', 'urgency'];
-      const curStyle = text(item.meta && item.meta.template_style) || 'standard';
-      const nextStyle = styles[(styles.indexOf(curStyle) + 1) % styles.length];
+      const styles = ['canva', 'spotlight', 'urgency'];
+      const curStyle = text(item.meta && item.meta.template_style) || 'canva';
+      const nextStyle = styles[((styles.indexOf(curStyle) >= 0 ? styles.indexOf(curStyle) : 0) + 1) % styles.length];
       const nextVer = (Number(item.meta && item.meta.creative_version) || 1) + 1;
       await store.updateById(item.id, {
         meta: withMetaPatch(item.meta, 'CREATIVE_STYLE_SWITCHED', {
@@ -1671,7 +1671,7 @@ async function handleTelegramUpdate(update, options = {}) {
               phones: liveCand ? candidatePhones(liveCand) : candidatePhones(item),
               lenses: liveCand ? candidateLenses(liveCand) : candidateLenses(item),
               daysAway: liveCand ? liveCand.days_away : (item.meta && item.meta.days_away),
-              templateStyle: text(item.meta && item.meta.template_style) || 'standard',
+              templateStyle: text(item.meta && item.meta.template_style) || 'canva',
               lang: item.lang || 'th',
               env,
               fetchImpl
@@ -2440,7 +2440,7 @@ async function handleCronTask(payload = {}, options = {}) {
               phones: liveCand ? candidatePhones(liveCand) : candidatePhones(item),
               lenses: liveCand ? candidateLenses(liveCand) : candidateLenses(item),
               daysAway: liveCand ? liveCand.days_away : (item.meta && item.meta.days_away),
-              templateStyle: text(item.meta && item.meta.template_style) || 'standard',
+              templateStyle: text(item.meta && item.meta.template_style) || 'canva',
               lang: item.lang || 'th',
               env,
               fetchImpl

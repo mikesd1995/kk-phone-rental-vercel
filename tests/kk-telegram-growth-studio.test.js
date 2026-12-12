@@ -1131,3 +1131,54 @@ test('Wave 2 — Keyword Promo Lookup, Creative Style Switcher, Weekly Calendar 
   assert.equal(helpRes.action, 'unmatched_help');
   assert.match(tg.log[tg.log.length - 1].text, /ยังไม่เข้าใจคำสั่ง/);
 });
+
+test('Canva DAHKTgPs1kk default template enforces zero-crop poster fitting, HD URL upgrades, and magic-byte validation', async () => {
+  assert.equal(fs.existsSync(PromoCard.CANVA_TEMPLATE_PATH), true, 'Checked-in Canva base template JPEG must exist');
+
+  // HD poster URL upgrade candidates
+  const driveCands = PromoCard.buildPosterUrlCandidates('https://drive.google.com/thumbnail?id=abc123&sz=w600');
+  assert.equal(driveCands[0], 'https://drive.google.com/thumbnail?id=abc123&sz=w1200');
+  assert.equal(driveCands[1], 'https://drive.google.com/thumbnail?id=abc123&sz=w600');
+
+  const impactCands = PromoCard.buildPosterUrlCandidates('https://www.impact.co.th/media/com_eventbooking/images/thumbs/1110-jasper.webp');
+  assert.equal(impactCands[0], 'https://www.impact.co.th/media/com_eventbooking/images/1110-jasper.webp');
+  assert.equal(impactCands[1], 'https://www.impact.co.th/media/com_eventbooking/images/thumbs/1110-jasper.webp');
+
+  // Zero-crop box fitting across portrait (4:5), square (1:1), landscape (16:9), and ultra-tall (9:16)
+  const portraitBox = PromoCard.computeZeroCropPosterBox({ width: 800, height: 1000 });
+  const squareBox = PromoCard.computeZeroCropPosterBox({ width: 1000, height: 1000 });
+  const landscapeBox = PromoCard.computeZeroCropPosterBox({ width: 1600, height: 900 });
+  const tallBox = PromoCard.computeZeroCropPosterBox({ width: 900, height: 1600 });
+  assert.equal(portraitBox.inset, 4);
+  assert.equal(squareBox.inset, 12);
+  assert.equal(landscapeBox.inset, 12);
+  assert.equal(tallBox.inset, 12);
+  for (const b of [portraitBox, squareBox, landscapeBox, tallBox]) {
+    assert.ok(b.x >= PromoCard.CANVA_POSTER_SLOT.x && b.y >= PromoCard.CANVA_POSTER_SLOT.y);
+    assert.ok(b.x + b.width <= PromoCard.CANVA_POSTER_SLOT.x + PromoCard.CANVA_POSTER_SLOT.width);
+    assert.ok(b.y + b.height <= PromoCard.CANVA_POSTER_SLOT.y + PromoCard.CANVA_POSTER_SLOT.height);
+  }
+
+  // Magic-byte validation rejects HTML error pages pretending to be images
+  assert.equal(PromoCard.isValidImageMagic(Buffer.from('<html>404 Not Found</html>')), false);
+  const templateBytes = fs.readFileSync(PromoCard.CANVA_TEMPLATE_PATH);
+  assert.equal(PromoCard.isValidImageMagic(templateBytes), true);
+  assert.deepEqual(PromoCard.detectImageDimensions(templateBytes), { width: 1024, height: 1024 });
+
+  // Rendered Canva promo card uses 1024x1024 canvas and xMidYMid meet (never cropping the primary poster)
+  const sampleDataUri = `data:image/jpeg;base64,${templateBytes.toString('base64')}`;
+  const svg = PromoCard.buildPromoCardSvg({
+    eventName: 'Square Event Poster Test',
+    posterDataUri: sampleDataUri,
+    posterDimensions: { width: 1024, height: 1024 }
+  });
+  assert.match(svg, /viewBox="0 0 1024 1024"/);
+  assert.match(svg, /preserveAspectRatio="xMidYMid meet"/);
+  assert.match(svg, /x="47" y="292" width="510" height="600"/);
+
+  const png = await PromoCard.renderPromoCardPng({
+    eventName: 'Square Event Poster Test',
+    posterDataUri: sampleDataUri
+  });
+  assert.deepEqual(PromoCard.detectImageDimensions(png), { width: 1024, height: 1024 });
+});

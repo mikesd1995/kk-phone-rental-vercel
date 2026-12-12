@@ -418,7 +418,7 @@
     },
     "api/kk-telegram-growth.js": {
       "maxDuration": 60,
-      "includeFiles": "assets/fonts/**"
+      "includeFiles": "assets/**"
     }
   },
   "git": {

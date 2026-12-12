@@ -17,8 +17,137 @@ const FONT_FILES = [
   path.join(FONTS_DIR, 'NotoSans-Regular.ttf')
 ].filter(p => fs.existsSync(p));
 
+const CANVA_TEMPLATE_PATH = path.join(__dirname, '..', 'assets', 'templates', 'kk-canva-promo-base.jpg');
+const CANVA_POSTER_SLOT = Object.freeze({ x: 35, y: 280, width: 534, height: 624, rx: 22 });
+let cachedCanvaTemplateDataUri = null;
+
+function getCanvaTemplateDataUri() {
+  if (cachedCanvaTemplateDataUri !== null) return cachedCanvaTemplateDataUri;
+  try {
+    if (fs.existsSync(CANVA_TEMPLATE_PATH)) {
+      cachedCanvaTemplateDataUri = `data:image/jpeg;base64,${fs.readFileSync(CANVA_TEMPLATE_PATH).toString('base64')}`;
+      return cachedCanvaTemplateDataUri;
+    }
+  } catch (_) {
+    // Fall back gracefully to editorial SVG card if template image is unavailable.
+  }
+  cachedCanvaTemplateDataUri = '';
+  return cachedCanvaTemplateDataUri;
+}
+
 const MAX_POSTER_BYTES = 4 * 1024 * 1024;
+const MIN_POSTER_BYTES = 1024;
 const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+
+function isValidImageMagic(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+  // WEBP: RIFF....WEBP
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true;
+  return false;
+}
+
+function detectImageDimensions(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 24) return null;
+  // PNG IHDR
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    return (width > 0 && height > 0) ? { width, height } : null;
+  }
+  // JPEG SOF0/SOF1/SOF2
+  if (buf[0] === 0xff && buf[1] === 0xd8) {
+    let i = 2;
+    while (i + 8 < buf.length) {
+      if (buf[i] !== 0xff) break;
+      const marker = buf[i + 1];
+      if (marker === 0xd9 || marker === 0xda) break;
+      const len = buf.readUInt16BE(i + 2);
+      if (len < 2) break;
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        const height = buf.readUInt16BE(i + 5);
+        const width = buf.readUInt16BE(i + 7);
+        return (width > 0 && height > 0) ? { width, height } : null;
+      }
+      i += 2 + len;
+    }
+    return null;
+  }
+  // WEBP VP8X / VP8L / VP8
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') {
+    const chunk = buf.subarray(12, 16).toString('ascii');
+    if (chunk === 'VP8X' && buf.length >= 30) {
+      const width = 1 + buf.readUIntLE(24, 3);
+      const height = 1 + buf.readUIntLE(27, 3);
+      return (width > 0 && height > 0) ? { width, height } : null;
+    }
+    if (chunk === 'VP8L' && buf.length >= 25) {
+      const bits = buf.readUInt32LE(21);
+      const width = (bits & 0x3fff) + 1;
+      const height = ((bits >> 14) & 0x3fff) + 1;
+      return (width > 0 && height > 0) ? { width, height } : null;
+    }
+    if (chunk === 'VP8 ' && buf.length >= 30) {
+      const width = buf.readUInt16LE(26) & 0x3fff;
+      const height = buf.readUInt16LE(28) & 0x3fff;
+      return (width > 0 && height > 0) ? { width, height } : null;
+    }
+  }
+  return null;
+}
+
+function buildPosterUrlCandidates(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean || !isSafeExternalPosterUrl(clean)) return [];
+  const out = [];
+  try {
+    const u = new URL(clean);
+    // Upgrade low-res Google Drive thumbnails (e.g. sz=w600) to HD sz=w1200 first.
+    if (u.hostname === 'drive.google.com' && u.pathname === '/thumbnail') {
+      const sz = String(u.searchParams.get('sz') || '');
+      const wMatch = sz.match(/^w(\d+)$/i);
+      if (!wMatch || Number(wMatch[1]) < 1200) {
+        const hi = new URL(u.toString());
+        hi.searchParams.set('sz', 'w1200');
+        out.push(hi.toString());
+      }
+    }
+    // Upgrade IMPACT calendar /thumbs/ URLs to full-resolution original poster when available.
+    if (u.hostname === 'www.impact.co.th' && u.pathname.includes('/media/com_eventbooking/images/thumbs/')) {
+      const full = new URL(u.toString());
+      full.pathname = u.pathname.replace('/media/com_eventbooking/images/thumbs/', '/media/com_eventbooking/images/');
+      out.push(full.toString());
+    }
+  } catch (_) {
+    // Keep original URL only.
+  }
+  if (!out.includes(clean)) out.push(clean);
+  return out;
+}
+
+function computeZeroCropPosterBox(dimensions) {
+  const { x, y, width, height } = CANVA_POSTER_SLOT;
+  let inset = 10;
+  if (dimensions && dimensions.width > 0 && dimensions.height > 0) {
+    const ar = dimensions.width / dimensions.height;
+    // Close portrait match (4:5 or 3:4): tighter 4px frame edge; square/landscape/ultra-tall: 12px safe breathing margin.
+    if (ar >= 0.76 && ar <= 0.96) {
+      inset = 4;
+    } else {
+      inset = 12;
+    }
+  }
+  return {
+    x: x + inset,
+    y: y + inset,
+    width: width - inset * 2,
+    height: height - inset * 2,
+    inset
+  };
+}
 
 function escXml(s) {
   return String(s == null ? '' : s)
@@ -77,63 +206,177 @@ function isSafeExternalPosterUrl(rawUrl) {
   }
 }
 
-async function loadPosterDataUri({ eventId, posterUrl, env = process.env, fetchImpl = fetch } = {}) {
+async function fetchRemotePosterBuffer(url, fetchImpl = fetch) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  let currentUrl = url;
+  let r = null;
+  try {
+    for (let hop = 0; hop <= 2; hop++) {
+      if (!isSafeExternalPosterUrl(currentUrl)) { r = null; break; }
+      r = await fetchImpl(currentUrl, {
+        headers: { 'User-Agent': 'KK-Phone-Rental-PromoCard/1' },
+        redirect: 'manual',
+        signal: controller.signal
+      });
+      if (r && [301, 302, 303, 307, 308].includes(r.status)) {
+        const loc = r.headers && typeof r.headers.get === 'function' ? r.headers.get('location') : '';
+        if (!loc) { r = null; break; }
+        currentUrl = new URL(loc, currentUrl).toString();
+        continue;
+      }
+      break;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!r || !r.ok || (r.url && !isSafeExternalPosterUrl(r.url))) return null;
+  const mime = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!ALLOWED_IMAGE_MIME.has(mime)) return null;
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length < MIN_POSTER_BYTES || buf.length > MAX_POSTER_BYTES || !isValidImageMagic(buf)) return null;
+  return {
+    mime: mime === 'image/jpg' ? 'image/jpeg' : mime,
+    buf,
+    dimensions: detectImageDimensions(buf)
+  };
+}
+
+async function loadPosterAsset({ eventId, posterUrl, env = process.env, fetchImpl = fetch } = {}) {
   try {
     if (eventId && /^EVT-[A-Z0-9-]{3,180}$/i.test(String(eventId))) {
       const out = await LinePoster.fetchPoster(String(eventId), fetchImpl, env);
-      if (out && out.status === 200 && Buffer.isBuffer(out.body) && out.body.length > 0 && out.body.length <= MAX_POSTER_BYTES) {
+      if (out && out.status === 200 && Buffer.isBuffer(out.body) && out.body.length >= MIN_POSTER_BYTES && out.body.length <= MAX_POSTER_BYTES && isValidImageMagic(out.body)) {
         const mime = String(out.type || 'image/jpeg').split(';')[0].trim().toLowerCase();
         if (ALLOWED_IMAGE_MIME.has(mime)) {
-          return `data:${mime === 'image/jpg' ? 'image/jpeg' : mime};base64,${out.body.toString('base64')}`;
+          return {
+            dataUri: `data:${mime === 'image/jpg' ? 'image/jpeg' : mime};base64,${out.body.toString('base64')}`,
+            dimensions: detectImageDimensions(out.body)
+          };
         }
       }
     }
   } catch (_) {
-    // Fall through to external posterUrl if available.
+    // Fall through to external posterUrl candidates if available.
   }
 
-  if (posterUrl && isSafeExternalPosterUrl(posterUrl)) {
+  for (const candidateUrl of buildPosterUrlCandidates(posterUrl)) {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
-      let currentUrl = posterUrl;
-      let r = null;
-      try {
-        for (let hop = 0; hop <= 2; hop++) {
-          if (!isSafeExternalPosterUrl(currentUrl)) { r = null; break; }
-          r = await fetchImpl(currentUrl, {
-            headers: { 'User-Agent': 'KK-Phone-Rental-PromoCard/1' },
-            redirect: 'manual',
-            signal: controller.signal
-          });
-          if (r && [301, 302, 303, 307, 308].includes(r.status)) {
-            const loc = r.headers && typeof r.headers.get === 'function' ? r.headers.get('location') : '';
-            if (!loc) { r = null; break; }
-            currentUrl = new URL(loc, currentUrl).toString();
-            continue;
-          }
-          break;
-        }
-      } finally {
-        clearTimeout(timer);
-      }
-      if (r && r.ok && (!r.url || isSafeExternalPosterUrl(r.url))) {
-        const mime = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-        if (ALLOWED_IMAGE_MIME.has(mime)) {
-          const buf = Buffer.from(await r.arrayBuffer());
-          if (buf.length > 0 && buf.length <= MAX_POSTER_BYTES) {
-            return `data:${mime === 'image/jpg' ? 'image/jpeg' : mime};base64,${buf.toString('base64')}`;
-          }
-        }
+      const fetched = await fetchRemotePosterBuffer(candidateUrl, fetchImpl);
+      if (fetched) {
+        return {
+          dataUri: `data:${fetched.mime};base64,${fetched.buf.toString('base64')}`,
+          dimensions: fetched.dimensions
+        };
       }
     } catch (_) {
-      // Fall through to clean branded card without poster image.
+      // Try next candidate URL.
     }
   }
-  return '';
+  return { dataUri: '', dimensions: null };
 }
 
-function buildPromoCardSvg({
+async function loadPosterDataUri(options = {}) {
+  const asset = await loadPosterAsset(options);
+  return asset.dataUri;
+}
+
+function buildCanvaPromoCardSvg({
+  eventName = 'Concert Event',
+  eventDate = '',
+  venue = '',
+  minPrice = 0,
+  phones = 0,
+  lenses = 0,
+  daysAway = null,
+  explicitSoldOut = false,
+  lang = 'th',
+  badgeLabel = '',
+  posterDataUri = '',
+  posterDimensions = null
+} = {}) {
+  const baseDataUri = getCanvaTemplateDataUri();
+  const en = String(lang || 'th').toLowerCase() === 'en';
+  const { x, y, width, height, rx } = CANVA_POSTER_SLOT;
+  const fitBox = computeZeroCropPosterBox(posterDimensions);
+  const titleLines = wrapLines(eventName, 29, 2);
+  const dateText = clip(eventDate || (en ? 'Upcoming Date' : 'รอบงานเร็วๆ นี้'), 28);
+  const venueText = clip(venue || 'Bangkok', 36);
+  const priceNum = Number(minPrice) || 0;
+  const priceText = priceNum > 0
+    ? (en ? `From ${priceNum.toLocaleString('en-US')} THB/day` : `เริ่ม ${priceNum.toLocaleString('en-US')}฿ / วัน`)
+    : (en ? 'Check Live Rates' : 'เช็กราคาหน้าเว็บ');
+  const slotText = explicitSoldOut
+    ? (en ? 'Sold Out · Waitlist Only' : 'คิวเต็มครบทุกเครื่องแล้ว')
+    : ((phones > 0 || lenses > 0)
+      ? (en ? `Available: ${phones} Phone · ${lenses} Lens` : `คิวว่าง: มือถือ ${phones} · เลนส์ ${lenses}`)
+      : (en ? 'Open for Booking' : 'เปิดรับจองคิวแล้ว'));
+  const resolvedBadge = badgeLabel
+    || (explicitSoldOut ? (en ? 'SOLD OUT' : 'คิวเต็มแล้ว · SOLD OUT') : '')
+    || (daysAway === 0 ? (en ? 'TODAY · VENUE HANDOVER' : 'งานวันนี้ · รับหน้างาน') : '')
+    || (phones === 1 ? (en ? 'LAST DEVICE LEFT' : 'เหลือคิวสุดท้าย · ด่วน!') : '')
+    || (en ? 'OPEN FOR BOOKING' : 'เปิดรับจองคิว · LIVE');
+  const topPill = clip(resolvedBadge, 26);
+
+  // Zero-crop fitting: full official poster always rendered with xMidYMid meet inside safe breathing margins,
+  // backed by a matching soft-blurred ambient backdrop of the same poster so no text or logo is ever cut off.
+  const posterInterior = posterDataUri
+    ? `
+      <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="#0A1836"/>
+      <image href="${posterDataUri}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" filter="url(#canvaAmbientBlur)" opacity="0.62"/>
+      <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="#071229" fill-opacity="0.22"/>
+      <image href="${posterDataUri}" x="${fitBox.x}" y="${fitBox.y}" width="${fitBox.width}" height="${fitBox.height}" preserveAspectRatio="xMidYMid meet"/>
+    `
+    : `
+      <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#canvaFallbackGrad)"/>
+      <circle cx="${x + width - 60}" cy="${y + 90}" r="140" fill="#2563EB" opacity="0.22"/>
+      <circle cx="${x + 70}" cy="${y + height - 80}" r="130" fill="#38BDF8" opacity="0.16"/>
+      <rect x="${x + 76}" y="${y + 44}" width="${width - 152}" height="44" rx="22" fill="#10B981" fill-opacity="0.22" stroke="#34D399" stroke-width="1.5"/>
+      <text x="${x + width / 2}" y="${y + 73}" text-anchor="middle" fill="#6EE7B7" font-family="Noto Sans Thai, Noto Sans" font-size="20" font-weight="700">${escXml(topPill)}</text>
+      ${titleLines.map((ln, idx) => `<text x="${x + width / 2}" y="${y + 204 + idx * 42}" text-anchor="middle" fill="#FFFFFF" font-family="Noto Sans Thai, Noto Sans" font-size="28" font-weight="700">${escXml(ln)}</text>`).join('\n      ')}
+      <text x="${x + width / 2}" y="${y + 344}" text-anchor="middle" fill="#BAE6FD" font-family="Noto Sans Thai, Noto Sans" font-size="24" font-weight="700">${escXml(dateText)}</text>
+      <text x="${x + width / 2}" y="${y + 384}" text-anchor="middle" fill="#CBD5E1" font-family="Noto Sans Thai, Noto Sans" font-size="20">${escXml(venueText)}</text>
+      <rect x="${x + 56}" y="${y + 432}" width="${width - 112}" height="58" rx="16" fill="url(#canvaPriceGrad)"/>
+      <text x="${x + width / 2}" y="${y + 470}" text-anchor="middle" fill="#FFFFFF" font-family="Noto Sans Thai, Noto Sans" font-size="27" font-weight="700">${escXml(priceText)}</text>
+      <rect x="${x + 56}" y="${y + 508}" width="${width - 112}" height="52" rx="14" fill="#0F172A" fill-opacity="0.82" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.5"/>
+      <text x="${x + width / 2}" y="${y + 542}" text-anchor="middle" fill="#E0F2FE" font-family="Noto Sans Thai, Noto Sans" font-size="22" font-weight="700">${escXml(slotText)}</text>
+    `;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <clipPath id="canvaPosterSlot">
+      <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${rx}" ry="${rx}"/>
+    </clipPath>
+    <filter id="canvaAmbientBlur" x="-12%" y="-12%" width="124%" height="124%">
+      <feGaussianBlur stdDeviation="20"/>
+    </filter>
+    <linearGradient id="canvaFallbackGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#091633"/>
+      <stop offset="100%" stop-color="#173470"/>
+    </linearGradient>
+    <linearGradient id="canvaPriceGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+  </defs>
+  ${baseDataUri ? `<image href="${baseDataUri}" x="0" y="0" width="1024" height="1024"/>` : '<rect width="1024" height="1024" fill="#0B1936"/>'}
+  <g clip-path="url(#canvaPosterSlot)">
+    ${posterInterior}
+  </g>
+  <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${rx}" ry="${rx}" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-opacity="0.96"/>
+</svg>`;
+}
+
+function buildPromoCardSvg(options = {}) {
+  const styleKey = String(options.templateStyle || 'canva').toLowerCase();
+  if ((styleKey === 'canva' || styleKey === 'standard') && getCanvaTemplateDataUri()) {
+    return buildCanvaPromoCardSvg(options);
+  }
+  return buildDarkEditorialPromoCardSvg(options);
+}
+
+function buildDarkEditorialPromoCardSvg({
   eventName = 'Concert Event',
   eventDate = '',
   venue = '',
@@ -256,12 +499,22 @@ function buildPromoCardSvg({
 }
 
 async function renderPromoCardPng(options = {}) {
-  const posterDataUri = options.posterDataUri !== undefined
-    ? options.posterDataUri
-    : await loadPosterDataUri(options);
-  const svg = buildPromoCardSvg(Object.assign({}, options, { posterDataUri }));
+  let posterDataUri = options.posterDataUri;
+  let posterDimensions = options.posterDimensions || null;
+  if (posterDataUri === undefined) {
+    const asset = await loadPosterAsset(options);
+    posterDataUri = asset.dataUri;
+    posterDimensions = asset.dimensions;
+  } else if (posterDataUri && !posterDimensions && /^data:image\/[^;]+;base64,/.test(posterDataUri)) {
+    const b64 = posterDataUri.slice(posterDataUri.indexOf(',') + 1);
+    posterDimensions = detectImageDimensions(Buffer.from(b64, 'base64'));
+  }
+  const styleKey = String(options.templateStyle || 'canva').toLowerCase();
+  const useCanva = (styleKey === 'canva' || styleKey === 'standard') && Boolean(getCanvaTemplateDataUri());
+  const svg = buildPromoCardSvg(Object.assign({}, options, { posterDataUri, posterDimensions }));
+  const targetWidth = Number(options.width) || (useCanva ? 1024 : 1080);
   const resvg = new Resvg(svg, {
-    fitTo: { mode: 'width', value: Number(options.width || 1080) },
+    fitTo: { mode: 'width', value: targetWidth },
     font: {
       fontFiles: FONT_FILES,
       loadSystemFonts: false,
@@ -351,8 +604,17 @@ async function renderWeeklyCalendarCardPng(options = {}) {
 
 module.exports = {
   FONT_FILES,
+  CANVA_TEMPLATE_PATH,
+  CANVA_POSTER_SLOT,
   isSafeExternalPosterUrl,
+  isValidImageMagic,
+  detectImageDimensions,
+  buildPosterUrlCandidates,
+  computeZeroCropPosterBox,
+  loadPosterAsset,
   loadPosterDataUri,
+  buildCanvaPromoCardSvg,
+  buildDarkEditorialPromoCardSvg,
   buildPromoCardSvg,
   renderPromoCardPng,
   buildWeeklyCalendarSvg,
