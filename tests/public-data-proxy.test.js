@@ -427,3 +427,82 @@ test('non-strict transitional mode still uses GViz after an empty private reader
     assert.equal(publicCalls,1);
   }finally{reader.readValuesCsv=originalRead;global.fetch=originalFetch;}
 });
+
+test('strict Apps Script storefront cold load coalesces concurrent 08_Web_Ready + 09_Web_Packages into 1 readCsvBatch RPC and falls back cleanly on error', async () => {
+  const CorePrivacy = require('../server/core-sheet-private-reader.js');
+  const origBatch = CorePrivacy.readCsvBatch;
+  const origSingle = CorePrivacy.readCsv;
+  let batchCalls = 0;
+  let singleCalls = 0;
+
+  const eventsCsv = [
+    'event_id,event_name,event_date_text,venue,poster_image_url,event_note,available_phone_count,available_lens_count,booking_status_for_web,action_for_web,line_message_template',
+    'EVT-20270120-BATCH,Future Batch Concert,20/01/2027,IMPACT Arena,,,2,2,open,show,จองทาง LINE'
+  ].join('\n');
+  const packagesCsv = [
+    'package_id,event_id,package_type,model_group,model_display,lens_group,lens_display,price,available_count,package_status,sort_order,web_note,raw_available_count,use_case',
+    'PKG-B1,EVT-20270120-BATCH,phone_only,VIVO_X500_PRO_MAX,Vivo X500 Pro Max,NONE,,1290,2,available,10,,2,'
+  ].join('\n');
+
+  CorePrivacy.readCsvBatch = async ({ items }) => {
+    batchCalls++;
+    await new Promise(r => setTimeout(r, 15));
+    assert.equal(items.length, 2);
+    return [eventsCsv, packagesCsv];
+  };
+  CorePrivacy.readCsv = async ({ sheet }) => {
+    singleCalls++;
+    return sheet === '08_Web_Ready' ? eventsCsv : packagesCsv;
+  };
+
+  try {
+    handler._test.clearFeedCache();
+    await withEnv(withoutPrivateCredentials({
+      GOOGLE_SHEET_ID: 'synthetic-batch-sheet',
+      KK_CRM_SHEET_ID: undefined,
+      KK_CORE_SHEET_REQUIRE_PRIVATE: '1',
+      KK_PUBLIC_SHEET_REQUIRE_PRIVATE: '1',
+      KK_CORE_PRIVATE_TRANSPORT: 'apps-script',
+      KK_ADMIN_SCRIPT_URL: 'https://script.google.com/macros/s/synthetic-batch/exec',
+      KK_CORE_PRIVATE_READ_KEY: 'SyntheticIndependentPrivateReadKey_1234567890',
+      KK_ADMIN_API_KEY: 'synthetic-key'
+    }), async () => {
+      const resReady = fakeRes();
+      const resPkgs = fakeRes();
+      await Promise.all([
+        handler({ method: 'GET', query: { sheet: '08_Web_Ready', range: 'A4:K', compact: '1' } }, resReady),
+        handler({ method: 'GET', query: { sheet: '09_Web_Packages', range: 'A4:N', compact: '1' } }, resPkgs)
+      ]);
+      assert.equal(resReady.statusCode, 200);
+      assert.equal(resPkgs.statusCode, 200);
+      assert.equal(batchCalls, 1, 'Concurrent cold 08_Web_Ready + 09_Web_Packages must coalesce into 1 GAS batch read');
+      assert.equal(singleCalls, 0);
+      assert.equal(resReady.headers['x-kk-sheet-source'], 'private-owner-apps-script');
+      assert.equal(resPkgs.headers['x-kk-sheet-source'], 'private-owner-apps-script');
+      assert.match(resReady.headers['cache-control'], /no-store/i);
+      assert.match(resPkgs.headers['cache-control'], /no-store/i);
+      assert.match(resReady.body, /EVT-20270120-BATCH/);
+      assert.match(resPkgs.body, /PKG-B1,EVT-20270120-BATCH/);
+
+      // Warm cache hit check
+      const resWarm = fakeRes();
+      await handler({ method: 'GET', query: { sheet: '09_Web_Packages', range: 'A4:N', compact: '1' } }, resWarm);
+      assert.equal(resWarm.statusCode, 200);
+      assert.equal(resWarm.headers['x-kk-feed-cache'], 'hit');
+      assert.equal(batchCalls, 1);
+
+      // Fallback check when readCsvBatch fails on cold cache
+      handler._test.clearFeedCache();
+      CorePrivacy.readCsvBatch = async () => { throw new Error('BATCH_RPC_TIMEOUT'); };
+      const resFallback = fakeRes();
+      await handler({ method: 'GET', query: { sheet: '08_Web_Ready', range: 'A4:K', compact: '1' } }, resFallback);
+      assert.equal(resFallback.statusCode, 200);
+      assert.equal(singleCalls, 1, 'Must fall back cleanly to single-tab CorePrivacy.readCsv when readCsvBatch throws');
+      assert.match(resFallback.body, /EVT-20270120-BATCH/);
+    });
+  } finally {
+    handler._test.clearFeedCache();
+    CorePrivacy.readCsvBatch = origBatch;
+    CorePrivacy.readCsv = origSingle;
+  }
+});

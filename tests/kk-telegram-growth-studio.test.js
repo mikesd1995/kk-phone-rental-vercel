@@ -342,4 +342,742 @@ test('Growth Studio scanner helpers, ThaiTicketMajor parser, Cron workflow, and 
   const mig = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '20261209162000_kk_growth_studio_queue.sql'), 'utf8');
   assert.match(mig, /ENABLE ROW LEVEL SECURITY/);
   assert.match(mig, /REVOKE ALL ON TABLE public\.kk_growth_queue FROM anon/);
+
+  const mig2 = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '20261211153000_kk_growth_queue_state_hardening.sql'), 'utf8');
+  assert.match(mig2, /idx_kk_growth_queue_unsent_pending/);
+  assert.match(mig2, /idx_kk_growth_queue_unclaimed_exec/);
+});
+
+test('GrowthStore supports opaque sb_secret_ keys, JWT service_role keys, atomic claimForExecution row locks, and Emergency Pause control state', async () => {
+  const GrowthStore = require('../server/kk-growth-store.js');
+  const seenCalls = [];
+
+  const sbSecretStore = GrowthStore.createGrowthStore({
+    url: 'https://demo.supabase.co',
+    serviceKey: 'sb_secret_opaque_key_123',
+    fetchImpl: async (url, opts) => {
+      seenCalls.push({ url, headers: opts.headers, method: opts.method, body: opts.body ? JSON.parse(opts.body) : null });
+      return { ok: true, status: 200, text: async () => JSON.stringify([{ id: '00000000-0000-4000-8000-000000000099', status: 'pending', meta: {} }]) };
+    }
+  });
+  await sbSecretStore.listQueue({ kind: 'scan_event' });
+  assert.equal(seenCalls[0].headers.apikey, 'sb_secret_opaque_key_123');
+  assert.equal(seenCalls[0].headers.Authorization, undefined, 'sb_secret_ keys must not send malformed JWT Bearer header');
+  assert.match(seenCalls[0].url, /dedup_key=not\.like\.control:\*/);
+
+  let locked = false;
+  const rowId = '00000000-0000-4000-8000-000000000077';
+  const jwtStore = GrowthStore.createGrowthStore({
+    url: 'https://demo.supabase.co',
+    serviceKey: 'eyJhbGciOiJIUzI1NiJ9.jwt.sig',
+    fetchImpl: async (url, opts) => {
+      if (opts.method === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify([{ id: rowId, status: 'pending', meta: locked ? { executing_lock: 'held' } : {} }])
+        };
+      }
+      if (opts.method === 'PATCH' && url.includes('meta->>executing_lock=is.null')) {
+        assert.equal(opts.headers.Authorization, 'Bearer eyJhbGciOiJIUzI1NiJ9.jwt.sig');
+        if (locked) return { ok: true, status: 200, text: async () => '[]' };
+        locked = true;
+        const body = JSON.parse(opts.body);
+        return { ok: true, status: 200, text: async () => JSON.stringify([{ id: rowId, status: 'pending', meta: body.meta }]) };
+      }
+      throw new Error('Unexpected store call: ' + url);
+    }
+  });
+
+  const firstClaim = await jwtStore.claimForExecution(rowId, ['pending']);
+  const duplicateClaim = await jwtStore.claimForExecution(rowId, ['pending']);
+  assert.ok(firstClaim && firstClaim._claim_lock_id);
+  assert.equal(duplicateClaim, null, 'second concurrent callback must be fenced');
+});
+
+test('AlertHub & XPublisher enforce Jan 2027 X300 Pro sunset, <=280 X weighted char budget, live slot mapping, and 2-tab card lookup', async () => {
+  const AlertHub = require('../server/kk-agent-alert-hub.js');
+  const jan2027Now = new Date('2027-01-10T03:00:00Z');
+  const webReady = [
+    ['event_id','event_name','event_date_text','venue','poster_image_url','event_note','available_phone_count','available_lens_count','booking_status_for_web','action_for_web','line_message_template'],
+    ['EVT-20270115-SUPER','Super Long Thai & English Fancon Festival 2027 World Tour Encore in Bangkok Thailand','15/01/2027','IMPACT Arena','','','1','2','open','show','']
+  ];
+  const webPkgs = [
+    ['package_id','event_id','package_type','model_group','model_display','lens_group','lens_display','price','available_count','package_status','sort_order','web_note','raw_available_count','use_case'],
+    ['PKG-X300','EVT-20270115-SUPER','phone_only','VIVO_X300_PRO','Vivo X300 Pro','NONE','','590','1','available','1','','1',''],
+    ['PKG-X500','EVT-20270115-SUPER','phone_only','VIVO_X500_PRO_MAX','Vivo X500 Pro Max','NONE','','1290','1','available','2','','1',''],
+    ['PKG-X500-200','EVT-20270115-SUPER','phone_lens_bundle','VIVO_X500_PRO_MAX','Vivo X500 Pro Max','LENS_200MM','200mm','1490','1','available','3','','1',''],
+    ['PKG-X500-400','EVT-20270115-SUPER','phone_lens_bundle','VIVO_X500_PRO_MAX','Vivo X500 Pro Max','LENS_400MM','400mm','1790','1','available','4','','1','']
+  ];
+
+  let batchTabsRequested = 0;
+  const pubDs = await AlertHub.fetchPublicPromoDataset({
+    now: jan2027Now,
+    readValuesBatchFn: async ({ items }) => {
+      batchTabsRequested = items.length;
+      return [webReady, webPkgs];
+    }
+  });
+  assert.equal(batchTabsRequested, 2, 'Public Promo Card dataset must read only 2 derived public sheets');
+  assert.equal(pubDs.social_candidates.length, 1);
+  const cand = pubDs.social_candidates[0];
+  assert.equal(cand.phones, 1);
+  assert.equal(cand.lenses, 2);
+  assert.equal(cand.min_price, 1290, 'Jan 2027 candidate must exclude sunset X300 Pro 590฿ tier');
+  assert.equal(cand.open_packages.some(p => /X300/i.test(p.model_group)), false);
+
+  const caption = XPublisher.buildPromoCaption(cand, { lang: 'th', variantIndex: 0 });
+  assert.doesNotMatch(caption, /X300/i, 'Jan 2027 X caption must never advertise X300 Pro');
+  assert.match(caption, /vivo X500 Pro Max 1,290฿/);
+  assert.match(caption, /\+200mm 1,490฿ \| \+400mm 1,790฿/);
+  assert.ok(XPublisher.estimateXWeightedLength(caption) <= 280, `X weighted length must be <= 280, got ${XPublisher.estimateXWeightedLength(caption)}`);
+
+  // Verify PromoCard SVG renders live phone/lens slot counts & urgency badge when phones===1
+  const svg = PromoCard.buildPromoCardSvg({
+    eventName: cand.event_name,
+    eventDate: '15/01/2027',
+    venue: cand.venue,
+    minPrice: cand.min_price,
+    phones: cand.phones,
+    lenses: cand.lenses,
+    lang: 'th'
+  });
+  assert.match(svg, /คิวว่าง: มือถือ 1 · เลนส์ 2/);
+  assert.match(svg, /เหลือคิวสุดท้าย/);
+});
+
+test('Scenario C, D & E: Scanner persists queue on TELEGRAM_TOKEN_MISSING, blocks Owner Lock & Booking Conflicts, enforces Pre-Publish Revalidation, redacts PII, and honors Emergency Pause', async () => {
+  const store = makeMemoryStore();
+  let paused = false;
+  store.getPauseState = async () => ({ paused });
+  store.setPauseState = async ({ paused: p }) => { paused = Boolean(p); return { paused }; };
+  store.listUnsentPending = async ({ kind } = {}) =>
+    [...store.rows.values()].filter(r => (!kind || r.kind === kind) && r.status === 'pending' && !r.telegram_message_id);
+
+  const fakePng = async () => Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  const govTables = [
+    // 01_Events!A4:I (includes an Owner-Hidden event that MUST NOT be re-queued!)
+    [
+      ['event_id','event_name','event_date','venue','poster_image_url','event_status','active_on_web','event_note','data_health'],
+      ['EVT-HIDDEN','Owner Hidden Show','2026-12-22','Paragon Hall','','closed','FALSE','OWNER_LOCK','OK']
+    ],
+    // 00_Master_Booking!A4:X (active booking on 2026-12-24 creates a booking conflict!)
+    [
+      ['booking_id','created_at','booking_status','event_id','customer_name','customer_contact','customer_phone','channel','package_type','phone_asset_id','lens_asset_id','pickup_time','return_time','payment_status','amount_received','return_status','file_transfer_status','drive_link','damage_fee','staff_note','event_name','event_date','customer_id','package_price'],
+      ['BK-20261224-01','2026-12-09','confirmed','EVT-BOOKED','Secret Customer','@secret_line','0891234567','LINE','phone_only','P1','','','','paid','1290','','','','','','Booked Day Show','2026-12-24','C9','1290']
+    ]
+  ];
+
+  // 1) Scenario C: KK_TELEGRAM_BOT_TOKEN is missing -> candidates still persist durably in queue; Owner-Hidden is skipped!
+  const envNoToken = { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT };
+  await assert.rejects(
+    () => GrowthBot.handleCronTask(
+      {
+        task: 'scan_events',
+        candidates: [
+          { event_name: 'Owner Hidden Show', event_date: '2026-12-22', venue: 'Paragon Hall' },
+          { event_name: 'Conflict Date Fanmeet', event_date: '2026-12-24', venue: 'Union Hall', source_url: 'https://www.thaiticketmajor.com/performance/demo.html' }
+        ]
+      },
+      { env: envNoToken, store, now: NOW_BKK, renderPngFn: fakePng, readValuesBatchFn: async () => govTables }
+    ),
+    err => err && err.code === 'TELEGRAM_TOKEN_MISSING' && err.persisted_count === 1
+  );
+
+  const queuedAfterOutage = await store.listQueue({ kind: 'scan_event', status: 'pending' });
+  assert.equal(queuedAfterOutage.length, 1, 'Candidate must survive Telegram outage in durable queue');
+  assert.equal(queuedAfterOutage[0].event_name, 'Conflict Date Fanmeet');
+  assert.equal(queuedAfterOutage[0].meta.booking_conflict, true);
+  assert.equal(queuedAfterOutage[0].telegram_message_id, undefined);
+
+  // 2) Telegram token restored -> next scan_events delivers the pending backlog without duplicating!
+  const envFull = {
+    KK_TELEGRAM_BOT_TOKEN: '123456:LIVE_TOKEN',
+    KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT
+  };
+  const tg = makeFakeTg();
+  const recoveryRun = await GrowthBot.handleCronTask(
+    { task: 'scan_events', candidates: [] },
+    { env: envFull, store, tg, now: NOW_BKK, renderPngFn: fakePng, readValuesBatchFn: async () => govTables }
+  );
+  assert.equal(recoveryRun.persisted, 0);
+  assert.equal(recoveryRun.sent, 1, 'Unsent pending candidate must be delivered automatically on recovery');
+  const recoveredItem = queuedAfterOutage[0];
+  assert.ok(recoveredItem.telegram_message_id);
+
+  // 3) Scenario D (Event Approval): s:approve requires explicit confirmation when booking conflict exists on date, then verifies readback!
+  let gasCreated = false;
+  const firstApprove = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-conf', data: `s:approve:${recoveredItem.id}`, message: { chat: { id: OWNER_CHAT }, message_id: recoveredItem.telegram_message_id } } },
+    {
+      env: envFull,
+      store,
+      tg,
+      now: NOW_BKK,
+      readValuesBatchFn: async () => govTables,
+      createEventFn: async () => { gasCreated = true; return { ok: true, event_id: 'EVT-20261224-NEW' }; }
+    }
+  );
+  assert.equal(firstApprove.action, 's:booking_conflict_confirm_required');
+  assert.equal(gasCreated, false, 'Must not write to GAS before owner confirms booking-date conflict');
+
+  const postCreateGovTables = [
+    [
+      ...govTables[0],
+      ['EVT-20261224-NEW','Conflict Date Fanmeet','2026-12-24','Union Hall','','open','TRUE','','OK']
+    ],
+    govTables[1]
+  ];
+  const forceApprove = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-force', data: `s:force:${recoveredItem.id}`, message: { chat: { id: OWNER_CHAT }, message_id: recoveredItem.telegram_message_id } } },
+    {
+      env: envFull,
+      store,
+      tg,
+      now: NOW_BKK,
+      readValuesBatchFn: async () => (gasCreated ? postCreateGovTables : govTables),
+      createEventFn: async () => { gasCreated = true; return { ok: true, event_id: 'EVT-20261224-NEW' }; }
+    }
+  );
+  assert.equal(forceApprove.action, 's:approve');
+  assert.equal(forceApprove.readback_verified, true);
+
+  // 4) Scenario D (X Publish Revalidation): scheduled post blocked if storefront event becomes full/hidden before publish!
+  const promoItem = await store.upsertItem({
+    kind: 'promo_x',
+    status: 'scheduled',
+    dedup_key: 'promo:EVT-20261215-SOLD:2026-12-09',
+    event_id: 'EVT-20261215-SOLD',
+    event_name: 'Sold Out Show',
+    event_date: '2026-12-15',
+    min_price: 690,
+    caption_text: 'Draft caption',
+    scheduled_for: '2026-12-09T10:00:00.000Z'
+  });
+  let xPublishedCount = 0;
+  const soldOutTables = sampleAlertTables();
+  soldOutTables[2][1] = ['EVT-20261215-SOLD','Sold Out Show','15/12/2026','IMPACT Arena','','','0','0','full','show',''];
+  const blockedCron = await GrowthBot.handleCronTask(
+    { task: 'post_scheduled' },
+    {
+      env: envFull,
+      store,
+      tg,
+      now: new Date('2026-12-09T12:30:00Z'),
+      renderPngFn: fakePng,
+      readValuesBatchFn: async () => soldOutTables,
+      publishXFn: async () => { xPublishedCount++; return { ok: true, post_id: '1', post_url: 'https://x.com/1' }; }
+    }
+  );
+  assert.equal(xPublishedCount, 0, 'Must never publish sold-out/hidden event to X');
+  assert.equal(blockedCron.results[0].skipped_conflict, 'EVENT_HIDDEN_OR_FULL');
+  assert.equal((await store.getById(promoItem.id)).status, 'skipped');
+
+  // 5) Scenario E (Emergency Pause + PII Redaction on /bookings):
+  const bookingsTables = [
+    govTables[1], // contains customer_name='Secret Customer', contact='@secret_line', phone='0891234567' with missing pickup_time <=7d? Let's set date to 2026-12-12
+    [['event_id','event_name','event_date','venue','poster_image_url','event_status','active_on_web','event_note','data_health']],
+    sampleAlertTables()[2],
+    sampleAlertTables()[3]
+  ];
+  bookingsTables[0][1] = ['BK-20261212-99','2026-12-09','confirmed','EVT-NEAR','Secret Customer','','0891234567','LINE','phone_only','','','','','unpaid','0','','','','','','Near Show','2026-12-12','C9','1290'];
+  await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: OWNER_CHAT }, text: '/bookings' } },
+    { env: envFull, store, tg, now: NOW_BKK, readValuesBatchFn: async () => bookingsTables }
+  );
+  const lastBookingMsg = tg.log[tg.log.length - 1].text;
+  assert.match(lastBookingMsg, /BK-20261212-99/);
+  assert.doesNotMatch(lastBookingMsg, /0891234567|Secret Customer/, 'Telegram summary must redact customer PII');
+
+  await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: OWNER_CHAT }, text: '/pause' } },
+    { env: envFull, store, tg, now: NOW_BKK }
+  );
+  assert.equal((await store.getPauseState()).paused, true);
+  const pausedCron = await GrowthBot.handleCronTask(
+    { task: 'promo_radar' },
+    { env: envFull, store, tg, now: NOW_BKK }
+  );
+  assert.equal(pausedCron.paused, true);
+
+  await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: OWNER_CHAT }, text: '/resume' } },
+    { env: envFull, store, tg, now: NOW_BKK }
+  );
+  assert.equal((await store.getPauseState()).paused, false);
+});
+
+test('Independent Review P1 Guards: same-day published promo cannot be overwritten, s:approve fails closed on governance error, transient revalidation error releases lock, and EN/TH captions fit <=280 weighted chars', async () => {
+  const store = makeMemoryStore();
+  const tg = makeFakeTg();
+  const fakePng = async () => Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  const env = {
+    KK_TELEGRAM_BOT_TOKEN: '123456:LIVE_TOKEN',
+    KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT
+  };
+
+  // 1) P1-1: Same-day published promo_x row is never reset to pending on repeat /promo
+  const publishedRow = await store.upsertItem({
+    kind: 'promo_x',
+    status: 'published',
+    dedup_key: 'promo:EVT-20261215-OPEN:2026-12-09',
+    event_id: 'EVT-20261215-OPEN',
+    event_name: 'Winter Showcase Bangkok',
+    event_date: '2026-12-15',
+    x_post_id: '777',
+    x_post_url: 'https://x.com/KK_PhoneRental/status/777'
+  });
+  const repeatPromo = await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: OWNER_CHAT }, text: '/promo' } },
+    { env, store, tg, now: NOW_BKK, readValuesBatchFn: async () => sampleAlertTables(), renderPngFn: fakePng }
+  );
+  assert.equal(repeatPromo.already_committed, true);
+  assert.equal((await store.getById(publishedRow.id)).status, 'published', 'Published row must never be overwritten back to pending');
+  assert.equal((await store.getById(publishedRow.id)).x_post_id, '777');
+
+  // 2) P1-2: s:approve fails closed before createEventViaGas when governance reader throws
+  const scanRow = await store.upsertItem({
+    kind: 'scan_event',
+    status: 'pending',
+    dedup_key: 'scan:2026-12-28|failclosedshow',
+    event_name: 'Fail Closed Show',
+    event_date: '2026-12-28',
+    venue: 'IMPACT Arena'
+  });
+  let gasCalledOnGovFailure = false;
+  const govFailApprove = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-govfail', data: `s:approve:${scanRow.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 301 } } },
+    {
+      env,
+      store,
+      tg,
+      now: NOW_BKK,
+      readValuesBatchFn: async () => { throw new Error('GAS read timeout'); },
+      createEventFn: async () => { gasCalledOnGovFailure = true; return { ok: true, event_id: 'EVT-BAD' }; }
+    }
+  );
+  assert.equal(govFailApprove.action, 's:governance_read_failed');
+  assert.equal(gasCalledOnGovFailure, false, 'Must fail closed and never create event when governance read errors');
+
+  // 3) P1-3: Transient error in revalidatePromoItemBeforePublish releases executing_lock and preserves scheduled status
+  const schedRow = await store.upsertItem({
+    kind: 'promo_x',
+    status: 'scheduled',
+    dedup_key: 'promo:EVT-20261218-SCHED:2026-12-09',
+    event_id: 'EVT-20261218-SCHED',
+    event_name: 'Scheduled Show',
+    event_date: '2026-12-18',
+    caption_text: 'Scheduled caption',
+    scheduled_for: '2026-12-09T10:00:00.000Z'
+  });
+  const transientCron = await GrowthBot.handleCronTask(
+    { task: 'post_scheduled' },
+    {
+      env,
+      store,
+      tg,
+      now: new Date('2026-12-09T12:30:00Z'),
+      renderPngFn: fakePng,
+      readValuesBatchFn: async () => { throw new Error('Transient Sheets 503'); },
+      publishXFn: async () => ({ ok: true, post_id: '1', post_url: 'https://x.com/1' })
+    }
+  );
+  assert.equal(transientCron.results[0].retry_deferred, true);
+  const afterTransient = await store.getById(schedRow.id);
+  assert.equal(afterTransient.status, 'scheduled', 'Scheduled item must remain scheduled for next cron retry');
+  assert.equal(afterTransient.meta.executing_lock, null, 'executing_lock must be released on transient revalidation failure');
+
+  // 4) P1-4: EN and multi-tier pre-2027 TH captions stay <= 280 X weighted chars without mid-word slice corruption
+  const heavyEvent = {
+    event_id: 'EVT-20261220-VERY-LONG-IDENTIFIER-BANGKOK',
+    event_name: 'THE GRAND INTERNATIONAL SUPER LONG CONCERT & FANMEETING FESTIVAL ENCORE IN BANGKOK 2026',
+    event_date: '2026-12-20',
+    venue: 'Rajamangala National Stadium Hua Mak Bang Kapi Bangkok',
+    min_price: 590,
+    open_packages: [
+      { model_group: 'VIVO_X300_PRO', lens_group: 'NONE', price: 590, available_count: 1 },
+      { model_group: 'VIVO_X300_PRO', lens_group: 'LENS_200MM', price: 690, available_count: 1 },
+      { model_group: 'VIVO_X500_PRO_MAX', lens_group: 'NONE', price: 1290, available_count: 1 },
+      { model_group: 'VIVO_X500_PRO_MAX', lens_group: 'LENS_200MM', price: 1490, available_count: 1 },
+      { model_group: 'VIVO_X500_PRO_MAX', lens_group: 'LENS_400MM', price: 1790, available_count: 1 }
+    ]
+  };
+  for (const lang of ['en', 'th']) {
+    for (const variantIndex of [0, 1, 2]) {
+      const cap = XPublisher.buildPromoCaption(heavyEvent, { lang, variantIndex });
+      const wlen = XPublisher.estimateXWeightedLength(cap);
+      assert.ok(wlen <= 280, `Expected ${lang} variant ${variantIndex} <= 280 weighted chars, got ${wlen}`);
+    }
+  }
+});
+
+test('Wave 2 — IMPACT Official .md Concert Calendar parser, External Demand Scorer, and Manifest metadata', async () => {
+  const sampleMd = [
+    '# Concert Calendar - IMPACT Exhibition Management',
+    '[![JASP.ER TEMPTATION CONCERT](/media/com_eventbooking/images/thumbs/1110-jasper banner 2026.webp)](/en/visitors/event-calendar?task=view_event&event_id=98765)',
+    '#### [JASP.ER TEMPTATION CONCERT](/en/visitors/event-calendar?task=view_event&event_id=98765)',
+    '18-20 December 2026',
+    'IMPACT Arena',
+    '',
+    '[![SUMMER FANCON BANGKOK](/media/com_eventbooking/images/thumbs/1111-fancon.webp)](/en/visitors/event-calendar?task=view_event&event_id=98766)',
+    '#### [SUMMER FANCON BANGKOK](/en/visitors/event-calendar?task=view_event&event_id=98766)',
+    '15 January 2027',
+    'Thunder Dome'
+  ].join('\n');
+
+  const parsed = EventScanner.parseImpactConcertMarkdown(sampleMd, NOW_BKK);
+  assert.equal(parsed.length, 4, '18-20 Dec range (3 dates) + 15 Jan (1 date) = 4 dated candidates');
+  assert.deepEqual(parsed.slice(0, 3).map(c => c.event_date), ['2026-12-18', '2026-12-19', '2026-12-20']);
+  assert.equal(
+    parsed[0].poster_url,
+    'https://www.impact.co.th/media/com_eventbooking/images/thumbs/1110-jasper%20banner%202026.webp',
+    'Spaces in IMPACT poster paths must be percent-encoded safely'
+  );
+  assert.equal(parsed[0].source_confidence, 'VERIFIED_OFFICIAL_VENUE');
+  assert.equal(parsed[0].demand_tier, 'PRIORITY', 'IMPACT Arena concert must score PRIORITY under 6-signal external demand model');
+  assert.ok(parsed[0].demand_score >= 75, `Expected IMPACT Arena demand_score >= 75, got ${parsed[0].demand_score}`);
+  assert.equal(parsed[3].event_type, 'FAN_CONCERT');
+  assert.equal(parsed[3].recommended_packages.x300_pro, undefined, 'Jan 2027 recommendations must sunset vivo X300 Pro');
+  assert.equal(EventScanner.parseSingleThaiOrEnDate('30 Feb 2027'), '', 'Invalid Gregorian date 30 Feb must be rejected');
+
+  const headingDateMd = [
+    '[![18 Dec 2026 Live Special](/media/p.webp)](/en/visitors/event-calendar?task=view_event&event_id=999)',
+    '#### [18 Dec 2026 Live Special](/en/visitors/event-calendar?task=view_event&event_id=999)',
+    '22 December 2026',
+    'IMPACT Arena'
+  ].join('\n');
+  const headingParsed = EventScanner.parseImpactConcertMarkdown(headingDateMd, NOW_BKK);
+  assert.equal(headingParsed.length, 1);
+  assert.equal(headingParsed[0].event_date, '2026-12-22', 'Must not mistake date in markdown heading for the actual event date line');
+  assert.equal(headingParsed[0].venue, 'IMPACT Arena');
+
+  const manifest = await EventScanner.scanWithManifest({
+    now: NOW_BKK,
+    fetchImpl: async url => {
+      const u = String(url);
+      if (u.includes('impact.co.th')) return { ok: true, status: 200, text: async () => sampleMd };
+      return { ok: false, status: 503, text: async () => '' };
+    }
+  });
+  assert.equal(manifest.schema_version, 'KK_GROWTH_SCAN_MANIFEST_V2');
+  assert.ok(manifest.ultra_deep_universe_sources >= 60);
+  assert.equal(manifest.demand_model_version, 'KK_ULTRA_DEEP_EXTERNAL_DEMAND_V2');
+  assert.equal(manifest.coverage_status, 'PARTIAL_SOURCE_DEGRADED');
+  assert.notEqual(manifest.coverage_status, 'FULL_COVERAGE');
+});
+
+test('Wave 2 — GAS contract fixes: createEventViaGas sends poster_url and upsertEventOverrideViaGas validates bounds', async () => {
+  const gasPayloads = [];
+  const env = {
+    KK_ADMIN_SCRIPT_URL: 'https://script.google.com/macros/s/test-exec/exec',
+    KK_ADMIN_API_KEY: 'synthetic-gas-key'
+  };
+  const fakeGasFetch = async (_url, init) => {
+    gasPayloads.push(JSON.parse(init.body));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, data: { event_id: 'EVT-20261218-JASPER-ARENA' } })
+    };
+  };
+
+  const created = await GrowthBot.createEventViaGas(
+    {
+      event_name: 'JASP.ER TEMPTATION CONCERT',
+      event_date: '2026-12-18',
+      venue: 'IMPACT Arena',
+      poster_url: 'https://www.impact.co.th/media/poster.webp',
+      source_url: 'https://www.impact.co.th/event/98765',
+      event_price_overrides: [{ template_id: 'TPL-VIVO-X500-PRO-MAX-PHONE', override_price: 1290 }]
+    },
+    { env, fetchImpl: fakeGasFetch }
+  );
+  assert.equal(created.ok, true);
+  assert.equal(created.event_id, 'EVT-20261218-JASPER-ARENA');
+  assert.equal(gasPayloads[0].action, 'createEvent');
+  assert.equal(gasPayloads[0].poster_url, 'https://www.impact.co.th/media/poster.webp', 'Code.gs kkApiCreateEvent_ requires payload.poster_url');
+  assert.equal(gasPayloads[0].poster_image_url, 'https://www.impact.co.th/media/poster.webp');
+  assert.equal(gasPayloads[0].event_price_overrides.length, 1);
+
+  const upserted = await GrowthBot.upsertEventOverrideViaGas(
+    {
+      event_id: 'EVT-20261218-JASPER-ARENA',
+      template_id: 'TPL-VIVO-X500-PRO-MAX-PHONE',
+      override_price: 1190,
+      override_note: 'Telegram Pricing Approval'
+    },
+    { env, fetchImpl: fakeGasFetch }
+  );
+  assert.equal(upserted.ok, true);
+  assert.equal(upserted.override_price, 1190);
+  assert.equal(gasPayloads[1].action, 'upsertEventOverride');
+  assert.equal(gasPayloads[1].override_price, 1190);
+
+  await assert.rejects(
+    () => GrowthBot.upsertEventOverrideViaGas({ event_id: 'EVT-1', template_id: 'TPL-1', override_price: 99 }, { env, fetchImpl: fakeGasFetch }),
+    err => err && err.code === 'PRICING_OVERRIDE_INVALID'
+  );
+});
+
+test('Wave 2 — Keyword Promo Lookup, Creative Style Switcher, Weekly Calendar PNG/X Publish, Pricing Approval, and Revenue PII Redaction', async () => {
+  const GrowthStore = require('../server/kk-growth-store.js');
+  const store = makeMemoryStore();
+  const tg = makeFakeTg();
+  const env = {
+    KK_TELEGRAM_BOT_TOKEN: '123456:SYNTHETIC_TEST_TOKEN',
+    KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT,
+    GOOGLE_SHEET_ID: 'sheet-wave2'
+  };
+
+  const tables = [
+    [
+      ['booking_id','created_at','booking_status','event_id','customer_name','customer_contact','customer_phone','channel','package_type','phone_asset_id','lens_asset_id','pickup_time','return_time','payment_status','amount_received','return_status','file_transfer_status','drive_link','damage_fee','staff_note','event_name','event_date','customer_id','package_price'],
+      ['BK-01','2026-12-01','completed','EVT-20261205-DONE','คุณสมศรี ลับมาก','@secret_line_handle','0891234567','LINE','Vivo X500 Pro Max','PH-01','','10:00','22:00','paid','1290','returned','sent','','0','','Past December Show','2026-12-05','CUST-01','1290'],
+      ['BK-02','2026-12-08','confirmed','EVT-20261220-JASPER','คุณสมชาย ปิดบัง','@hidden_contact','0819876543','LINE','Vivo X500 Pro Max + 200mm','PH-02','LN-01','11:00','23:00','deposit','500','pending','pending','','0','','JASP.ER TEMPTATION CONCERT','2026-12-20','CUST-02','1490'],
+      ['BK-03','2026-12-08','cancelled','EVT-20261215-OPEN','คุณยกเลิก','@cancel_user','0820001111','LINE','Vivo X500 Pro Max','','','','','cancelled','999','','','','0','','Winter Showcase Bangkok','2026-12-15','CUST-03','999']
+    ],
+    [
+      ['event_id','event_name','event_date','venue','poster_image_url','event_status','active_on_web','event_note','data_health'],
+      ['EVT-20261215-OPEN','Winter Showcase Bangkok','2026-12-15','Union Hall','','open','TRUE','','OK'],
+      ['EVT-20261218-JASPER','JASP.ER TEMPTATION CONCERT','2026-12-18','IMPACT Arena','','open','TRUE','','OK'],
+      ['EVT-20261220-JASPER','JASP.ER TEMPTATION CONCERT DAY 2','2026-12-20','IMPACT Arena','','open','TRUE','','OK']
+    ],
+    [
+      ['event_id','event_name','event_date_text','venue','poster_image_url','event_note','available_phone_count','available_lens_count','booking_status_for_web','action_for_web','line_message_template'],
+      ['EVT-20261215-OPEN','Winter Showcase Bangkok','15/12/2026','Union Hall','','','2','2','open','show',''],
+      ['EVT-20261218-JASPER','JASP.ER TEMPTATION CONCERT','18/12/2026','IMPACT Arena','','','2','2','open','show','']
+    ],
+    [
+      ['package_id','event_id','package_type','model_group','model_display','lens_group','lens_display','price','available_count','package_status','sort_order','web_note','raw_available_count','use_case'],
+      ['PKG-1','EVT-20261215-OPEN','phone_only','VIVO_X500_PRO_MAX','Vivo X500 Pro Max','NONE','','990','2','available','1','','2',''],
+      ['PKG-2','EVT-20261218-JASPER','phone_only','VIVO_X500_PRO_MAX','Vivo X500 Pro Max','NONE','','1090','2','available','1','','2','']
+    ]
+  ];
+  const readBatch = async () => tables;
+
+  // 1) Thai NL keyword promo lookup ("ขอภาพโปรโมตงาน Jasper") + Creative Style Switcher (p:style:<id>)
+  const kwPromo = await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: OWNER_CHAT }, text: 'ขอภาพโปรโมตงาน Jasper' } },
+    { env, store, tg, now: NOW_BKK, readValuesBatchFn: readBatch }
+  );
+  assert.equal(kwPromo.sent, true);
+  assert.equal(kwPromo.event_id, 'EVT-20261218-JASPER', 'Keyword lookup must match Jasper directly rather than index 0');
+
+  const styleRes = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-style', message: { chat: { id: OWNER_CHAT }, message_id: 101 }, data: `p:style:${kwPromo.item_id}` } },
+    { env, store, tg, now: NOW_BKK, readValuesBatchFn: readBatch }
+  );
+  assert.equal(styleRes.ok, true);
+  assert.equal(styleRes.template_style, 'spotlight');
+  const styledRow = await store.getById(kwPromo.item_id);
+  assert.equal(styledRow.meta.template_style, 'spotlight');
+  assert.equal(styledRow.meta.creative_version, 2);
+
+  // 2) Weekly Calendar 1080x1350 PNG + p:lang/p:regen calendar preservation + X Publish live caption refresh
+  const calRes = await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: OWNER_CHAT }, text: '/calendar' } },
+    { env, store, tg, now: NOW_BKK, readValuesBatchFn: readBatch }
+  );
+  assert.equal(calRes.ok, true);
+  assert.equal(calRes.sent, true);
+  assert.equal(calRes.event_count, 2);
+
+  // p:lang on weekly_calendar must use buildWeeklyCalendarCaption (not single-event buildPromoCaption)
+  const calLang = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-cal-lang', message: { chat: { id: OWNER_CHAT }, message_id: 103 }, data: `p:lang:${calRes.item_id}` } },
+    { env, store, tg, now: NOW_BKK, readValuesBatchFn: readBatch }
+  );
+  assert.equal(calLang.ok, true);
+  assert.equal(calLang.lang, 'en');
+  const calItem = await store.getById(calRes.item_id);
+  assert.match(calItem.caption_text, /Open Concert Slots/);
+  assert.ok(XPublisher.estimateXWeightedLength(calItem.caption_text) <= 280);
+
+  // Heavy CJK/emoji weekly calendar caption must never exceed 280 weighted chars
+  const cjkCalendarCap = XPublisher.buildWeeklyCalendarCaption([
+    { event_date: '2026-12-15', event_name: '✨🎤 도경수 아시아 투어 콘서트 방콕 스페셜 앙코르 2026 🎶✨' },
+    { event_date: '2026-12-18', event_name: '🔥🎸 세븐틴 월드투어 방콕 라자망갈라 스타디움 라이브 🔥🎸' },
+    { event_date: '2026-12-20', event_name: '💜🌟 엔시티 드림 더 드림 쇼 방콕 임팩트 아레나 스페셜 🌟💜' },
+    { event_date: '2026-12-25', event_name: '🎄🎁 크리스마스 팬미팅 페스티벌 방콕 아이콘시암 홀 🎁🎄' }
+  ], { lang: 'th' });
+  assert.ok(XPublisher.estimateXWeightedLength(cjkCalendarCap) <= 280);
+
+  let publishedCalendarBytes = 0;
+  let publishedCalendarCaption = '';
+  // Simulate Winter Showcase getting booked before p:post -> live revalidation must refresh caption too!
+  const tablesAfterWinterBooked = [
+    [
+      ...tables[0],
+      ['BK-NEW','2026-12-09','confirmed','EVT-20261215-OPEN','ลูกค้าใหม่','@new','0831112222','LINE','Vivo X500 Pro Max','PH-01','','10:00','22:00','paid','990','','','','0','','Winter Showcase Bangkok','2026-12-15','CUST-09','990']
+    ],
+    tables[1],
+    tables[2],
+    tables[3]
+  ];
+  const calPub = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-cal-pub', message: { chat: { id: OWNER_CHAT }, message_id: calItem.telegram_message_id }, data: `p:post:${calItem.id}` } },
+    {
+      env,
+      store,
+      tg,
+      now: NOW_BKK,
+      readValuesBatchFn: async () => tablesAfterWinterBooked,
+      publishXFn: async ({ caption, pngBuffer }) => {
+        publishedCalendarCaption = caption;
+        publishedCalendarBytes = pngBuffer.length;
+        assert.equal(pngBuffer.subarray(0, 4).toString('hex'), '89504e47');
+        return { ok: true, post_id: 'x-cal-1', post_url: 'https://x.com/KK_PhoneRental/status/x-cal-1', media_attached: true };
+      }
+    }
+  );
+  assert.equal(calPub.ok, true);
+  assert.ok(publishedCalendarBytes > 15000, 'Published Weekly Calendar PNG must be a real rendered PNG buffer');
+  assert.doesNotMatch(publishedCalendarCaption, /Winter Showcase/, 'Live-revalidated calendar caption must drop newly booked date');
+  assert.match(publishedCalendarCaption, /JASP\.ER/);
+
+  // 3) Pricing Intelligence Card (/pricing Jasper) -> canonical 3-competitor median distinct from 1290 preset -> 5-digit reject -> 1190 edit -> preserve existing 04_Event_Overrides columns
+  const prcRes = await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: OWNER_CHAT }, text: '/pricing Jasper' } },
+    {
+      env,
+      store,
+      tg,
+      now: NOW_BKK,
+      readValuesBatchFn: readBatch,
+      competitorScanFn: async () => ({
+        evidence: [
+          { competitor_id: 'minibestt', event_key: 'EVT-20261218-JASPER', event_date: '2026-12-18', template_id: 'TPL-VIVO-X500-PRO-MAX-PHONE', package_type: 'PHONE_ONLY', exact_event: true, source_verified: true, price: 1150, source_url: 'https://x.com/minibestt/status/101' },
+          { competitor_id: 'fundaybuddy', event_key: 'EVT-20261218-JASPER', event_date: '2026-12-18', template_id: 'TPL-VIVO-X500-PRO-MAX-PHONE', package_type: 'PHONE_ONLY', exact_event: true, source_verified: true, price: 1200, source_url: 'https://x.com/fundaybuddy/status/102' },
+          { competitor_id: 'fejay4rent', event_key: 'EVT-20261218-JASPER', event_date: '2026-12-18', template_id: 'TPL-VIVO-X500-PRO-MAX-PHONE', package_type: 'PHONE_ONLY', exact_event: true, source_verified: true, price: 1250, source_url: 'https://x.com/fejay4rent/status/103' }
+        ]
+      })
+    }
+  );
+  assert.equal(prcRes.ok, true);
+  assert.equal(prcRes.recommended_price, 1200, 'Must use verified 3-competitor exact-event median (1200) rather than 1290 Arena preset');
+  const prcRowBefore = await store.getById(prcRes.item_id);
+  assert.equal(prcRowBefore.meta.competitor_samples, 3);
+  assert.equal(prcRowBefore.meta.pricing_source, 'EXACT_EVENT_MEDIAN');
+
+  // 5-digit price reply (12000) must be rejected, NEVER truncated to 1200!
+  const badPriceEdit = await GrowthBot.handleTelegramUpdate(
+    {
+      message: {
+        chat: { id: OWNER_CHAT },
+        reply_to_message: { message_id: prcRowBefore.telegram_message_id },
+        text: '12000'
+      }
+    },
+    { env, store, tg, now: NOW_BKK }
+  );
+  assert.equal(badPriceEdit.ok, false);
+  assert.equal(badPriceEdit.action, 'pricing_reply_invalid');
+
+  const editRes = await GrowthBot.handleTelegramUpdate(
+    {
+      message: {
+        chat: { id: OWNER_CHAT },
+        reply_to_message: { message_id: prcRowBefore.telegram_message_id },
+        text: '1190'
+      }
+    },
+    { env, store, tg, now: NOW_BKK }
+  );
+  assert.equal(editRes.action, 'reply_price_updated');
+  assert.equal(editRes.override_price, 1190);
+
+  // prc:approve MUST fail closed if no governance reader is configured
+  let unconfiguredOverrideCalled = false;
+  const noReaderApprove = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-prc-noreader', message: { chat: { id: OWNER_CHAT }, message_id: prcRowBefore.telegram_message_id }, data: `prc:approve:${prcRes.item_id}` } },
+    {
+      env,
+      store,
+      tg,
+      now: NOW_BKK,
+      upsertOverrideFn: async () => { unconfiguredOverrideCalled = true; return { ok: true }; }
+    }
+  );
+  assert.equal(noReaderApprove.ok, false);
+  assert.equal(noReaderApprove.action, 'prc:owner_lock_reader_unconfigured');
+  assert.equal(unconfiguredOverrideCalled, false);
+
+  let appliedOverride = null;
+  const govBatchWithExistingOverrides = async () => [
+    tables[1], // 01_Events
+    tables[0], // 00_Master_Booking
+    [
+      ['event_id','template_id','override_price','active_override','override_note','sort_order_override','use_case_override'],
+      ['EVT-20261218-JASPER','TPL-VIVO-X500-PRO-MAX-PHONE','1090','FALSE','Keep hidden until ready','15','ซูมเวที IMPACT ชัด']
+    ]
+  ];
+  const approvePrc = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-prc', message: { chat: { id: OWNER_CHAT }, message_id: prcRowBefore.telegram_message_id }, data: `prc:approve:${prcRes.item_id}` } },
+    {
+      env,
+      store,
+      tg,
+      now: NOW_BKK,
+      readValuesBatchFn: govBatchWithExistingOverrides,
+      upsertOverrideFn: async payload => {
+        appliedOverride = payload;
+        return Object.assign({ ok: true }, payload);
+      }
+    }
+  );
+  assert.equal(approvePrc.ok, true);
+  assert.equal(appliedOverride.event_id, 'EVT-20261218-JASPER');
+  assert.equal(appliedOverride.template_id, 'TPL-VIVO-X500-PRO-MAX-PHONE');
+  assert.equal(appliedOverride.override_price, 1190);
+  assert.equal(appliedOverride.active_override, false, 'Must preserve existing active_override=FALSE');
+  assert.equal(appliedOverride.sort_order_override, 15, 'Must preserve existing sort_order_override');
+  assert.equal(appliedOverride.use_case_override, 'ซูมเวที IMPACT ชัด', 'Must preserve existing use_case_override');
+
+  // Verify real GrowthStore HTTP query isolates dedup_key=like.promo:* from pricing:* rows
+  const storeUrls = [];
+  const realStore = GrowthStore.createGrowthStore({
+    env: { KK_INBOX_SUPABASE_URL: 'https://example.supabase.co', KK_INBOX_SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_test' },
+    fetchImpl: async url => {
+      storeUrls.push(String(url));
+      return { ok: true, status: 200, text: async () => '[]' };
+    }
+  });
+  await realStore.listQueue({ kind: 'promo_x', status: 'pending' });
+  await realStore.listDueScheduled(NOW_BKK.toISOString(), 5);
+  await realStore.listRecentPublishedEventIds(5);
+  for (const u of storeUrls) {
+    assert.match(u, /dedup_key=like\.promo:\*/, `Expected promo:* isolation filter in ${u}`);
+  }
+
+  // 4) Revenue & Profit Report (/revenue) excludes cancelled bookings, reads 02_Assets, and redacts 100% of customer PII
+  const digestBatch = async () => [
+    tables[0],
+    tables[1],
+    [
+      ['asset_id','asset_type','model_group','serial_no','status','notes','rentable_now'],
+      ['PH-01','phone','VIVO_X500_PRO_MAX','SN1','available','','TRUE'],
+      ['PH-02','phone','VIVO_X500_PRO_MAX','SN2','available','','TRUE'],
+      ['PH-REPAIR','phone','VIVO_X500_PRO_MAX','SN9','repair','In service','FALSE'],
+      ['LN-01','lens','LENS_200MM','SN3','available','','TRUE'],
+      ['LN-HOLD','lens','LENS_400MM','SN4','available','Hold','FALSE'],
+      ['PH-OLD','phone','VIVO_X300_PRO','SN0','inactive','','FALSE']
+    ],
+    [['model_group','model_display','total_units','active_units','note']]
+  ];
+  const revRes = await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: OWNER_CHAT }, text: 'ขอรายงานกำไรเดือนนี้' } },
+    { env, store, tg, now: NOW_BKK, digestReadValuesBatchFn: digestBatch }
+  );
+  assert.equal(revRes.ok, true);
+  assert.equal(revRes.month_completed_revenue, 1290);
+  assert.equal(revRes.month_active_quoted, 1490, 'Cancelled 999 THB booking must never be counted as revenue');
+  assert.equal(revRes.active_phones, 2);
+  assert.equal(revRes.active_lenses, 1);
+
+  const lastTgMsg = tg.log[tg.log.length - 1].text;
+  assert.doesNotMatch(
+    lastTgMsg,
+    /สมศรี|สมชาย|0891234567|0819876543|0820001111|secret_line_handle|hidden_contact/,
+    'Owner Telegram revenue report must redact 100% of customer PII'
+  );
 });

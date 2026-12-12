@@ -163,13 +163,89 @@ async function publishToX({ caption, pngBuffer = null, env = process.env, fetchI
   };
 }
 
+function estimateXWeightedLength(input = '') {
+  const withTco = String(input || '').replace(/https?:\/\/\S+/gi, 'x'.repeat(23));
+  let total = 0;
+  for (const ch of withTco) {
+    const cp = ch.codePointAt(0) || 0;
+    // Emoji / astral planes and CJK wide ranges count as 2 in X weighted text; Thai (0E00-0E7F) & Latin count as 1.
+    if (
+      cp >= 0x1F000 ||
+      (cp >= 0x2600 && cp <= 0x27BF) ||
+      (cp >= 0x2E80 && cp <= 0x9FFF) ||
+      (cp >= 0xAC00 && cp <= 0xD7AF) ||
+      (cp >= 0xF900 && cp <= 0xFAFF)
+    ) {
+      total += 2;
+    } else if (cp !== 0xFE0F && cp !== 0x200D) {
+      total += 1;
+    }
+  }
+  return total;
+}
+
+function clipText(s, maxChars) {
+  const clean = text(s).replace(/\s+/g, ' ');
+  if (clean.length <= maxChars) return clean;
+  return `${clean.slice(0, Math.max(1, maxChars - 1))}…`;
+}
+
+function formatOpenPackagePriceLines(event = {}, normDate = '') {
+  const rawPkgs = Array.isArray(event.open_packages)
+    ? event.open_packages
+    : (Array.isArray(event.meta && event.meta.open_packages) ? event.meta.open_packages : []);
+  const allowX300 = !normDate || normDate < '2027-01-01';
+
+  let x300Phone = null;
+  let x300Lens = null;
+  let x500Phone = null;
+  let x500Lens200 = null;
+  let x500Lens400 = null;
+
+  for (const p of rawPkgs) {
+    if (!p || Number(p.available_count) <= 0 || !(Number(p.price) > 0)) continue;
+    const price = Number(p.price);
+    const modelHay = `${p.model_group || ''} ${p.model_display || ''} ${p.package_id || ''}`.toLowerCase();
+    const lensHay = `${p.lens_group || ''} ${p.lens_display || ''} ${p.package_type || ''} ${p.package_id || ''}`.toLowerCase();
+    const hasLens = /lens|200|400|bundle|เลนส์/.test(lensHay) && !/none|^phone_only$/i.test(text(p.lens_group));
+
+    if (/x\s*300/.test(modelHay)) {
+      if (!allowX300) continue; // Owner Policy: sunset vivo X300 Pro from Jan 2027 onwards
+      if (hasLens) x300Lens = x300Lens === null ? price : Math.min(x300Lens, price);
+      else x300Phone = x300Phone === null ? price : Math.min(x300Phone, price);
+    } else if (/x\s*500/.test(modelHay)) {
+      if (/400/.test(lensHay)) x500Lens400 = x500Lens400 === null ? price : Math.min(x500Lens400, price);
+      else if (/200/.test(lensHay) || hasLens) x500Lens200 = x500Lens200 === null ? price : Math.min(x500Lens200, price);
+      else x500Phone = x500Phone === null ? price : Math.min(x500Phone, price);
+    }
+  }
+
+  const lines = [];
+  if (x300Phone !== null || x300Lens !== null) {
+    const parts = [];
+    if (x300Phone !== null) parts.push(`vivo X300 Pro ${x300Phone.toLocaleString('en-US')}฿`);
+    if (x300Lens !== null) parts.push(`${x300Phone !== null ? 'พร้อมเลนส์' : 'vivo X300 Pro+เลนส์'} ${x300Lens.toLocaleString('en-US')}฿`);
+    lines.push(`📸 ${parts.join(' | ')}`);
+  }
+  if (x500Phone !== null || x500Lens200 !== null || x500Lens400 !== null) {
+    if (x500Phone !== null) lines.push(`📸 vivo X500 Pro Max ${x500Phone.toLocaleString('en-US')}฿`);
+    const lensParts = [];
+    if (x500Lens200 !== null) lensParts.push(`+200mm ${x500Lens200.toLocaleString('en-US')}฿`);
+    if (x500Lens400 !== null) lensParts.push(`+400mm ${x500Lens400.toLocaleString('en-US')}฿`);
+    if (lensParts.length) {
+      lines.push(x500Phone !== null ? lensParts.join(' | ') : `📸 vivo X500 Pro Max ${lensParts.join(' | ')}`);
+    }
+  }
+  return lines;
+}
+
 function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
   const en = String(lang || 'th').toLowerCase() === 'en';
   const eid = text(event.event_id);
-  const name = text(event.event_name || eid || 'Concert');
+  const rawName = text(event.event_name || eid || 'Concert');
   const normDate = normalizeDateKey(event.event_date || event.event_date_text);
   const dateDisplay = normDate ? formatShortDayMonth(normDate) : text(event.event_date || event.event_date_text || '-');
-  const venue = text(event.venue || 'Bangkok');
+  const venue = clipText(event.venue || 'Bangkok', 28);
   const minPrice = Number(event.min_price) || 0;
   const shareUrl = eid
     ? `${SITE_ORIGIN}/event/${encodeURIComponent(eid)}${en ? '?lang=en' : ''}`
@@ -179,38 +255,198 @@ function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
   if (en) {
     const priceStr = minPrice > 0 ? `From ${minPrice.toLocaleString('en-US')} THB/day` : 'Check live packages';
     const hooks = [
-      'Capture every stage detail from any seat with Vivo X500 Pro Max + 200mm/400mm telephoto lens!',
-      'Still have open camera phone slots! Zero deposit, free insurance & quick venue handover.',
-      'Zoom crisp to the main stage without buying a camera — pick up & return right at the venue.'
+      'Zoom crisp from any seat with Vivo X500 Pro Max + 200mm/400mm lens!',
+      'Open slots available! Zero deposit, free insurance & venue handover.',
+      'Capture stage moments clearly — venue pickup & 30-day free Drive.'
     ];
+    const assembleEn = ({ titleMax = 48, venueMax = 24, compact = false } = {}) => {
+      const vEn = clipText(event.venue || 'Bangkok', venueMax);
+      if (compact) {
+        return [
+          '📱 KK Phone Rental | Concert Phone',
+          `🎤 ${clipText(rawName, titleMax)}`,
+          `📅 ${dateDisplay} ✅ Open · ${vEn}`,
+          `💰 ${priceStr} · Zero deposit`,
+          `👉 ${shareUrl}`,
+          '#ConcertBangkok #VivoX500ProMax'
+        ].join('\n');
+      }
+      return [
+        '📱 KK Phone Rental | Concert Phone',
+        `🎤 ${clipText(rawName, titleMax)}`,
+        `📅 ${dateDisplay} ✅ Open · 📍 ${vEn}`,
+        `💰 ${priceStr} · Zero deposit`,
+        hooks[idx],
+        `👉 Book: ${shareUrl}`,
+        '#ConcertBangkok #PhoneRentalBKK #VivoX500ProMax'
+      ].join('\n');
+    };
+    for (const cfg of [
+      { titleMax: 48, venueMax: 24, compact: false },
+      { titleMax: 28, venueMax: 18, compact: false },
+      { titleMax: 32, venueMax: 18, compact: true },
+      { titleMax: 16, venueMax: 12, compact: true }
+    ]) {
+      const candEn = assembleEn(cfg);
+      if (estimateXWeightedLength(candEn) <= 280) return candEn;
+    }
     return [
-      '📱 KK Phone Rental | Concert Phone Rental',
-      `🎤 ${name}`,
-      `📅 ${dateDisplay} · 📍 ${venue}`,
-      `💰 ${priceStr} (No deposit · 30-day free Google Drive)`,
-      '',
-      hooks[idx],
-      `👉 Book / Check live slots: ${shareUrl}`,
-      '#ConcertBangkok #PhoneRentalBKK #VivoX500ProMax'
+      '📱 KK Phone Rental',
+      `🎤 ${clipText(rawName, 20)} (${dateDisplay})`,
+      `💰 ${priceStr}`,
+      shareUrl
     ].join('\n');
   }
 
-  const priceStr = minPrice > 0 ? `เริ่ม ${minPrice.toLocaleString('en-US')}฿/วัน` : 'เช็กราคาหน้าเว็บ';
+  const pkgLines = formatOpenPackagePriceLines(event, normDate);
+  const fallbackPriceLine = minPrice > 0
+    ? `📸 vivo X500 Pro Max เริ่ม ${minPrice.toLocaleString('en-US')}฿`
+    : '📸 vivo X500 Pro Max เช็กราคาหน้าเว็บ';
+  const priceBlock = pkgLines.length ? pkgLines : [fallbackPriceLine];
+
   const hooks = [
-    'ดอยแค่ไหนก็ซูมชัดถึงหน้าเวที! Vivo X500 Pro Max + เลนส์ซูม 200mm/400mm คิวยังว่างค่ะ',
-    'ยังว่างรับจองอยู่นะคะ ฟรีประกันเครื่อง ไม่มีมัดจำ พร้อมรับ-คืนหน้างาน + สอนตั้งค่าก่อนเข้างาน',
-    'เก็บโมเมนต์เมนแบบคมชัดทุกช็อต ไม่ต้องซื้อเครื่องใหม่ ถ่ายเสร็จอัปโหลดขึ้น Google Drive ให้ฟรี 30 วัน'
+    'ดอยแค่ไหนก็ซูมชัดถึงหน้าเวที!',
+    'คิวยังว่าง ตั้งค่าถ่ายคอนให้ครบก่อนเข้างาน',
+    'เก็บโมเมนต์เมนคมชัดทุกช็อต ซูม 200mm/400mm'
   ];
+
+  const assembleTh = ({ titleMax = 48, venueMax = 28, tier = 'full' } = {}) => {
+    const vShort = clipText(event.venue || 'Bangkok', venueMax);
+    if (tier === 'minimal') {
+      return [
+        '📱 KK Phone Rental | #เช่ามือถือ',
+        `🎤 ${clipText(rawName, titleMax)} (${dateDisplay} ✅ ว่าง)`,
+        ...priceBlock.slice(0, 2),
+        shareUrl,
+        '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน·Drive30วัน'
+      ].join('\n');
+    }
+    if (tier === 'ultra_compact') {
+      return [
+        '📱 KK Phone Rental | #เช่ามือถือ',
+        `🎤 ${clipText(rawName, titleMax)}`,
+        ...priceBlock,
+        `${dateDisplay} ✅ ว่าง · ${vShort}`,
+        hooks[idx].slice(0, 22),
+        shareUrl,
+        '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน·Drive30วัน·ลด40/100'
+      ].join('\n');
+    }
+    const lines = [
+      '📱 KK Phone Rental | #เช่ามือถือ',
+      `🎤 ${clipText(rawName, titleMax)}`,
+      ...priceBlock,
+      `📅 ${dateDisplay} ✅ ว่าง · 📍 ${vShort}`,
+      hooks[idx],
+      `👉 จอง: ${shareUrl}`
+    ];
+    if (tier === 'full') {
+      lines.push(
+        '💙 ฟอล X ฟรีประกันเครื่อง·ไม่มีมัดจำ',
+        '📱 รับ–คืนหน้างาน · ☁️ Drive ฟรี 30 วัน',
+        '🎁 ลูกค้าใหม่ลด40 / ลูกค้าเก่ามีรีวิวลด100',
+        '#เช่ามือถือคอนเสิร์ต #VivoX500ProMax'
+      );
+    } else {
+      lines.push(
+        '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน',
+        '☁️ Drive30วัน · 🎁 ใหม่ลด40/เก่าลด100'
+      );
+    }
+    return lines.join('\n');
+  };
+
+  for (const cfg of [
+    { titleMax: 48, venueMax: 28, tier: 'full' },
+    { titleMax: 34, venueMax: 22, tier: 'compact' },
+    { titleMax: 24, venueMax: 16, tier: 'ultra_compact' },
+    { titleMax: 16, venueMax: 12, tier: 'minimal' }
+  ]) {
+    const candidate = assembleTh(cfg);
+    if (estimateXWeightedLength(candidate) <= 280) return candidate;
+  }
   return [
     '📱 KK Phone Rental | #เช่ามือถือ',
-    `🎤 ${name}`,
-    `📅 ${dateDisplay} · 📍 ${venue}`,
-    `💰 ${priceStr} · ไม่มีมัดจำ · รับ-คืนหน้างาน`,
-    '',
-    hooks[idx],
-    `👉 เช็กคิวว่าง / จองเลย: ${shareUrl}`,
-    '#เช่ามือถือคอนเสิร์ต #เช่ามือถือไปคอน #VivoX500ProMax'
+    `🎤 ${clipText(rawName, 18)} (${dateDisplay} ✅ ว่าง)`,
+    fallbackPriceLine,
+    shareUrl
   ].join('\n');
+}
+
+function buildWeeklyCalendarCaption(candidates = [], { lang = 'th', variantIndex = 0 } = {}) {
+  const en = String(lang || 'th').toLowerCase() === 'en';
+  const allRows = (Array.isArray(candidates) ? candidates : []).slice(0, 4);
+  const vIdx = ((Number(variantIndex) || 0) % 3 + 3) % 3;
+  if (en) {
+    const enHeaders = [
+      '📱 KK Phone Rental | Open Concert Slots',
+      '🎤 KK Phone Rental | Upcoming Open Lineup',
+      '✨ KK Phone Rental | Concert Camera Phones Ready'
+    ];
+    const buildEn = (rowLimit, maxName) => [
+      enHeaders[vIdx],
+      ...allRows.slice(0, rowLimit).map(c => {
+        const d = normalizeDateKey(c.event_date) ? formatShortDayMonth(normalizeDateKey(c.event_date)) : '-';
+        return `• ${d}: ${clipText(c.event_name, maxName)}`;
+      }),
+      'Zero deposit · Venue handover · 30-day Drive',
+      `👉 Book: ${SITE_ORIGIN}/?lang=en`,
+      '#ConcertBangkok #VivoX500ProMax'
+    ].join('\n');
+    for (const rLim of [allRows.length, 3, 2, 1].filter((n, i, a) => n > 0 && a.indexOf(n) === i)) {
+      for (const m of [30, 22, 16, 10, 6]) {
+        const out = buildEn(rLim, m);
+        if (estimateXWeightedLength(out) <= 280) return out;
+      }
+    }
+    return [enHeaders[vIdx], 'Zero deposit · Venue handover', `${SITE_ORIGIN}/?lang=en`].join('\n');
+  }
+  const thHeaders = [
+    '📱 KK Phone Rental | อัปเดตคิวว่าง #เช่ามือถือ',
+    '🎤 KK Phone Rental | ตารางงานคิวว่างพร้อมจอง #เช่ามือถือ',
+    '✨ KK Phone Rental | รวมงานคอนเสิร์ตคิวว่าง #เช่ามือถือ'
+  ];
+  const buildTh = (rowLimit, maxName) => [
+    thHeaders[vIdx],
+    ...allRows.slice(0, rowLimit).map(c => {
+      const d = normalizeDateKey(c.event_date) ? formatShortDayMonth(normalizeDateKey(c.event_date)) : '-';
+      return `• ${d} ${clipText(c.event_name, maxName)} ✅ว่าง`;
+    }),
+    '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน·Drive30วัน',
+    '🎁 ใหม่ลด40 / เก่ามีรีวิวลด100',
+    `👉 จอง: ${SITE_ORIGIN}/`
+  ].join('\n');
+  for (const rLim of [allRows.length, 3, 2, 1].filter((n, i, a) => n > 0 && a.indexOf(n) === i)) {
+    for (const m of [28, 20, 14, 10, 6]) {
+      const out = buildTh(rLim, m);
+      if (estimateXWeightedLength(out) <= 280) return out;
+    }
+  }
+  return [thHeaders[0], '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน', `👉 ${SITE_ORIGIN}/`].join('\n');
+}
+
+function buildDailyPostingPlan(candidates = [], { recentEventIds = new Set(), slots } = {}) {
+  const XPostingPlan = require('./kk-x-posting-plan');
+  const recentSet = recentEventIds instanceof Set
+    ? recentEventIds
+    : new Set((Array.isArray(recentEventIds) ? recentEventIds : []).map(text).filter(Boolean));
+
+  const mapped = (Array.isArray(candidates) ? candidates : [])
+    .filter(c => c && !c.has_active_booking_on_date)
+    .map(c => ({
+      event: text(c.event_name || c.event_id),
+      event_id: text(c.event_id),
+      event_date: text(c.event_date),
+      venue: text(c.venue),
+      min_price: Number(c.min_price) || 0,
+      verified_event: true,
+      event_is_today: Number(c.days_away) === 0,
+      event_is_tomorrow: Number(c.days_away) === 1,
+      days_to_event: Number.isFinite(Number(c.days_away)) ? Number(c.days_away) : 7,
+      recent_posted_hours_ago: recentSet.has(text(c.event_id)) ? 6 : 72
+    }));
+
+  return XPostingPlan.plan({ candidates: mapped, slots });
 }
 
 // Compute the next Bangkok Prime Time slot (19:30, 21:00, 22:30 ICT).
@@ -253,7 +489,11 @@ module.exports = {
   checkXAuthStatus,
   tryUploadMediaV2,
   publishToX,
+  estimateXWeightedLength,
+  formatOpenPackagePriceLines,
   buildPromoCaption,
+  buildWeeklyCalendarCaption,
+  buildDailyPostingPlan,
   nextBangkokPrimeSlot,
   _clearTokenCache
 };

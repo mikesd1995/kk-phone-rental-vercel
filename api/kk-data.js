@@ -610,9 +610,77 @@ module.exports = async function handler(req, res) {
 
   const bypassCache = lineTestConfigured || isTrue(requestQueryValue(req, '_fresh'));
   const cacheEnv = bypassCache ? null : feedCacheStore();
-  const cacheKey = cacheEnv
-    ? [sheetId, sheet, range, showPast ? '1' : '0', requirePrivate ? '1' : '0', privateState.authMode, corePrivateStrict ? coreState.transport : 'legacy'].join('|')
+  const cacheKeyFor = (sh, rg) => cacheEnv
+    ? [sheetId, sh, rg, showPast ? '1' : '0', requirePrivate ? '1' : '0', privateState.authMode, corePrivateStrict ? coreState.transport : 'legacy'].join('|')
     : '';
+  const cacheKey = cacheKeyFor(sheet, range);
+
+  const storeProjectedInCache = (key, projected) => {
+    if (!cacheEnv || !key) return;
+    if (cacheEnv.store.size >= FEED_CACHE_MAX_ENTRIES && !cacheEnv.store.has(key)) {
+      const oldestKey = cacheEnv.store.keys().next().value;
+      if (oldestKey !== undefined) cacheEnv.store.delete(oldestKey);
+    }
+    cacheEnv.store.set(key, projected);
+  };
+
+  // Single-flight dual-tab batch prefetch: when strict Apps Script private reader is active
+  // on compact storefront feeds (script.js sends compact=1 for 08_Web_Ready!A4:K + 09_Web_Packages!A4:N),
+  // coalesce both feeds into ONE privateCoreReadBatch GAS RPC to eliminate competing cold GAS locks
+  // while keeping non-compact standalone staging/diagnostic single-range callers on privateCoreRead.
+  const isCompactStorefrontQuery = isTrue(requestQueryValue(req, 'compact'));
+  const canDualBatch = Boolean(
+    isCompactStorefrontQuery &&
+    cacheEnv &&
+    hasPrivateReader &&
+    corePrivateStrict &&
+    coreState.transport === 'apps-script' &&
+    !showPast &&
+    !eventShareId &&
+    !sitemapMode &&
+    ((sheet === '08_Web_Ready' && range === 'A4:K') || (sheet === '09_Web_Packages' && range === 'A4:N')) &&
+    typeof CorePrivacy.readCsvBatch === 'function'
+  );
+  const dualBatchInflightKey = canDualBatch
+    ? ['dual-batch', sheetId, privateState.authMode, coreState.transport].join('|')
+    : '';
+
+  const runDualBatchPrefetch = async () => {
+    const batchItems = [
+      { sheet: '08_Web_Ready', range: 'A4:K' },
+      { sheet: '09_Web_Packages', range: 'A4:N' }
+    ];
+    const upstreamStarted = Date.now();
+    const csvList = await CorePrivacy.readCsvBatch({ sheetId, items: batchItems });
+    const upstreamMs = Date.now() - upstreamStarted;
+    if (!Array.isArray(csvList) || csvList.length !== 2 || !csvList[0] || !csvList[1]) {
+      throw new Error('BATCH_EMPTY');
+    }
+    const outBySheet = {};
+    for (let i = 0; i < batchItems.length; i++) {
+      const item = batchItems[i];
+      const projectStarted = Date.now();
+      const singlePass = projectPublicFeedSinglePass(item.sheet, csvList[i], { showPast: false });
+      const projectMs = Date.now() - projectStarted;
+      if (singlePass.invalidSchema || singlePass.invalidProjection) {
+        throw new Error('BATCH_PROJECTION_INVALID');
+      }
+      const projected = {
+        ok: true,
+        text: singlePass.text,
+        source: 'private-owner-apps-script',
+        dropped: singlePass.dropped,
+        redacted: singlePass.redacted,
+        pastDropped: singlePass.pastDropped,
+        upstreamMs,
+        projectMs,
+        ts: Date.now()
+      };
+      storeProjectedInCache(cacheKeyFor(item.sheet, item.range), projected);
+      outBySheet[item.sheet] = projected;
+    }
+    return outBySheet;
+  };
 
   const fetchAndProject = async () => {
     const upstreamStarted = Date.now();
@@ -683,8 +751,7 @@ module.exports = async function handler(req, res) {
     return projected;
   };
 
-  const runCoalesced = () => {
-    if (!cacheEnv || !cacheKey) return fetchAndProject();
+  const runSingleFlight = () => {
     let pending = cacheEnv.inflight.get(cacheKey);
     if (!pending) {
       pending = fetchAndProject().finally(() => {
@@ -693,6 +760,25 @@ module.exports = async function handler(req, res) {
       cacheEnv.inflight.set(cacheKey, pending);
     }
     return pending;
+  };
+
+  const runCoalesced = () => {
+    if (!cacheEnv || !cacheKey) return fetchAndProject();
+    if (canDualBatch && dualBatchInflightKey) {
+      let batchPending = cacheEnv.inflight.get(dualBatchInflightKey);
+      if (!batchPending) {
+        batchPending = runDualBatchPrefetch().finally(() => {
+          if (cacheEnv.inflight.get(dualBatchInflightKey) === batchPending) {
+            cacheEnv.inflight.delete(dualBatchInflightKey);
+          }
+        });
+        cacheEnv.inflight.set(dualBatchInflightKey, batchPending);
+      }
+      return batchPending
+        .then(bySheet => (bySheet && bySheet[sheet]) ? bySheet[sheet] : runSingleFlight())
+        .catch(() => runSingleFlight());
+    }
+    return runSingleFlight();
   };
 
   let result;

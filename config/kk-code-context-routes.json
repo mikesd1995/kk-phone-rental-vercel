@@ -8,6 +8,49 @@
   },
   "routes": [
     {
+      "id": "growth_studio",
+      "priority": 15,
+      "full_regression_required": false,
+      "keywords": [
+        "growth studio",
+        "telegram growth",
+        "kk-telegram-growth",
+        "promo card",
+        "x publisher",
+        "kk_growth_queue",
+        "telegram command center",
+        "KK_TELEGRAM_BOT_TOKEN",
+        "promo_radar",
+        "post_scheduled",
+        "scan_events"
+      ],
+      "files": [
+        "api/kk-telegram-growth.js",
+        "server/kk-telegram-growth-bot.js",
+        "server/kk-growth-store.js",
+        "server/kk-promo-card-renderer.js",
+        "server/kk-x-publisher.js",
+        "server/kk-x-oauth.js",
+        "server/kk-agent-alert-hub.js",
+        "scripts/kk-growth-event-scanner.js",
+        "scripts/register-telegram-growth-webhook.js",
+        "supabase/migrations/20261209162000_kk_growth_studio_queue.sql"
+      ],
+      "tests": [
+        "tests/kk-telegram-growth-studio.test.js",
+        "tests/kk-agent-alert-hub.test.js",
+        "tests/kk-x-posting-plan.test.js"
+      ],
+      "skills": [
+        ".agents/skills/kk-code-change/SKILL.md",
+        ".agents/skills/kk-code-review/SKILL.md",
+        ".agents/skills/kk-supabase-migration/SKILL.md"
+      ],
+      "docs": [
+        "docs/X_POSTING_PLAN_DEFAULT_AGENT_2026-10-02.md"
+      ]
+    },
+    {
       "id": "owner_finite_acceptance",
       "priority": 20,
       "full_regression_required": true,

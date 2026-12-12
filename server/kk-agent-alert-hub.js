@@ -41,20 +41,67 @@ function parseAlertCommand(input) {
   return null;
 }
 
-function extractSocialPromoCandidates({ webReadyValues, webPackagesValues, now = new Date(), windowDays = 14 }) {
+function isX300SunsetViolated(dateKey, pkg = {}) {
+  if (!dateKey || dateKey < '2027-01-01') return false;
+  const hay = `${pkg.model_group || ''} ${pkg.model_display || ''} ${pkg.package_id || ''}`;
+  return /x\s*300/i.test(hay);
+}
+
+function extractActiveBookingCountsByDate({ bookingsValues = [], eventsValues = [] } = {}) {
+  const eventDates = {};
+  for (const e of tableToObjects(eventsValues)) {
+    if (e.event_id) eventDates[e.event_id] = normalizeDateKey(e.event_date);
+  }
+  const counts = new Map();
+  for (const b of tableToObjects(bookingsValues)) {
+    const status = String(b.booking_status || '').toLowerCase();
+    if (!ACTIVE_STATUSES.has(status)) continue;
+    const dateKey = normalizeDateKey(b.event_date) || eventDates[b.event_id] || '';
+    if (!dateKey) continue;
+    counts.set(dateKey, (counts.get(dateKey) || 0) + 1);
+  }
+  return counts;
+}
+
+function extractSocialPromoCandidates({
+  webReadyValues,
+  webPackagesValues,
+  bookingsValues = [],
+  eventsValues = [],
+  excludeBookedDates = false,
+  now = new Date(),
+  windowDays = 14
+}) {
   const todayKey = bangkokDateKey(now, 0);
+  const bookingCountsByDate = extractActiveBookingCountsByDate({ bookingsValues, eventsValues });
   const pkgByEvent = new Map();
   for (const p of tableToObjects(webPackagesValues)) {
     const eid = p.event_id;
     if (!eid) continue;
+    const eventDateHint = eid.match(/^EVT-(\d{4})(\d{2})(\d{2})-/)
+      ? `${eid.slice(4, 8)}-${eid.slice(8, 10)}-${eid.slice(10, 12)}`
+      : '';
     const status = String(p.package_status || '').toLowerCase();
     const avail = Number(String(p.available_count || '0').replace(/,/g, '')) || 0;
     const price = Number(String(p.price || '0').replace(/,/g, '')) || 0;
+    const sortOrder = Number(String(p.sort_order || '99').replace(/,/g, '')) || 99;
     if (status === 'hidden' || status === 'full' || avail <= 0) continue;
+    if (eventDateHint && isX300SunsetViolated(eventDateHint, p)) continue;
     let entry = pkgByEvent.get(eid);
-    if (!entry) { entry = { minPrice: Infinity, openPackages: 0 }; pkgByEvent.set(eid, entry); }
+    if (!entry) { entry = { minPrice: Infinity, openPackages: 0, packages: [] }; pkgByEvent.set(eid, entry); }
     entry.openPackages++;
     if (price > 0 && price < entry.minPrice) entry.minPrice = price;
+    entry.packages.push({
+      package_id: text(p.package_id),
+      package_type: text(p.package_type),
+      model_group: text(p.model_group),
+      model_display: text(p.model_display),
+      lens_group: text(p.lens_group),
+      lens_display: text(p.lens_display),
+      price,
+      available_count: avail,
+      sort_order: sortOrder
+    });
   }
 
   const candidates = [];
@@ -68,13 +115,22 @@ function extractSocialPromoCandidates({ webReadyValues, webPackagesValues, now =
     const daysAway = dateDiffDays(todayKey, dateKey);
     if (daysAway === null || daysAway < 0 || daysAway > windowDays) continue;
 
+    const activeBookingsOnDate = bookingCountsByDate.get(dateKey) || 0;
+    if (excludeBookedDates && activeBookingsOnDate > 0) continue;
+
     const phones = Number(String(ev.available_phone_count || '0').replace(/,/g, '')) || 0;
     const lenses = Number(String(ev.available_lens_count || '0').replace(/,/g, '')) || 0;
     const pkgInfo = pkgByEvent.get(eid);
     if (phones <= 0 && lenses <= 0) continue;
-    if (pkgByEvent.size > 0 && !pkgInfo) continue;
+    const openPackages = pkgInfo
+      ? pkgInfo.packages
+          .filter(pkg => !isX300SunsetViolated(dateKey, pkg))
+          .sort((a, b) => a.sort_order - b.sort_order || a.price - b.price)
+      : [];
+    if (pkgByEvent.size > 0 && !openPackages.length) continue;
 
-    const minPrice = pkgInfo && Number.isFinite(pkgInfo.minPrice) ? pkgInfo.minPrice : 0;
+    const computedMin = openPackages.reduce((m, x) => (x.price > 0 && x.price < m ? x.price : m), Infinity);
+    const minPrice = Number.isFinite(computedMin) ? computedMin : 0;
     const shareUrl = `${SITE_ORIGIN}/event/${encodeURIComponent(eid)}`;
     candidates.push({
       event_id: eid,
@@ -82,9 +138,15 @@ function extractSocialPromoCandidates({ webReadyValues, webPackagesValues, now =
       event_date: dateKey,
       days_away: daysAway,
       venue: ev.venue || '',
+      poster_url: text(ev.poster_image_url),
       available_phones: phones,
       available_lenses: lenses,
+      phones,
+      lenses,
       min_price: minPrice,
+      open_packages: openPackages,
+      has_active_booking_on_date: activeBookingsOnDate > 0,
+      active_bookings_on_date: activeBookingsOnDate,
       share_url: shareUrl
     });
   }
@@ -217,9 +279,49 @@ async function fetchAlertDataset({ env = process.env, now = new Date(), readValu
 
   return {
     today_key: bangkokDateKey(now, 0),
-    social_candidates: extractSocialPromoCandidates({ webReadyValues, webPackagesValues, now }),
+    bookings_values: bookingsValues,
+    events_values: eventsValues,
+    web_ready_values: webReadyValues,
+    web_packages_values: webPackagesValues,
+    social_candidates: extractSocialPromoCandidates({
+      webReadyValues,
+      webPackagesValues,
+      bookingsValues,
+      eventsValues,
+      now
+    }),
     risk_bookings: extractRiskBookings({ bookingsValues, eventsValues, now }),
     drive_expiry: extractDriveExpiryItems({ bookingsValues, eventsValues, now })
+  };
+}
+
+// Fast 2-tab reader (08_Web_Ready + 09_Web_Packages only, zero PII/master-booking read)
+// for public Promo Card PNG rendering and lightweight availability revalidation.
+async function fetchPublicPromoDataset({ env = process.env, now = new Date(), windowDays = 210, readValuesBatchFn, readValuesFn } = {}) {
+  const sheetId = text(env.GOOGLE_SHEET_ID || DEFAULT_SHEET_ID);
+  const items = [
+    { sheet: '08_Web_Ready', range: 'A4:K' },
+    { sheet: '09_Web_Packages', range: 'A4:N' }
+  ];
+
+  let tables;
+  if (typeof readValuesBatchFn === 'function') {
+    tables = await readValuesBatchFn({ sheetId, items, env });
+  } else if (typeof readValuesFn === 'function') {
+    tables = await Promise.all(items.map(it => readValuesFn({ sheetId, sheet: it.sheet, range: it.range, env })));
+  } else if (CorePrivacy.state(env).transport === 'apps-script') {
+    tables = await CorePrivacy.readValuesBatch({ sheetId, items, env });
+  } else {
+    tables = await Promise.all(items.map(it => CorePrivacy.readValues({ sheetId, sheet: it.sheet, range: it.range, env })));
+  }
+
+  const webReadyValues = tables[0] || [];
+  const webPackagesValues = tables[1] || [];
+  return {
+    today_key: bangkokDateKey(now, 0),
+    web_ready_values: webReadyValues,
+    web_packages_values: webPackagesValues,
+    social_candidates: extractSocialPromoCandidates({ webReadyValues, webPackagesValues, now, windowDays })
   };
 }
 
@@ -453,11 +555,14 @@ function buildMorningAlertStrip({ risks = [], driveItems = [], socialCandidates 
 }
 
 module.exports = {
+  isX300SunsetViolated,
+  extractActiveBookingCountsByDate,
   parseAlertCommand,
   extractSocialPromoCandidates,
   extractRiskBookings,
   extractDriveExpiryItems,
   fetchAlertDataset,
+  fetchPublicPromoDataset,
   agentHubQuickReplies,
   buildSocialPromoFlex,
   buildRiskAlertsFlex,

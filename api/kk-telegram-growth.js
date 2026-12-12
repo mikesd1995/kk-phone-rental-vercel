@@ -83,16 +83,21 @@ module.exports = async function handler(req, res) {
       return json(res, 400, { ok: false, error: 'Invalid event_id' });
     }
     try {
-      const ds = await AlertHub.fetchAlertDataset({ env });
+      const ds = await AlertHub.fetchPublicPromoDataset({ env });
       const found = (ds.social_candidates || []).find(c => c.event_id === eventId);
+      if (!found) {
+        return json(res, 404, { ok: false, error: 'Event not available for promotion' });
+      }
       const png = await PromoCard.renderPromoCardPng({
         eventId,
+        posterUrl: (found && found.poster_url) || '',
         eventName: (found && found.event_name) || eventId,
         eventDate: found ? formatDateDisplay(found.event_date) : '',
         venue: (found && found.venue) || 'Bangkok',
         minPrice: Number(found && found.min_price) || 0,
-        phones: Number(found && found.phones) || 0,
-        lenses: Number(found && found.lenses) || 0,
+        phones: Number(found && (found.available_phones ?? found.phones)) || 0,
+        lenses: Number(found && (found.available_lenses ?? found.lenses)) || 0,
+        daysAway: found && Number.isFinite(Number(found.days_away)) ? Number(found.days_away) : null,
         lang,
         env
       });
@@ -155,7 +160,14 @@ module.exports = async function handler(req, res) {
       return json(res, 200, Object.assign({ ok: true }, result));
     } catch (err) {
       console.error('[kk-telegram-growth:cron]', err && err.message ? err.message : 'failed');
-      return json(res, 500, { ok: false, error_code: text(err && err.code) || 'CRON_TASK_FAILED', error: text(err && err.message).slice(0, 220) });
+      const errBody = {
+        ok: false,
+        error_code: text(err && err.code) || 'CRON_TASK_FAILED',
+        error: text(err && err.message).slice(0, 220)
+      };
+      if (Number.isFinite(err && err.persisted_count)) errBody.persisted_to_queue = err.persisted_count;
+      if (Number.isFinite(err && err.pending_delivery_count)) errBody.pending_delivery = err.pending_delivery_count;
+      return json(res, 500, errBody);
     }
   }
 

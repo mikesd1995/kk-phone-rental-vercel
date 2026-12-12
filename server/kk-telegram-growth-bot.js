@@ -1,11 +1,11 @@
 'use strict';
 
-// KK Phone Rental — Telegram Growth Studio Bot (Direct to Vercel, zero Make.com, ฿0/mo)
+// KK Phone Rental — Telegram Growth Studio Bot & Owner Command Center (Direct to Vercel, zero Make.com, ฿0/mo)
 // Strictly owner-locked (KK_OWNER_TELEGRAM_CHAT_ID + X-Telegram-Bot-Api-Secret-Token).
 // Flows:
-//   1. Promo Image + Caption Studio -> 1-tap Post Now / Prime Time Queue / Regen / TH-EN / Reply-to-edit
-//   2. Auto Event Discovery Radar -> 1-tap Approve to 01_Events (via GAS createEvent) -> 1-tap Promo
-//   3. Scheduled Prime Time X Poster + X OAuth Health Check
+//   1. Promo Image + Caption Studio -> Revalidated 1-tap Post Now / Prime Time Queue / Regen / TH-EN / Reply-to-edit
+//   2. Auto Event Discovery Radar -> Durable Queue Persistence BEFORE Telegram -> Owner Lock & Booking Conflict Guard -> GAS createEvent + Readback
+//   3. Scheduled Prime Time X Poster + Live Storefront Revalidation + Content Planner + Emergency Pause (/pause, /resume)
 
 const crypto = require('node:crypto');
 const AlertHub = require('./kk-agent-alert-hub');
@@ -13,15 +13,22 @@ const PromoCard = require('./kk-promo-card-renderer');
 const XPublisher = require('./kk-x-publisher');
 const GrowthStore = require('./kk-growth-store');
 const CorePrivacy = require('./core-sheet-private-reader');
+const EventVisibilityGuard = require('./event-visibility-owner-guard');
+const DailyDigest = require('./line-daily-owner-digest');
+const CompetitorScanner = require('./kk-ultra-deep-competitor-price-scanner');
+const CommercialPrep = require('./kk-discovery-commercial-prep');
 const {
   bangkokDateKey,
   normalizeDateKey,
   formatDateDisplay,
+  formatShortDayMonth,
+  formatMonthDisplay,
   tableToObjects,
   clip
 } = require('./kk-bangkok-date-utils');
 
 const SITE_ORIGIN = 'https://kk-phone-rental.vercel.app';
+const ADMIN_OVERVIEW_URL = `${SITE_ORIGIN}/admin/app#overview`;
 const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
 const TG_API_BASE = 'https://api.telegram.org';
 
@@ -68,6 +75,52 @@ function normalizeEventFingerprint(name, dateKey) {
     .trim()
     .slice(0, 64);
   return `${normalizeDateKey(dateKey) || 'nodate'}|${normName}`;
+}
+
+function candidatePhones(c) {
+  return Number(c && (c.available_phones ?? c.phones ?? (c.meta && c.meta.phones))) || 0;
+}
+
+function candidateLenses(c) {
+  return Number(c && (c.available_lenses ?? c.lenses ?? (c.meta && c.meta.lenses))) || 0;
+}
+
+function withMetaPatch(existingMeta, eventName, patch = {}) {
+  const base = GrowthStore.appendAuditEntry(existingMeta, eventName);
+  return Object.assign(base, patch);
+}
+
+function isItemActivelyLocked(item) {
+  const lock = text(item && item.meta && item.meta.executing_lock);
+  if (!lock) return false;
+  const lockedAtMs = Date.parse(text(item && item.meta && item.meta.executing_locked_at));
+  return Number.isFinite(lockedAtMs) && (Date.now() - lockedAtMs) <= 5 * 60 * 1000;
+}
+
+async function checkSystemPaused(store, { failClosed = false } = {}) {
+  if (!store || typeof store.getPauseState !== 'function') return { paused: false };
+  try {
+    return await store.getPauseState();
+  } catch (_) {
+    return failClosed ? { paused: true, error: 'PAUSE_STATE_UNVERIFIED' } : { paused: false };
+  }
+}
+
+async function claimItemExecution(store, item, allowedStatuses = ['pending', 'scheduled'], lifecycleState = 'EXECUTING') {
+  if (!item || !item.id) return null;
+  if (store && typeof store.claimForExecution === 'function') {
+    return store.claimForExecution(item.id, allowedStatuses, { lifecycle_state: lifecycleState });
+  }
+  // Fallback for lightweight in-memory test stores without claimForExecution
+  if (!allowedStatuses.includes(text(item.status))) return null;
+  if (isItemActivelyLocked(item)) return null;
+  const lockId = crypto.randomUUID();
+  const nextMeta = withMetaPatch(item.meta, 'EXECUTION_CLAIMED', {
+    executing_lock: lockId,
+    executing_locked_at: new Date().toISOString(),
+    lifecycle_state: lifecycleState
+  });
+  return store.updateById(item.id, { meta: nextMeta });
 }
 
 function makeTelegramClient({ env = process.env, fetchImpl = fetch } = {}) {
@@ -167,41 +220,77 @@ function menuKeyboard() {
     inline_keyboard: [
       [
         { text: '🎨 ทำรูปโพสต์งานคิวว่าง', callback_data: 'menu:promo' },
-        { text: '📅 คิวรอโพสต์ X', callback_data: 'menu:queue' }
+        { text: '🗓️ รูปปฏิทินงานว่าง', callback_data: 'menu:calendar' }
       ],
       [
         { text: '🔍 งานใหม่รออนุมัติ', callback_data: 'menu:scans' },
-        { text: '📡 เช็กสถานะ X Token', callback_data: 'menu:xstatus' }
+        { text: '💰 ตรวจราคา / คู่แข่ง', callback_data: 'menu:pricing' }
+      ],
+      [
+        { text: '📅 คิว & ตารางโพสต์ X', callback_data: 'menu:queue' },
+        { text: '📊 รายได้ & กำไรเดือนนี้', callback_data: 'menu:revenue' }
+      ],
+      [
+        { text: '⚠️ คิวเสี่ยง / Booking', callback_data: 'menu:bookings' },
+        { text: '📡 สถานะระบบ & X', callback_data: 'menu:status' }
       ]
     ]
   };
 }
 
-function promoKeyboard(itemId, nextIdx = 1) {
+function promoKeyboard(itemId, nextIdx = 1, { isCalendar = false } = {}) {
+  const rows = [
+    [
+      { text: '🚀 โพสต์ลง X ทันที', callback_data: `p:post:${itemId}` },
+      { text: '⏰ คิวเวลาทอง', callback_data: `p:sched:${itemId}` }
+    ],
+    [
+      { text: '🔄 ร่างแคปชันใหม่', callback_data: `p:regen:${itemId}` },
+      { text: '🌐 สลับ TH/EN', callback_data: `p:lang:${itemId}` }
+    ]
+  ];
+  if (!isCalendar) {
+    rows.push([
+      { text: '🎨 สลับสไตล์การ์ด', callback_data: `p:style:${itemId}` },
+      { text: '⏭️ งานถัดไป', callback_data: `p:next:${nextIdx}` }
+    ]);
+    rows.push([{ text: '❌ ข้าม', callback_data: `p:skip:${itemId}` }]);
+  } else {
+    rows.push([{ text: '❌ ข้าม', callback_data: `p:skip:${itemId}` }]);
+  }
+  return { inline_keyboard: rows };
+}
+
+function pricingApprovalKeyboard(itemId) {
   return {
     inline_keyboard: [
       [
-        { text: '🚀 โพสต์ลง X ทันที', callback_data: `p:post:${itemId}` },
-        { text: '⏰ คิวเวลาทอง', callback_data: `p:sched:${itemId}` }
-      ],
-      [
-        { text: '🔄 ร่างแคปชันใหม่', callback_data: `p:regen:${itemId}` },
-        { text: '🌐 สลับ TH/EN', callback_data: `p:lang:${itemId}` }
-      ],
-      [
-        { text: '⏭️ งานถัดไป', callback_data: `p:next:${nextIdx}` },
-        { text: '❌ ข้าม', callback_data: `p:skip:${itemId}` }
+        { text: '✅ อนุมัติปรับราคาหน้าเว็บ', callback_data: `prc:approve:${itemId}` },
+        { text: '❌ คงราคาเดิม', callback_data: `prc:skip:${itemId}` }
       ]
     ]
   };
 }
 
-function scanApprovalKeyboard(itemId) {
+function scanApprovalKeyboard(itemId, { sourceUrl = '' } = {}) {
+  const rows = [
+    [
+      { text: '✅ อนุมัติขึ้นหน้าเว็บเลย', callback_data: `s:approve:${itemId}` },
+      { text: '❌ ข้ามงานนี้', callback_data: `s:skip:${itemId}` }
+    ]
+  ];
+  if (/^https:\/\//i.test(text(sourceUrl))) {
+    rows.push([{ text: '🔗 ดูหลักฐานต้นทาง', url: text(sourceUrl) }]);
+  }
+  return { inline_keyboard: rows };
+}
+
+function scanConflictConfirmKeyboard(itemId) {
   return {
     inline_keyboard: [
       [
-        { text: '✅ อนุมัติขึ้นหน้าเว็บเลย', callback_data: `s:approve:${itemId}` },
-        { text: '❌ ข้ามงานนี้', callback_data: `s:skip:${itemId}` }
+        { text: '⚠️ ยืนยันเปิดงาน (มี Booking วันนี้)', callback_data: `s:force:${itemId}` },
+        { text: '❌ ระงับงานนี้', callback_data: `s:skip:${itemId}` }
       ]
     ]
   };
@@ -213,17 +302,22 @@ async function createEventViaGas(candidate, { env = process.env, fetchImpl = fet
   if (!scriptUrl || !apiKey) {
     throw Object.assign(new Error('KK_ADMIN_SCRIPT_URL and KK_ADMIN_API_KEY are required'), { code: 'GAS_CONFIG_MISSING' });
   }
+  const poster = text(candidate.poster_url || candidate.poster_image_url);
   const payload = {
     action: 'createEvent',
     api_key: apiKey,
     event_name: text(candidate.event_name),
     event_date: normalizeDateKey(candidate.event_date) || text(candidate.event_date),
     venue: text(candidate.venue || 'Bangkok'),
-    poster_image_url: text(candidate.poster_url),
+    poster_url: poster,
+    poster_image_url: poster,
     status: 'open',
     active_on_web: true,
     note: clip(text(candidate.note || (candidate.source_url ? `Source: ${candidate.source_url}` : 'Approved via Telegram Growth Studio')), 240)
   };
+  if (Array.isArray(candidate.event_price_overrides) && candidate.event_price_overrides.length) {
+    payload.event_price_overrides = candidate.event_price_overrides;
+  }
   const res = await fetchImpl(scriptUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -241,17 +335,209 @@ async function createEventViaGas(candidate, { env = process.env, fetchImpl = fet
   return { ok: true, event_id: eventId, raw: body };
 }
 
-async function fetchLiveEventsIndex({ env = process.env, readValuesFn } = {}) {
+async function upsertEventOverrideViaGas(
+  { event_id, template_id, override_price, override_note = '', active_override, sort_order_override, use_case_override },
+  { env = process.env, fetchImpl = fetch } = {}
+) {
+  const scriptUrl = text(env.KK_ADMIN_SCRIPT_URL);
+  const apiKey = text(env.KK_ADMIN_API_KEY);
+  if (!scriptUrl || !apiKey) {
+    throw Object.assign(new Error('KK_ADMIN_SCRIPT_URL and KK_ADMIN_API_KEY are required'), { code: 'GAS_CONFIG_MISSING' });
+  }
+  const cleanEventId = text(event_id);
+  const cleanTemplateId = text(template_id);
+  const priceNum = Math.round(Number(override_price));
+  if (!cleanEventId || !cleanTemplateId || !Number.isFinite(priceNum) || priceNum < 300 || priceNum > 5000) {
+    throw Object.assign(new Error('Invalid event_id, template_id, or override_price (must be 300-5000 THB)'), { code: 'PRICING_OVERRIDE_INVALID' });
+  }
+  const payload = {
+    action: 'upsertEventOverride',
+    api_key: apiKey,
+    event_id: cleanEventId,
+    template_id: cleanTemplateId,
+    override_price: priceNum,
+    override_note: clip(text(override_note || 'Approved via Telegram Command Center'), 160)
+  };
+  if (active_override !== undefined) payload.active_override = active_override;
+  if (sort_order_override !== undefined && text(sort_order_override) !== '') payload.sort_order_override = Number(sort_order_override);
+  if (use_case_override !== undefined) payload.use_case_override = text(use_case_override);
+  const res = await fetchImpl(scriptUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    redirect: 'follow',
+    body: JSON.stringify(payload)
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body.ok === false) {
+    throw Object.assign(
+      new Error(`GAS upsertEventOverride failed (${res.status}): ${text(body.error || body.message).slice(0, 180)}`),
+      { code: 'GAS_UPSERT_OVERRIDE_FAILED', status: res.status }
+    );
+  }
+  return { ok: true, event_id: cleanEventId, template_id: cleanTemplateId, override_price: priceNum, raw: body };
+}
+
+function isRowOwnerHiddenOrClosed(row = {}) {
+  const active = EventVisibilityGuard.currentVisibility(row);
+  if (active === false) return true;
+  const status = text(row.event_status || row.status).toLowerCase();
+  if (['closed', 'hidden', 'locked', 'cancelled', 'archived'].includes(status)) return true;
+  const note = text(row.event_note || row.note);
+  if (/\b(?:OWNER_LOCK|OWNER_HIDDEN|TOMBSTONE_LOCKED|PERMANENT_CLOSE)\b/i.test(note)) return true;
+  return false;
+}
+
+async function fetchGovernanceContext({ env = process.env, readValuesFn, readValuesBatchFn, includeOverrides = false } = {}) {
   const sheetId = text(env.GOOGLE_SHEET_ID || DEFAULT_SHEET_ID);
-  const reader = readValuesFn || CorePrivacy.readValues;
-  const rows = await reader({ sheetId, sheet: '01_Events', range: 'A4:I', env });
-  const existing = new Set();
-  for (const r of tableToObjects(rows)) {
+  let eventsRows = [];
+  let bookingsRows = [];
+  let overridesRows = [];
+  const batchItems = [
+    { sheet: '01_Events', range: 'A4:I' },
+    { sheet: '00_Master_Booking', range: 'A4:X' },
+    ...(includeOverrides ? [{ sheet: '04_Event_Overrides', range: 'A4:G' }] : [])
+  ];
+
+  if (typeof readValuesBatchFn === 'function') {
+    const tables = await readValuesBatchFn({ sheetId, items: batchItems, env });
+    eventsRows = tables[0] || [];
+    bookingsRows = tables[1] || [];
+    if (includeOverrides && Array.isArray(tables[2])) {
+      const ovHeader = Array.isArray(tables[2][0]) ? tables[2][0].map(h => text(h).toLowerCase()) : [];
+      if (ovHeader.includes('template_id') && ovHeader.includes('override_price')) overridesRows = tables[2];
+    }
+  } else if (typeof readValuesFn === 'function') {
+    const reads = [
+      readValuesFn({ sheetId, sheet: '01_Events', range: 'A4:I', env }),
+      readValuesFn({ sheetId, sheet: '00_Master_Booking', range: 'A4:X', env }),
+      ...(includeOverrides ? [readValuesFn({ sheetId, sheet: '04_Event_Overrides', range: 'A4:G', env })] : [])
+    ];
+    const [evRes, bkRes, ovRes] = await Promise.all(reads);
+    eventsRows = evRes || [];
+    const bkHeader = Array.isArray(bkRes && bkRes[0]) ? bkRes[0].map(h => text(h).toLowerCase()) : [];
+    bookingsRows = bkHeader.includes('booking_status') ? bkRes : [];
+    overridesRows = ovRes || [];
+  } else if (CorePrivacy.state(env).transport === 'apps-script') {
+    const tables = await CorePrivacy.readValuesBatch({ sheetId, items: batchItems, env });
+    eventsRows = tables[0] || [];
+    bookingsRows = tables[1] || [];
+    overridesRows = tables[2] || [];
+  } else {
+    const reads = [
+      CorePrivacy.readValues({ sheetId, sheet: '01_Events', range: 'A4:I', env }),
+      CorePrivacy.readValues({ sheetId, sheet: '00_Master_Booking', range: 'A4:X', env }),
+      ...(includeOverrides ? [CorePrivacy.readValues({ sheetId, sheet: '04_Event_Overrides', range: 'A4:G', env })] : [])
+    ];
+    const [evRes, bkRes, ovRes] = await Promise.all(reads);
+    eventsRows = evRes || [];
+    bookingsRows = bkRes || [];
+    overridesRows = ovRes || [];
+  }
+
+  const existingAll = new Set();
+  const ownerLocked = new Set();
+  const eventIds = new Set();
+  for (const r of tableToObjects(eventsRows)) {
     const eid = text(r.event_id);
     if (!eid) continue;
-    existing.add(normalizeEventFingerprint(r.event_name, r.event_date));
+    eventIds.add(eid);
+    const fp = normalizeEventFingerprint(r.event_name, r.event_date);
+    existingAll.add(fp);
+    if (isRowOwnerHiddenOrClosed(r)) {
+      ownerLocked.add(fp);
+      ownerLocked.add(eid);
+    }
   }
-  return existing;
+
+  const overridesByKey = new Map();
+  for (const ov of tableToObjects(overridesRows)) {
+    const eid = text(ov.event_id);
+    const tid = text(ov.template_id);
+    if (!eid || !tid) continue;
+    overridesByKey.set(`${eid}|${tid}`, ov);
+  }
+
+  const bookingCountsByDate = bookingsRows.length
+    ? AlertHub.extractActiveBookingCountsByDate({ bookingsValues: bookingsRows, eventsValues: eventsRows })
+    : new Map();
+
+  return {
+    existingAll,
+    ownerLocked,
+    eventIds,
+    overridesByKey,
+    bookingCountsByDate
+  };
+}
+
+async function fetchLiveEventsIndex({ env = process.env, readValuesFn, readValuesBatchFn } = {}) {
+  const ctx = await fetchGovernanceContext({ env, readValuesFn, readValuesBatchFn });
+  return ctx.existingAll;
+}
+
+async function revalidatePromoItemBeforePublish(item, { env = process.env, now = new Date(), readValuesBatchFn, readValuesFn } = {}) {
+  if (item && item.meta && item.meta.card_type === 'pricing_approval') {
+    return { ok: false, code: 'NOT_PROMO_CARD', reason: 'รายการนี้เป็นการ์ดอนุมัติราคา ไม่ใช่โพสต์ X' };
+  }
+  const todayKey = bangkokDateKey(now, 0);
+  const isCalendar = Boolean(item && item.meta && item.meta.card_type === 'weekly_calendar');
+  const itemDate = normalizeDateKey(item && item.event_date);
+  if (!isCalendar && itemDate && itemDate < todayKey) {
+    return { ok: false, code: 'EVENT_EXPIRED', reason: `งานผ่านวันแสดงไปแล้ว (${formatDateDisplay(itemDate)})` };
+  }
+
+  const hasReader = typeof readValuesBatchFn === 'function' ||
+    typeof readValuesFn === 'function' ||
+    CorePrivacy.state(env).configured;
+  if (!hasReader || (!isCalendar && !text(item && item.event_id))) {
+    return { ok: true, skipped_remote: true };
+  }
+
+  const dataset = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn, readValuesFn });
+  if (isCalendar) {
+    const openUnbooked = (dataset.social_candidates || []).filter(c => !c.has_active_booking_on_date);
+    if (!openUnbooked.length) {
+      return { ok: false, code: 'CALENDAR_NO_OPEN_EVENTS', reason: 'ไม่มีงานคิวว่างเหลือสำหรับโพสต์ปฏิทินแล้ว' };
+    }
+    return { ok: true, calendar_events: openUnbooked.slice(0, 6) };
+  }
+  const allOpen = AlertHub.extractSocialPromoCandidates({
+    webReadyValues: dataset.web_ready_values || [],
+    webPackagesValues: dataset.web_packages_values || [],
+    bookingsValues: dataset.bookings_values || [],
+    eventsValues: dataset.events_values || [],
+    excludeBookedDates: false,
+    now,
+    windowDays: 210
+  });
+  const live = allOpen.find(c => c.event_id === item.event_id);
+  if (!live) {
+    return {
+      ok: false,
+      code: 'EVENT_HIDDEN_OR_FULL',
+      reason: 'งานนี้ถูกซ่อนจากหน้าเว็บหรือคิวเต็มครบทุกเครื่องแล้ว'
+    };
+  }
+  if (live.has_active_booking_on_date && !(item.meta && item.meta.allow_booked_date === true)) {
+    return {
+      ok: false,
+      code: 'BOOKING_CONFLICT_ON_DATE',
+      reason: `วันงาน (${formatDateDisplay(live.event_date)}) มี Booking เข้ามาแล้ว ${live.active_bookings_on_date} คิว`
+    };
+  }
+  const draftPrice = Number(item.min_price) || 0;
+  const livePrice = Number(live.min_price) || 0;
+  if (draftPrice > 0 && livePrice > 0 && draftPrice !== livePrice) {
+    return {
+      ok: false,
+      code: 'PRICE_CHANGED',
+      old_price: draftPrice,
+      new_price: livePrice,
+      live,
+      reason: `ราคาหน้าเว็บเปลี่ยนจาก ${draftPrice.toLocaleString('en-US')}฿ เป็น ${livePrice.toLocaleString('en-US')}฿`
+    };
+  }
+  return { ok: true, live };
 }
 
 async function sendPromoPreviewForCandidate({
@@ -268,9 +554,28 @@ async function sendPromoPreviewForCandidate({
   renderPngFn = PromoCard.renderPromoCardPng
 }) {
   const todayKey = bangkokDateKey(now, 0);
+  const phones = candidatePhones(candidate);
+  const lenses = candidateLenses(candidate);
   const captionText = XPublisher.buildPromoCaption(candidate, { lang, variantIndex });
   const dedupKey = `promo:${candidate.event_id}:${todayKey}`;
+  const tgClient = tg || makeTelegramClient({ env, fetchImpl });
 
+  // Never overwrite an already-published or scheduled promo row on the same day.
+  const existing = typeof store.getByDedupKey === 'function'
+    ? await store.getByDedupKey(dedupKey)
+    : null;
+  if (existing && (existing.status === 'published' || existing.status === 'scheduled')) {
+    const msg = existing.status === 'published'
+      ? `✅ งาน "${candidate.event_name}" ถูกโพสต์ลง X วันนี้ไปแล้วครับ:\n${existing.x_post_url || ''}`
+      : `⏰ งาน "${candidate.event_name}" อยู่ในคิวตั้งเวลาโพสต์วันนี้แล้วครับ (กด /queue เพื่อตรวจคิว)`;
+    await tgClient.sendMessage(chatId, msg, menuKeyboard());
+    return { item: existing, already_committed: true, message_id: null };
+  }
+  if (existing && isItemActivelyLocked(existing)) {
+    return { item: existing, already_committed: true, message_id: null };
+  }
+
+  // Persist draft in durable queue BEFORE rendering/sending to Telegram (preserving prior audit_trail if re-drafted).
   const item = await store.upsertItem({
     kind: 'promo_x',
     status: 'pending',
@@ -285,11 +590,16 @@ async function sendPromoPreviewForCandidate({
     variant_index: variantIndex,
     caption_text: captionText,
     telegram_chat_id: String(chatId),
-    meta: {
-      phones: Number(candidate.phones) || 0,
-      lenses: Number(candidate.lenses) || 0,
-      days_away: Number(candidate.days_away) || 0
-    }
+    meta: withMetaPatch(existing && existing.meta, 'PROMO_DRAFT_PERSISTED', {
+      executing_lock: null,
+      lifecycle_state: 'PENDING_APPROVAL',
+      phones,
+      lenses,
+      days_away: Number(candidate.days_away) || 0,
+      template_style: 'standard',
+      creative_version: (Number(existing && existing.meta && existing.meta.creative_version) || 0) + 1,
+      open_packages: Array.isArray(candidate.open_packages) ? candidate.open_packages : []
+    })
   });
 
   const pngBuffer = await renderPngFn({
@@ -299,19 +609,25 @@ async function sendPromoPreviewForCandidate({
     eventDate: formatDateDisplay(candidate.event_date),
     venue: candidate.venue || 'Bangkok',
     minPrice: Number(candidate.min_price) || 0,
-    phones: Number(candidate.phones) || 0,
-    lenses: Number(candidate.lenses) || 0,
+    phones,
+    lenses,
+    daysAway: Number.isFinite(Number(candidate.days_away)) ? Number(candidate.days_away) : null,
+    templateStyle: 'standard',
     lang,
     env,
     fetchImpl
   });
 
   const previewCaption = `${captionText}\n\n💡 Reply รูปนี้พร้อมข้อความใหม่ได้ทันทีเพื่อแก้แคปชันก่อนโพสต์`;
-  const sentMsg = await tg.sendPhoto(chatId, pngBuffer, previewCaption, promoKeyboard(item.id, nextIdx));
+  const sentMsg = await tgClient.sendPhoto(chatId, pngBuffer, previewCaption, promoKeyboard(item.id, nextIdx));
   if (sentMsg && sentMsg.message_id) {
     await store.updateById(item.id, {
       telegram_chat_id: String(chatId),
-      telegram_message_id: Number(sentMsg.message_id)
+      telegram_message_id: Number(sentMsg.message_id),
+      meta: withMetaPatch(item.meta, 'TELEGRAM_PREVIEW_DELIVERED', {
+        lifecycle_state: 'PENDING_APPROVAL',
+        delivery_status: 'SENT'
+      })
     });
   }
   return { item, message_id: sentMsg && sentMsg.message_id };
@@ -321,7 +637,9 @@ async function handlePromoPick({
   chatId,
   index = 0,
   eventId = '',
+  searchQuery = '',
   skipRecent = false,
+  excludeBookedDates = false,
   store,
   tg,
   env = process.env,
@@ -331,9 +649,27 @@ async function handlePromoPick({
   renderPngFn
 }) {
   const dataset = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn });
-  let list = dataset.social_candidates || [];
+  const cleanQuery = text(searchQuery).toLowerCase();
+  const baseCandidates = (cleanQuery || eventId)
+    ? AlertHub.extractSocialPromoCandidates({
+        webReadyValues: dataset.web_ready_values || [],
+        webPackagesValues: dataset.web_packages_values || [],
+        bookingsValues: dataset.bookings_values || [],
+        eventsValues: dataset.events_values || [],
+        excludeBookedDates: false,
+        now,
+        windowDays: 210
+      })
+    : (dataset.social_candidates || []);
+
+  let list = excludeBookedDates
+    ? baseCandidates.filter(c => !c.has_active_booking_on_date)
+    : baseCandidates;
+
   if (!list.length) {
-    await tg.sendMessage(chatId, '🎉 ไม่มีงานใน 14 วันข้างหน้าที่ยังมีคิวว่างแล้ว (เต็มครบทุกงาน!)', menuKeyboard());
+    if (tg) {
+      await tg.sendMessage(chatId, '🎉 ไม่มีงานใน 14 วันข้างหน้าที่พร้อมโปรโมตและยังมีคิวว่างแล้ว', menuKeyboard());
+    }
     return { sent: false, reason: 'NO_OPEN_EVENTS' };
   }
 
@@ -341,16 +677,28 @@ async function handlePromoPick({
   let nextIdx = 1;
   if (eventId) {
     picked = list.find(c => c.event_id === eventId) || null;
+  } else if (cleanQuery) {
+    picked = list.find(c =>
+      `${c.event_name} ${c.event_id} ${c.venue}`.toLowerCase().includes(cleanQuery)
+    ) || null;
+    if (!picked) {
+      if (tg) {
+        await tg.sendMessage(chatId, `🔍 ไม่พบงานเปิดเช่าที่ยังมีคิวว่างตรงกับ "${text(searchQuery)}" ครับ`, menuKeyboard());
+      }
+      return { sent: false, reason: 'QUERY_NOT_FOUND', query: text(searchQuery) };
+    }
   }
   if (!picked) {
-    if (skipRecent) {
-      const recent = await store.listRecentPublishedEventIds(5).catch(() => []);
+    if (!eventId && !cleanQuery) {
+      // Exclude events already published or scheduled today unless none remain
+      const lookbackDays = skipRecent ? 5 : 1;
+      const recent = await store.listRecentPublishedEventIds(lookbackDays).catch(() => []);
       const recentSet = new Set(recent.map(r => text(r.event_id)).filter(Boolean));
       const fresh = list.filter(c => !recentSet.has(c.event_id));
-      if (!fresh.length) {
+      if (!fresh.length && skipRecent) {
         return { sent: false, skipped: true, reason: 'ALL_RECENTLY_PROMOTED' };
       }
-      list = fresh;
+      if (fresh.length) list = fresh;
     }
     const safeIdx = ((Number(index) || 0) % list.length + list.length) % list.length;
     picked = list[safeIdx];
@@ -370,7 +718,532 @@ async function handlePromoPick({
     fetchImpl,
     renderPngFn
   });
-  return { sent: true, event_id: picked.event_id, item_id: sent.item.id, total_candidates: list.length };
+  return {
+    sent: !sent.already_committed,
+    already_committed: Boolean(sent.already_committed),
+    event_id: picked.event_id,
+    item_id: sent.item.id,
+    total_candidates: list.length
+  };
+}
+
+function buildScanApprovalCaption(item) {
+  const meta = (item && item.meta) || {};
+  const pkg = meta.recommended_packages || {};
+  const priceHint = pkg.x500_pro_max
+    ? `💰 แนะนำ X500: ${pkg.x500_pro_max}฿ | +200mm ${pkg.x500_200mm}฿ | +400mm ${pkg.x500_400mm}฿`
+    : (item.min_price ? `💰 ราคาเริ่มต้นแนะนำ: ${item.min_price}฿` : '');
+  const demandLine = meta.demand_tier
+    ? `📈 Demand: ${meta.demand_tier}${Number.isFinite(Number(meta.demand_score)) ? ` (${meta.demand_score}/100)` : ''}${meta.source_name ? ` · ${meta.source_name}` : ''}`
+    : (meta.source_name ? `📡 ต้นทาง: ${meta.source_name}` : '');
+  const conflictWarning = meta.booking_conflict
+    ? `⚠️ วันนี้มีคิวจองอยู่แล้ว ${Number(meta.active_bookings_on_date) || 1} คิว (กรุณาตรวจสต็อกก่อนเปิด)`
+    : '✅ วันงานยังไม่มี Booking ชน · ไม่ติด Owner Lock';
+  return [
+    '🔍 สแกนพบงานคอนเสิร์ต/แฟนมีตใหม่!',
+    `🎤 ${item.event_name}`,
+    `📅 ${formatDateDisplay(item.event_date)}`,
+    `📍 ${item.venue || 'Bangkok'}`,
+    demandLine,
+    priceHint,
+    conflictWarning,
+    meta.source_url ? `🔗 แหล่งที่มา: ${meta.source_url}` : '',
+    '',
+    'กดอนุมัติเพื่อเพิ่มลง 01_Events และเปิดรับจองหน้าเว็บ:'
+  ].filter(Boolean).join('\n');
+}
+
+async function deliverScanApprovalCard({ item, chatId, tg, store, env, fetchImpl, renderPngFn }) {
+  const pngBuffer = await renderPngFn({
+    posterUrl: item.poster_url || '',
+    eventName: item.event_name,
+    eventDate: formatDateDisplay(item.event_date),
+    venue: item.venue || 'Bangkok',
+    minPrice: Number(item.min_price) || 590,
+    badgeLabel: (item.meta && item.meta.booking_conflict) ? 'CHECK BOOKING CONFLICT' : 'NEW EVENT FOUND',
+    lang: 'th',
+    env,
+    fetchImpl
+  });
+  const caption = buildScanApprovalCaption(item);
+  const sourceUrl = item.meta && item.meta.source_url;
+  const sentMsg = await tg.sendPhoto(chatId, pngBuffer, caption, scanApprovalKeyboard(item.id, { sourceUrl }));
+  if (sentMsg && sentMsg.message_id) {
+    await store.updateById(item.id, {
+      telegram_chat_id: String(chatId),
+      telegram_message_id: Number(sentMsg.message_id),
+      error_message: null,
+      meta: withMetaPatch(item.meta, 'SCAN_CARD_DELIVERED', {
+        lifecycle_state: 'PENDING_APPROVAL',
+        delivery_status: 'SENT',
+        last_delivery_error: null
+      })
+    });
+  }
+  return sentMsg;
+}
+
+function parseOwnerNaturalIntent(rawText) {
+  const s = text(rawText).normalize('NFC').replace(/\s+/g, ' ');
+  if (!s || s.startsWith('/') || s.length > 100) return null;
+  if (/(?:ปฏิทินงาน|ตารางงานสัปดาห์|รูปปฏิทิน)/iu.test(s)) return 'calendar';
+  if (/^(?:ทำรูปโพสต์|โพสต์โปรโมต|ขอภาพโปรโมต|สร้างภาพโปรโมต|ทำโพสต์)/iu.test(s)) return 'promo';
+  if (/(?:ราคาคู่แข่ง|ตรวจราคา|เสนอราคา|ปรับราคา)/iu.test(s)) return 'pricing';
+  if (/(?:รายงานกำไร|กำไรเดือนนี้|รายได้เดือนนี้|สรุปรายได้|สรุปยอด|รายงานธุรกิจ)/iu.test(s)) return 'revenue';
+  if (/(?:มีงานใหม่|งานใหม่รออนุมัติ|สแกนงาน|รออนุมัติ)/iu.test(s)) return 'scans';
+  if (/(?:จัดตารางโพสต์|วางคิวโพสต์|ตารางโพสต์)/iu.test(s)) return 'plan';
+  if (/(?:คิวรอโพสต์|ดูคิวงาน)/iu.test(s)) return 'queue';
+  if (/(?:วันนี้มี\s*booking|เช็ก\s*booking|คิวเสี่ยง|งานเสี่ยง)/iu.test(s)) return 'bookings';
+  if (/(?:เช็กสต็อก|เครื่องว่าง|สต็อก|ไดรฟ์|ไฟล์ครบ\s*30)/iu.test(s)) return 'inventory';
+  if (/(?:ระบบไหนมีปัญหา|สถานะระบบ|เช็กระบบ)/iu.test(s)) return 'status';
+  if (/^(?:หยุดระบบ|หยุดระบบชั่วคราว|พักระบบ)$/iu.test(s)) return 'pause';
+  if (/^(?:เปิดระบบ|ทำงานต่อ)$/iu.test(s)) return 'resume';
+  return null;
+}
+
+function extractNaturalSearchArg(rawText) {
+  const s = text(rawText).normalize('NFC').replace(/\s+/g, ' ');
+  const m = s.match(/^(?:ทำรูปโพสต์|โพสต์โปรโมต|ขอภาพโปรโมต|สร้างภาพโปรโมต|ทำโพสต์|ตรวจราคาคู่แข่ง|ตรวจราคา|เสนอราคา)(?:งาน)?\s+(.+)$/iu);
+  if (!m) return '';
+  const arg = text(m[1]).replace(/\s*(?:หน่อย|ด้วย|ค่ะ|คะ|ครับ|วันนี้|\d+\s*โพสต์)\s*$/iu, '').trim();
+  if (/^(?:นี้|ล่าสุด|แรก)$/iu.test(arg)) return '';
+  return arg.length >= 2 ? arg : '';
+}
+
+async function sendOwnerStatusReport({ chatId, store, tg, checkXFn, env, fetchImpl }) {
+  const [pauseState, scheduled, pendingScans, xStatus] = await Promise.all([
+    checkSystemPaused(store),
+    store.listQueue({ kind: 'promo_x', status: 'scheduled', limit: 20 }).catch(() => []),
+    store.listQueue({ kind: 'scan_event', status: 'pending', limit: 20 }).catch(() => []),
+    checkXFn({ env, fetchImpl }).catch(err => ({ ok: false, code: 'X_CHECK_ERROR', error: text(err && err.message) }))
+  ]);
+  const unsentCount = pendingScans.filter(r => !r.telegram_message_id).length;
+  const lines = [
+    '🛰️ สถานะระบบ KK Growth Studio & Command Center',
+    `• โหมดทำงานอัตโนมัติ: ${pauseState.paused ? '⏸️ PAUSED (หยุดชั่วคราวโดยเจ้าของ)' : '🟢 ACTIVE (ปกติ)'}`,
+    `• Telegram Bot: ✅ เชื่อมต่อแล้ว`,
+    `• Durable Queue (Supabase): ✅ พร้อมใช้งาน`,
+    `• X API (@KK_PhoneRental): ${xStatus.ok ? `✅ พร้อมโพสต์ (@${xStatus.username})` : `⚠️ ${xStatus.code || 'ยังไม่พร้อม'}`}`,
+    `• คิวรอโพสต์ X เวลาทอง: ${scheduled.length} รายการ`,
+    `• งานใหม่รออนุมัติขึ้นเว็บ: ${pendingScans.length} งาน${unsentCount ? ` (รอส่งการ์ด ${unsentCount})` : ''}`
+  ];
+  const kb = {
+    inline_keyboard: [
+      [
+        pauseState.paused
+          ? { text: '▶️ เปิดระบบอัตโนมัติ (Resume)', callback_data: 'sys:resume' }
+          : { text: '⏸️ หยุดระบบชั่วคราว (Emergency Pause)', callback_data: 'sys:pause' }
+      ],
+      ...menuKeyboard().inline_keyboard
+    ]
+  };
+  await tg.sendMessage(chatId, lines.join('\n'), kb);
+  return { ok: true, action: 'status', paused: pauseState.paused, x_ok: Boolean(xStatus.ok) };
+}
+
+// Strict PII redaction: never emit customer phone, LINE contact handle, or full personal contact into Telegram.
+async function sendOwnerBookingsSummary({ chatId, tg, env, now, readValuesBatchFn }) {
+  const dataset = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn });
+  const risks = dataset.risk_bookings || [];
+  const lines = [`📋 สรุปคิวที่ต้องตรวจ / คิวเสี่ยง (${risks.length} รายการ)`];
+  if (!risks.length) {
+    lines.push('✅ ไม่พบคิวเสี่ยงหรือข้อมูลตกหล่นในช่วงนี้ครับ');
+  } else {
+    risks.slice(0, 8).forEach((r, idx) => {
+      const dateStr = r.event_date ? formatDateDisplay(r.event_date) : '-';
+      lines.push(`${idx + 1}. [${r.booking_id || 'NO-ID'}] ${clip(r.event_name, 34)} (${dateStr}) · สถานะ: ${r.booking_status}`);
+      lines.push(`   ⚠️ ${r.flags.join(', ')}`);
+    });
+    lines.push(`\n🔒 ซ่อนข้อมูลติดต่อลูกค้าตามนโยบาย PII — ดูรายละเอียดเต็มที่: ${ADMIN_OVERVIEW_URL}`);
+  }
+  await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
+  return { ok: true, action: 'bookings', risk_count: risks.length };
+}
+
+async function sendOwnerInventoryAndDriveSummary({ chatId, tg, env, now, readValuesBatchFn }) {
+  const dataset = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn });
+  const openEvents = dataset.social_candidates || [];
+  const driveItems = dataset.drive_expiry || [];
+  const lines = ['📦 สรุปคิวว่าง 14 วันข้างหน้า & Google Drive 30 วัน'];
+  lines.push(`\n📱 งานเปิดเช่าที่ยังมีคิวว่าง (${openEvents.length} งาน):`);
+  if (!openEvents.length) {
+    lines.push('• คิวเต็มครบทุกงานใน 14 วันข้างหน้า');
+  } else {
+    openEvents.slice(0, 6).forEach((ev, i) => {
+      const conflictTag = ev.has_active_booking_on_date ? ` · มีจองแล้ว ${ev.active_bookings_on_date}` : '';
+      lines.push(`${i + 1}. ${formatDateDisplay(ev.event_date)} · ${clip(ev.event_name, 32)} (มือถือ ${ev.available_phones} / เลนส์ ${ev.available_lenses}${conflictTag})`);
+    });
+  }
+  const expiredCount = driveItems.filter(d => d.expired).length;
+  lines.push(`\n☁️ โฟลเดอร์ Drive ใกล้ครบ/เกิน 30 วัน: ${driveItems.length} รายการ (เกิน 30 วัน: ${expiredCount})`);
+  if (driveItems.length) {
+    lines.push(`จัดการได้ที่ Admin: ${ADMIN_OVERVIEW_URL}`);
+  }
+  await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
+  return { ok: true, action: 'inventory', open_events: openEvents.length, drive_expiry: driveItems.length };
+}
+
+async function sendOwnerPostingPlan({ chatId, store, tg, env, now, readValuesBatchFn }) {
+  const [dataset, recent] = await Promise.all([
+    AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn }),
+    store.listRecentPublishedEventIds(3).catch(() => [])
+  ]);
+  const recentSet = new Set(recent.map(r => text(r.event_id)).filter(Boolean));
+  const plan = XPublisher.buildDailyPostingPlan(dataset.social_candidates || [], { recentEventIds: recentSet });
+  const lines = ['🗓️ แผนตารางโพสต์ X เวลาทองวันนี้ (คัดเฉพาะวันไม่มี Booking ชน)'];
+  const assigned = (plan.assignments || []).filter(a => a && a.event);
+  if (!assigned.length) {
+    lines.push('• ไม่มีงานว่างที่ผ่านเกณฑ์จัดตารางโพสต์อัตโนมัติในขณะนี้');
+  } else {
+    assigned.forEach(a => {
+      lines.push(`• ⏰ ${a.time} น. [${a.zone}] — ${clip(a.event, 42)} (คะแนน ${Math.round(Number(a.score || a.slot_score || 0))})`);
+    });
+    lines.push('\nกด "🎨 ทำรูปโพสต์งานคิวว่าง" เพื่อตรวจรูปและอนุมัติเข้าคิวเวลาทองได้เลยครับ');
+  }
+  await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
+  return { ok: true, action: 'plan', assigned: assigned.length };
+}
+
+async function sendWeeklyCalendarPreview({
+  chatId,
+  store,
+  tg,
+  env = process.env,
+  now = new Date(),
+  readValuesBatchFn,
+  renderWeeklyPngFn = PromoCard.renderWeeklyCalendarCardPng
+}) {
+  const dataset = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn });
+  const openEvents = (dataset.social_candidates || []).filter(c => !c.has_active_booking_on_date).slice(0, 6);
+  if (!openEvents.length) {
+    await tg.sendMessage(chatId, '🎉 ไม่มีงานคิวว่าง (ที่ไม่ชนวันจอง) สำหรับทำรูปปฏิทินใน 14 วันข้างหน้าครับ', menuKeyboard());
+    return { ok: true, sent: false, reason: 'NO_CALENDAR_EVENTS' };
+  }
+  const calendarRows = openEvents.map(ev => ({
+    event_id: ev.event_id,
+    event_name: ev.event_name,
+    event_date: ev.event_date,
+    date_display: formatShortDayMonth(ev.event_date),
+    venue: ev.venue,
+    min_price: ev.min_price,
+    phones: candidatePhones(ev),
+    lenses: candidateLenses(ev)
+  }));
+  const todayKey = bangkokDateKey(now, 0);
+  const dedupKey = `promo:WEEKLY_CALENDAR:${todayKey}`;
+  const existing = typeof store.getByDedupKey === 'function' ? await store.getByDedupKey(dedupKey) : null;
+  if (isItemActivelyLocked(existing)) {
+    return { ok: true, sent: false, locked_in_flight: true, item_id: existing.id };
+  }
+  if (existing && (existing.status === 'published' || existing.status === 'scheduled')) {
+    await tg.sendMessage(chatId, `✅ ปฏิทินงานคิวว่างของวันนี้ถูกโพสต์/ตั้งคิวไปแล้วครับ:\n${existing.x_post_url || ''}`, menuKeyboard());
+    return { ok: true, sent: false, already_committed: true, item_id: existing.id };
+  }
+  const captionText = XPublisher.buildWeeklyCalendarCaption(calendarRows, { lang: 'th' });
+  const item = await store.upsertItem({
+    kind: 'promo_x',
+    status: 'pending',
+    dedup_key: dedupKey,
+    event_id: '',
+    event_name: `ปฏิทินงานคิวว่าง (${calendarRows.length} งาน)`,
+    event_date: calendarRows[0].event_date,
+    venue: 'Bangkok',
+    min_price: Number(calendarRows[0].min_price) || 0,
+    lang: 'th',
+    variant_index: 0,
+    caption_text: captionText,
+    telegram_chat_id: String(chatId),
+    meta: withMetaPatch(existing && existing.meta, 'WEEKLY_CALENDAR_PERSISTED', {
+      executing_lock: null,
+      owner_custom_caption: false,
+      card_type: 'weekly_calendar',
+      lifecycle_state: 'PENDING_APPROVAL',
+      creative_version: (Number(existing && existing.meta && existing.meta.creative_version) || 0) + 1,
+      calendar_events: calendarRows
+    })
+  });
+  const pngBuffer = await renderWeeklyPngFn({ events: calendarRows, lang: 'th' });
+  const sentMsg = await tg.sendPhoto(
+    chatId,
+    pngBuffer,
+    `${captionText}\n\n💡 Reply รูปนี้เพื่อปรับข้อความก่อนโพสต์ลง X ได้ทันที`,
+    promoKeyboard(item.id, 1, { isCalendar: true })
+  );
+  if (sentMsg && sentMsg.message_id) {
+    await store.updateById(item.id, { telegram_chat_id: String(chatId), telegram_message_id: Number(sentMsg.message_id) });
+  }
+  return { ok: true, action: 'calendar', sent: true, item_id: item.id, event_count: calendarRows.length };
+}
+
+function resolvePrimaryTemplateId(pkg = {}, dateKey = '') {
+  const modelHay = `${pkg.model_group || ''} ${pkg.model_display || ''} ${pkg.package_id || ''}`.toLowerCase();
+  const lensHay = `${pkg.lens_group || ''} ${pkg.lens_display || ''} ${pkg.package_type || ''}`.toLowerCase();
+  if (/x\s*300/.test(modelHay) && (!dateKey || dateKey < '2027-01-01')) {
+    return /lens|200|bundle/.test(lensHay) ? 'TPL-VIVO-X300-PRO-BUNDLE' : 'TPL-VIVO-X300-PRO-PHONE';
+  }
+  if (/400/.test(lensHay)) return 'TPL-VIVO-X500-PRO-MAX-BUNDLE-400MM';
+  if (/200|lens|bundle/.test(lensHay) && !/none/.test(lensHay)) return 'TPL-VIVO-X500-PRO-MAX-BUNDLE-200MM';
+  return 'TPL-VIVO-X500-PRO-MAX-PHONE';
+}
+
+function recommendTierPriceForTemplate(templateId, venue = '', name = '') {
+  const hay = `${venue} ${name}`.toLowerCase();
+  const isMass = /rajamangala|ราชมังคลา|impact\s*arena|อิมแพ็ค\s*อารีน่า|national\s*stadium|supachalasai|uob\s*live|qsncc/.test(hay);
+  const isMid = !isMass && /thunder\s*dome|ธันเดอร์โดม|union\s*hall|ยูเนี่ยน\s*ฮอลล์|paragon\s*hall|พารากอน\s*ฮอลล์|bitec|ไบเทค|true\s*icon|ทรู\s*ไอคอน|mcc\s*hall/.test(hay);
+  const table = isMass
+    ? {
+        'TPL-VIVO-X300-PRO-PHONE': 990,
+        'TPL-VIVO-X300-PRO-BUNDLE': 1290,
+        'TPL-VIVO-X500-PRO-MAX-PHONE': 1290,
+        'TPL-VIVO-X500-PRO-MAX-BUNDLE-200MM': 1490,
+        'TPL-VIVO-X500-PRO-MAX-BUNDLE-400MM': 1790
+      }
+    : (isMid
+      ? {
+          'TPL-VIVO-X300-PRO-PHONE': 890,
+          'TPL-VIVO-X300-PRO-BUNDLE': 1090,
+          'TPL-VIVO-X500-PRO-MAX-PHONE': 1090,
+          'TPL-VIVO-X500-PRO-MAX-BUNDLE-200MM': 1290,
+          'TPL-VIVO-X500-PRO-MAX-BUNDLE-400MM': 1490
+        }
+      : {
+          'TPL-VIVO-X300-PRO-PHONE': 590,
+          'TPL-VIVO-X300-PRO-BUNDLE': 690,
+          'TPL-VIVO-X500-PRO-MAX-PHONE': 690,
+          'TPL-VIVO-X500-PRO-MAX-BUNDLE-200MM': 890,
+          'TPL-VIVO-X500-PRO-MAX-BUNDLE-400MM': 1090
+        });
+  return table[templateId] || 1090;
+}
+
+async function sendPricingApprovalCard({
+  chatId,
+  searchQuery = '',
+  store,
+  tg,
+  env = process.env,
+  now = new Date(),
+  readValuesBatchFn,
+  competitorScanFn
+}) {
+  const dataset = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn });
+  const allOpen = AlertHub.extractSocialPromoCandidates({
+    webReadyValues: dataset.web_ready_values || [],
+    webPackagesValues: dataset.web_packages_values || [],
+    bookingsValues: dataset.bookings_values || [],
+    eventsValues: dataset.events_values || [],
+    excludeBookedDates: false,
+    now,
+    windowDays: 210
+  });
+  if (!allOpen.length) {
+    await tg.sendMessage(chatId, '💰 ไม่มีงานเปิดเช่าบนหน้าเว็บสำหรับตรวจราคาในขณะนี้ครับ', menuKeyboard());
+    return { ok: true, action: 'pricing', sent: false };
+  }
+  const q = text(searchQuery).toLowerCase();
+  const target = q
+    ? (allOpen.find(c => `${c.event_name} ${c.event_id} ${c.venue}`.toLowerCase().includes(q)) || null)
+    : allOpen[0];
+  if (!target) {
+    await tg.sendMessage(chatId, `💰 ไม่พบงานเปิดเช่าที่ตรงกับ "${text(searchQuery)}" ครับ`, menuKeyboard());
+    return { ok: true, action: 'pricing', sent: false, reason: 'QUERY_NOT_FOUND' };
+  }
+
+  const primaryPkg = (target.open_packages || []).find(p => /x\s*500/i.test(`${p.model_group} ${p.model_display}`)) ||
+    (target.open_packages || [])[0] ||
+    { model_display: 'Vivo X500 Pro Max', price: target.min_price || 1090 };
+  const templateId = resolvePrimaryTemplateId(primaryPkg, target.event_date);
+  const currentPrice = Number(primaryPkg.price || target.min_price) || 0;
+
+  let compRows = [];
+  const activeCompScan = typeof competitorScanFn === 'function'
+    ? competitorScanFn
+    : (cand => Promise.race([
+        CompetitorScanner.scanCandidate(cand, { max_results: 6, max_post_reads: 4, timeout_ms: 2500 }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('COMPETITOR_SCAN_BUDGET_EXCEEDED')), 3500))
+      ]));
+  const scanOut = await activeCompScan({
+    event_key: target.event_id,
+    title: target.event_name,
+    event_date: target.event_date
+  }).catch(() => null);
+  compRows = (scanOut && Array.isArray(scanOut.evidence)) ? scanOut.evidence : (Array.isArray(scanOut) ? scanOut : []);
+
+  const compStats = CommercialPrep.priceEvidence({ event_key: target.event_id }, compRows);
+  const scopedMarket = (compStats.market_by_scope || []).find(s => s && s.template_id === templateId) ||
+    ((compStats.market_by_scope || []).find(s => s && !s.template_id) || null);
+  const scopedCount = scopedMarket ? Number(scopedMarket.independent_competitors) || 0 : 0;
+  const scopedMin = scopedMarket ? scopedMarket.market_min : null;
+  const scopedMedian = scopedMarket ? scopedMarket.market_median : null;
+  const scopedMax = scopedMarket ? scopedMarket.market_max : null;
+  const useExactMarketMedian = Boolean(scopedMarket && scopedMarket.complete === true && Number(scopedMedian) > 0);
+  const presetPrice = recommendTierPriceForTemplate(templateId, target.venue, target.event_name);
+  const recommendedPrice = useExactMarketMedian ? Math.round(Number(scopedMedian)) : presetPrice;
+  const pricingSource = useExactMarketMedian ? 'EXACT_EVENT_MEDIAN' : 'PRESET_TIER';
+  const netNewCustomer = Math.max(0, recommendedPrice - 40);
+  const netReturningReview = Math.max(0, recommendedPrice - 100);
+
+  const todayKey = bangkokDateKey(now, 0);
+  const dedupKey = `pricing:${target.event_id}:${todayKey}`;
+  const existing = typeof store.getByDedupKey === 'function' ? await store.getByDedupKey(dedupKey) : null;
+  const item = await store.upsertItem({
+    kind: 'promo_x',
+    status: 'pending',
+    dedup_key: dedupKey,
+    event_id: target.event_id,
+    event_name: target.event_name,
+    event_date: target.event_date,
+    venue: target.venue,
+    min_price: recommendedPrice,
+    lang: 'th',
+    telegram_chat_id: String(chatId),
+    meta: withMetaPatch(existing && existing.meta, 'PRICING_CARD_CREATED', {
+      executing_lock: null,
+      card_type: 'pricing_approval',
+      lifecycle_state: 'PENDING_APPROVAL',
+      template_id: templateId,
+      current_price: currentPrice,
+      recommended_price: recommendedPrice,
+      pricing_source: pricingSource,
+      competitor_samples: scopedCount,
+      competitor_min: scopedMin,
+      competitor_median: scopedMedian,
+      competitor_max: scopedMax
+    })
+  });
+
+  const compSummary = scopedCount > 0
+    ? `📊 ราคาคู่แข่ง (${scopedCount} ร้าน${useExactMarketMedian ? ' · ครบเกณฑ์ ≥3 ร้าน' : ' · ข้อมูลบางส่วน ใช้ Preset เป็นฐาน'}): ต่ำสุด ${scopedMin}฿ · กลาง ${scopedMedian}฿ · สูงสุด ${scopedMax}฿`
+    : '📊 ราคาคู่แข่งตรงงาน/รุ่น: 0 ตัวอย่างที่ยืนยันได้ (ใช้นโยบาย Preset ของร้านเป็นฐานอ้างอิง)';
+  const quoteProtectNote = target.active_bookings_on_date > 0
+    ? `🔒 มี Booking เดิมวันงาน ${target.active_bookings_on_date} คิว (ระบบจะไม่แก้ราคาที่ตกลงกับลูกค้าเดิมแล้ว)`
+    : '✅ ยังไม่มี Booking เดิมในวันงาน';
+
+  const cardText = [
+    '💰 การ์ดอนุมัติราคาเช่า (Pricing Intelligence)',
+    `🎤 ${target.event_name}`,
+    `📅 ${formatDateDisplay(target.event_date)} · 📍 ${target.venue || 'Bangkok'}`,
+    `📦 แพ็กเกจหลัก: ${templateId}`,
+    `• ราคาหน้าเว็บปัจจุบัน: ${currentPrice ? `${currentPrice.toLocaleString('en-US')}฿` : 'ยังไม่ระบุ'}`,
+    `• ${compSummary}`,
+    `• ราคาแนะนำ: ${recommendedPrice.toLocaleString('en-US')}฿`,
+    `• รายรับสุทธิหลังส่วนลด: ลูกค้าใหม่ (-40) = ${netNewCustomer.toLocaleString('en-US')}฿ | ลูกค้าเก่ามีรีวิว (-100) = ${netReturningReview.toLocaleString('en-US')}฿`,
+    `• ${quoteProtectNote}`,
+    '',
+    '💡 Reply ข้อความนี้ด้วยตัวเลขราคาใหม่ (เช่น 1190) เพื่อแก้ไขราคาก่อนกดอนุมัติ'
+  ].join('\n');
+
+  const sentMsg = await tg.sendMessage(chatId, cardText, pricingApprovalKeyboard(item.id));
+  if (sentMsg && sentMsg.message_id) {
+    await store.updateById(item.id, { telegram_chat_id: String(chatId), telegram_message_id: Number(sentMsg.message_id) });
+  }
+  return { ok: true, action: 'pricing', sent: true, item_id: item.id, event_id: target.event_id, recommended_price: recommendedPrice };
+}
+
+// Strictly aggregate financial & asset utilization summary from Core SOT — zero customer PII emitted.
+async function sendOwnerRevenueAndProfitReport({ chatId, tg, env = process.env, now = new Date(), digestReadValuesBatchFn, readValuesBatchFn }) {
+  const sheetId = text(env.GOOGLE_SHEET_ID || DEFAULT_SHEET_ID);
+  const items = [
+    { sheet: '00_Master_Booking', range: 'A4:X' },
+    { sheet: '01_Events', range: 'A4:I' },
+    { sheet: '02_Assets', range: 'A4:G' },
+    { sheet: 'Model_Master', range: 'A4:E' }
+  ];
+  const reader = digestReadValuesBatchFn || readValuesBatchFn;
+  let tables;
+  if (typeof reader === 'function') {
+    tables = await reader({ sheetId, items, env });
+  } else if (CorePrivacy.state(env).transport === 'apps-script') {
+    tables = await CorePrivacy.readValuesBatch({ sheetId, items, env });
+  } else {
+    tables = await Promise.all(items.map(it => CorePrivacy.readValues({ sheetId, sheet: it.sheet, range: it.range, env })));
+  }
+
+  const bookingsValues = tables[0] || [];
+  const eventsValues = tables[1] || [];
+  const assetsValues = tables[2] || [];
+  const modelsValues = tables[3] || [];
+
+  const digest = DailyDigest.extractDigestFromTables({ bookingsValues, eventsValues, assetsValues, modelsValues, now });
+  const monthKey = digest.month_key;
+  const monthLabel = formatMonthDisplay(monthKey);
+
+  const eventDates = {};
+  for (const e of tableToObjects(eventsValues)) {
+    if (e.event_id) eventDates[e.event_id] = normalizeDateKey(e.event_date);
+  }
+
+  const parseMoney = v => Number(String(v == null ? '' : v).replace(/,/g, '').trim()) || 0;
+  let monthCompletedRevenue = 0;
+  let monthActiveQuoted = 0;
+  let monthActiveCollected = 0;
+  let allTimeCompletedRevenue = 0;
+  let cancelledMonthCount = 0;
+
+  for (const b of tableToObjects(bookingsValues)) {
+    const status = text(b.booking_status).toLowerCase();
+    const dateKey = normalizeDateKey(b.event_date) || eventDates[b.event_id] || '';
+    const inMonth = dateKey.slice(0, 7) === monthKey;
+    const received = parseMoney(b.amount_received);
+    const quoted = parseMoney(b.package_price) || received;
+
+    if (status === 'completed') {
+      allTimeCompletedRevenue += received;
+      if (inMonth) monthCompletedRevenue += received;
+      continue;
+    }
+    if (status === 'cancelled' || status === 'no_show') {
+      if (inMonth) cancelledMonthCount++;
+      continue; // Never count cancelled / no_show as revenue
+    }
+    if (inMonth && ['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded'].includes(status)) {
+      monthActiveQuoted += quoted;
+      monthActiveCollected += received;
+    }
+  }
+
+  let activePhones = 0;
+  let activeLenses = 0;
+  for (const a of tableToObjects(assetsValues)) {
+    if (!text(a.asset_id)) continue;
+    const st = text(a.status || a.asset_status || 'active').toLowerCase();
+    if (['retired', 'inactive', 'broken', 'lost', 'repair', 'maintenance'].includes(st)) continue;
+    if (text(a.rentable_now).toUpperCase() === 'FALSE') continue;
+    const t = text(a.asset_type).toLowerCase();
+    if (t.includes('lens')) activeLenses++;
+    else activePhones++;
+  }
+
+  const outstandingMonth = Math.max(0, monthActiveQuoted - monthActiveCollected);
+  const monthTotalPipeline = monthCompletedRevenue + monthActiveQuoted;
+  const revPerPhone = activePhones > 0 ? Math.round(monthTotalPipeline / activePhones) : 0;
+
+  const lines = [
+    `📊 รายงานธุรกิจและรายรับประจำเดือน ${monthLabel}`,
+    '',
+    `💰 รายรับที่ปิดงานแล้วเดือนนี้ (${digest.month_completed_count} คิว): ${monthCompletedRevenue.toLocaleString('en-US')}฿`,
+    `📈 คิว Active รอดำเนินการเดือนนี้ (${digest.month_items.length} คิว): ${monthActiveQuoted.toLocaleString('en-US')}฿`,
+    `   • รับชำระแล้ว: ${monthActiveCollected.toLocaleString('en-US')}฿ | รอเก็บหน้างาน: ${outstandingMonth.toLocaleString('en-US')}฿`,
+    `🎯 คาดการณ์รายรับสุทธิเดือนนี้รวม: ${monthTotalPipeline.toLocaleString('en-US')}฿ (ไม่นับคิวยกเลิก ${cancelledMonthCount} คิว)`,
+    '',
+    `📱 สต็อกอุปกรณ์จริงจาก 02_Assets: มือถือ ${activePhones} เครื่อง · เลนส์ ${activeLenses} ตัว`,
+    activePhones > 0 ? `• รายรับเฉลี่ยต่อเครื่องเดือนนี้: ~${revPerPhone.toLocaleString('en-US')}฿ / เครื่อง` : '',
+    `• รายรับปิดงานสะสมใน Master ปัจจุบัน: ${allTimeCompletedRevenue.toLocaleString('en-US')}฿`,
+    `• คิวรับ-คืนวันนี้: ${digest.today_items.length} คิว | พรุ่งนี้: ${digest.tomorrow_items.length} คิว`,
+    `• คิวเสี่ยงต้องตรวจ: ${digest.risk_bookings.length} รายการ | Drive ≥23 วัน: ${digest.drive_expiry.length} โฟลเดอร์`,
+    '',
+    `🔒 รายงานแบบ Aggregate (ปิดบัง PII ลูกค้า) — ดูบัญชีละเอียดที่: ${ADMIN_OVERVIEW_URL}`
+  ].filter(Boolean);
+
+  await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
+  return {
+    ok: true,
+    action: 'revenue',
+    month_completed_revenue: monthCompletedRevenue,
+    month_active_quoted: monthActiveQuoted,
+    active_phones: activePhones,
+    active_lenses: activeLenses
+  };
 }
 
 async function handleTelegramUpdate(update, options = {}) {
@@ -380,9 +1253,11 @@ async function handleTelegramUpdate(update, options = {}) {
   const store = options.store || GrowthStore.createGrowthStore({ env, fetchImpl });
   const tg = options.tg || makeTelegramClient({ env, fetchImpl });
   const renderPngFn = options.renderPngFn || PromoCard.renderPromoCardPng;
+  const renderWeeklyPngFn = options.renderWeeklyPngFn || PromoCard.renderWeeklyCalendarCardPng;
   const publishXFn = options.publishXFn || XPublisher.publishToX;
   const checkXFn = options.checkXFn || XPublisher.checkXAuthStatus;
   const createEventFn = options.createEventFn || createEventViaGas;
+  const upsertOverrideFn = options.upsertOverrideFn || upsertEventOverrideViaGas;
 
   // 1) Inline button callback_query
   if (update && update.callback_query) {
@@ -395,13 +1270,48 @@ async function handleTelegramUpdate(update, options = {}) {
     const data = text(cq.data);
     await tg.answerCallbackQuery(cq.id, 'กำลังดำเนินการ...');
 
+    if (data === 'sys:pause' || data === 'sys:resume') {
+      const pause = data === 'sys:pause';
+      if (typeof store.setPauseState === 'function') {
+        await store.setPauseState({ paused: pause, actor: `telegram:${chatId}`, reason: 'owner_button' });
+      }
+      await tg.sendMessage(
+        chatId,
+        pause
+          ? '⏸️ เปิดโหมด Emergency Pause แล้ว: ระงับการโพสต์และเขียนข้อมูลอัตโนมัติทั้งหมดชั่วคราว (คิวงานไม่สูญหาย กด /resume เมื่อต้องการเปิดต่อ)'
+          : '▶️ ยกเลิก Emergency Pause แล้ว: ระบบกลับสู่โหมดทำงานตามการอนุมัติปกติ',
+        menuKeyboard()
+      );
+      return { ok: true, action: data, paused: pause };
+    }
+
     if (data === 'menu:promo') {
       return handlePromoPick({ chatId, index: 0, store, tg, env, now, fetchImpl, readValuesBatchFn: options.readValuesBatchFn, renderPngFn });
+    }
+    if (data === 'menu:calendar') {
+      return sendWeeklyCalendarPreview({ chatId, store, tg, env, now, readValuesBatchFn: options.readValuesBatchFn, renderWeeklyPngFn });
+    }
+    if (data === 'menu:pricing') {
+      return sendPricingApprovalCard({ chatId, store, tg, env, now, readValuesBatchFn: options.readValuesBatchFn, competitorScanFn: options.competitorScanFn });
+    }
+    if (data === 'menu:revenue') {
+      return sendOwnerRevenueAndProfitReport({ chatId, tg, env, now, digestReadValuesBatchFn: options.digestReadValuesBatchFn, readValuesBatchFn: options.readValuesBatchFn });
+    }
+    if (data === 'menu:status') {
+      return sendOwnerStatusReport({ chatId, store, tg, checkXFn, env, fetchImpl });
+    }
+    if (data === 'menu:bookings') {
+      return sendOwnerBookingsSummary({ chatId, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });
+    }
+    if (data === 'menu:plan') {
+      return sendOwnerPostingPlan({ chatId, store, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });
     }
     if (data === 'menu:queue') {
       const scheduled = await store.listQueue({ kind: 'promo_x', status: 'scheduled', limit: 10 });
       const pendingScans = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 10 });
+      const pauseState = await checkSystemPaused(store);
       const lines = ['📅 สรุปคิว KK Growth Studio'];
+      if (pauseState.paused) lines.push('⏸️ สถานะปัจจุบัน: PAUSED (หยุดส่งออกอัตโนมัติชั่วคราว)');
       lines.push(`\n🚀 คิวรอโพสต์ X (${scheduled.length} รายการ):`);
       if (!scheduled.length) lines.push('• ยังไม่มีคิวตั้งเวลา');
       scheduled.forEach((s, i) => {
@@ -421,14 +1331,13 @@ async function handleTelegramUpdate(update, options = {}) {
         return { ok: true, action: 'menu:scans', count: 0 };
       }
       for (const cand of pending) {
-        const msg = [
-          '🔍 งานใหม่รออนุมัติขึ้นหน้าเว็บ',
-          `🎤 ${cand.event_name}`,
-          `📅 ${formatDateDisplay(cand.event_date)}`,
-          `📍 ${cand.venue || 'Bangkok'}`,
-          cand.meta && cand.meta.source_url ? `🔗 ${cand.meta.source_url}` : ''
-        ].filter(Boolean).join('\n');
-        await tg.sendMessage(chatId, msg, scanApprovalKeyboard(cand.id));
+        if (!cand.telegram_message_id) {
+          await deliverScanApprovalCard({ item: cand, chatId, tg, store, env, fetchImpl, renderPngFn });
+        } else {
+          const msg = buildScanApprovalCaption(cand);
+          const sourceUrl = cand.meta && cand.meta.source_url;
+          await tg.sendMessage(chatId, msg, scanApprovalKeyboard(cand.id, { sourceUrl }));
+        }
       }
       return { ok: true, action: 'menu:scans', count: pending.length };
     }
@@ -450,6 +1359,49 @@ async function handleTelegramUpdate(update, options = {}) {
       const eid = data.slice('p:event:'.length);
       return handlePromoPick({ chatId, eventId: eid, store, tg, env, now, fetchImpl, readValuesBatchFn: options.readValuesBatchFn, renderPngFn });
     }
+    if (data.startsWith('p:style:')) {
+      const itemId = data.slice('p:style:'.length);
+      const item = await store.getById(itemId);
+      if (!item || isItemActivelyLocked(item) || item.status === 'published') {
+        return { ok: true, action: 'promo_not_editable' };
+      }
+      const styles = ['standard', 'spotlight', 'urgency'];
+      const curStyle = text(item.meta && item.meta.template_style) || 'standard';
+      const nextStyle = styles[(styles.indexOf(curStyle) + 1) % styles.length];
+      const nextVer = (Number(item.meta && item.meta.creative_version) || 1) + 1;
+      await store.updateById(item.id, {
+        meta: withMetaPatch(item.meta, 'CREATIVE_STYLE_SWITCHED', {
+          template_style: nextStyle,
+          creative_version: nextVer,
+          lifecycle_state: 'PENDING_APPROVAL'
+        })
+      });
+      const pngBuffer = await renderPngFn({
+        eventId: item.event_id,
+        posterUrl: item.poster_url || '',
+        eventName: item.event_name,
+        eventDate: formatDateDisplay(item.event_date),
+        venue: item.venue || 'Bangkok',
+        minPrice: Number(item.min_price) || 0,
+        phones: candidatePhones(item),
+        lenses: candidateLenses(item),
+        daysAway: item.meta && item.meta.days_away,
+        templateStyle: nextStyle,
+        lang: item.lang || 'th',
+        env,
+        fetchImpl
+      });
+      const sentMsg = await tg.sendPhoto(
+        chatId,
+        pngBuffer,
+        `${item.caption_text}\n\n🎨 Creative v${nextVer} (${nextStyle}) · Reply รูปนี้เพื่อแก้แคปชันได้ทันที`,
+        promoKeyboard(item.id, 1)
+      );
+      if (sentMsg && sentMsg.message_id) {
+        await store.updateById(item.id, { telegram_message_id: Number(sentMsg.message_id) });
+      }
+      return { ok: true, action: 'p:style', item_id: item.id, template_style: nextStyle, creative_version: nextVer };
+    }
     if (data.startsWith('p:regen:') || data.startsWith('p:lang:')) {
       const isLang = data.startsWith('p:lang:');
       const itemId = data.slice(isLang ? 'p:lang:'.length : 'p:regen:'.length);
@@ -458,14 +1410,29 @@ async function handleTelegramUpdate(update, options = {}) {
         await tg.sendMessage(chatId, 'ไม่พบฉบับร่างนี้แล้วครับ กด /promo เพื่อสร้างใหม่ได้เลย', menuKeyboard());
         return { ok: true, action: 'promo_not_found' };
       }
+      if (isItemActivelyLocked(item) || item.status === 'published') {
+        return { ok: true, action: 'promo_not_editable' };
+      }
+      const isCalendar = Boolean(item.meta && item.meta.card_type === 'weekly_calendar');
       const nextLang = isLang ? (item.lang === 'en' ? 'th' : 'en') : (item.lang || 'th');
       const nextVar = isLang ? (Number(item.variant_index) || 0) : ((Number(item.variant_index) || 0) + 1) % 3;
-      const newCaption = XPublisher.buildPromoCaption(item, { lang: nextLang, variantIndex: nextVar });
-      await store.updateById(item.id, { lang: nextLang, variant_index: nextVar, caption_text: newCaption });
+      const newCaption = isCalendar
+        ? XPublisher.buildWeeklyCalendarCaption((item.meta && item.meta.calendar_events) || [], { lang: nextLang, variantIndex: nextVar })
+        : XPublisher.buildPromoCaption(item, { lang: nextLang, variantIndex: nextVar });
+      await store.updateById(item.id, {
+        lang: nextLang,
+        variant_index: nextVar,
+        caption_text: newCaption,
+        meta: withMetaPatch(item.meta, isLang ? 'CAPTION_LANG_TOGGLED' : 'CAPTION_REGENERATED', {
+          owner_custom_caption: false,
+          lifecycle_state: 'PENDING_APPROVAL'
+        })
+      });
       const preview = `${newCaption}\n\n💡 Reply รูปนี้พร้อมข้อความใหม่ได้ทันทีเพื่อแก้แคปชันก่อนโพสต์`;
+      const kb = promoKeyboard(item.id, 1, { isCalendar });
       if (messageId) {
-        await tg.editMessageCaption(chatId, messageId, preview, promoKeyboard(item.id, 1)).catch(async () => {
-          await tg.sendMessage(chatId, preview, promoKeyboard(item.id, 1));
+        await tg.editMessageCaption(chatId, messageId, preview, kb).catch(async () => {
+          await tg.sendMessage(chatId, preview, kb);
         });
       }
       return { ok: true, action: isLang ? 'p:lang' : 'p:regen', item_id: item.id, lang: nextLang, variant_index: nextVar };
@@ -474,17 +1441,34 @@ async function handleTelegramUpdate(update, options = {}) {
       const itemId = data.slice('p:sched:'.length);
       const item = await store.getById(itemId);
       if (!item) return { ok: true, action: 'promo_not_found' };
+      if (isItemActivelyLocked(item)) return { ok: true, action: 'p:locked_in_flight' };
+      if (item.status === 'published') {
+        await tg.sendMessage(chatId, `✅ โพสต์นี้ถูกโพสต์ลง X ไปแล้วครับ:\n${item.x_post_url || ''}`, menuKeyboard());
+        return { ok: true, action: 'p:already_published' };
+      }
       const slot = XPublisher.nextBangkokPrimeSlot(now);
-      await store.updateById(item.id, { status: 'scheduled', scheduled_for: slot.iso });
+      await store.updateById(item.id, {
+        status: 'scheduled',
+        scheduled_for: slot.iso,
+        meta: withMetaPatch(item.meta, 'APPROVED_FOR_SCHEDULE', {
+          lifecycle_state: 'APPROVED',
+          approved_at: now.toISOString()
+        })
+      });
       if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
       await tg.sendMessage(
         chatId,
-        `⏰ ตั้งคิวโพสต์ลง X เรียบร้อย!\n🎤 ${item.event_name}\n🕒 กำหนดโพสต์: ${slot.label_th}\n(ระบบจะโพสต์อัตโนมัติและส่งลิงก์กลับมาให้ตรวจครับ)`,
+        `⏰ ตั้งคิวโพสต์ลง X เรียบร้อย!\n🎤 ${item.event_name}\n🕒 กำหนดโพสต์: ${slot.label_th}\n(ระบบจะตรวจสต็อกและราคาซ้ำก่อนโพสต์อัตโนมัติ และส่งลิงก์กลับมาให้ตรวจครับ)`,
         menuKeyboard()
       );
       return { ok: true, action: 'p:sched', item_id: item.id, scheduled_for: slot.iso };
     }
     if (data.startsWith('p:post:')) {
+      const pauseState = await checkSystemPaused(store, { failClosed: true });
+      if (pauseState.paused) {
+        await tg.sendMessage(chatId, '⏸️ ระบบอยู่ในโหมด Emergency Pause (หรือไม่สามารถตรวจสถานะ Pause ได้) — กด /resume ก่อนโพสต์ลง X ครับ', menuKeyboard());
+        return { ok: false, action: 'paused_block' };
+      }
       const itemId = data.slice('p:post:'.length);
       const item = await store.getById(itemId);
       if (!item) return { ok: true, action: 'promo_not_found' };
@@ -492,26 +1476,95 @@ async function handleTelegramUpdate(update, options = {}) {
         await tg.sendMessage(chatId, `✅ โพสต์นี้ถูกโพสต์ลง X ไปแล้วครับ:\n${item.x_post_url}`);
         return { ok: true, action: 'p:post_already_published', post_url: item.x_post_url };
       }
+
+      const claimed = await claimItemExecution(store, item, ['pending', 'scheduled'], 'REVALIDATING');
+      if (!claimed) {
+        return { ok: true, action: 'p:duplicate_callback_fenced', item_id: item.id };
+      }
+
+      let recheck;
       try {
-        const pngBuffer = await renderPngFn({
-          eventId: item.event_id,
-          posterUrl: item.poster_url || '',
-          eventName: item.event_name,
-          eventDate: formatDateDisplay(item.event_date),
-          venue: item.venue || 'Bangkok',
-          minPrice: Number(item.min_price) || 0,
-          phones: Number(item.meta && item.meta.phones) || 0,
-          lenses: Number(item.meta && item.meta.lenses) || 0,
-          lang: item.lang || 'th',
+        recheck = await revalidatePromoItemBeforePublish(claimed, {
           env,
-          fetchImpl
+          now,
+          readValuesBatchFn: options.readValuesBatchFn,
+          readValuesFn: options.readValuesFn
         });
-        const pub = await publishXFn({ caption: item.caption_text, pngBuffer, env, fetchImpl });
+      } catch (revalErr) {
+        const errMsg = text(revalErr && revalErr.message).slice(0, 200);
+        await store.updateById(item.id, {
+          error_message: `REVALIDATION_READ_ERROR: ${errMsg}`,
+          meta: withMetaPatch(claimed.meta, 'REVALIDATION_TRANSIENT_ERROR', {
+            executing_lock: null,
+            lifecycle_state: item.status === 'scheduled' ? 'APPROVED' : 'PENDING_APPROVAL'
+          })
+        });
+        await tg.sendMessage(chatId, `⚠️ ระบบไม่สามารถตรวจสต็อกหน้าร้านล่าสุดได้ชั่วคราว (${errMsg}) กรุณาลองกดโพสต์ใหม่อีกครั้งครับ`, menuKeyboard());
+        return { ok: false, action: 'p:revalidation_read_error', error: errMsg };
+      }
+
+      if (!recheck.ok) {
+        const isPriceDrift = recheck.code === 'PRICE_CHANGED';
+        await store.updateById(item.id, {
+          status: isPriceDrift ? 'pending' : 'skipped',
+          min_price: isPriceDrift ? recheck.new_price : item.min_price,
+          error_message: `REVALIDATION_${recheck.code}`,
+          meta: withMetaPatch(claimed.meta, 'REVALIDATION_BLOCKED', {
+            executing_lock: null,
+            lifecycle_state: 'CONFLICT',
+            conflict_code: recheck.code,
+            conflict_reason: recheck.reason
+          })
+        });
+        if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
+        await tg.sendMessage(
+          chatId,
+          `⚠️ ระงับการโพสต์ลง X เพื่อป้องกันข้อมูลคลาดเคลื่อน:\n• เหตุผล: ${recheck.reason}\n${isPriceDrift ? 'กรุณากด /promo เพื่อสร้างการ์ดราคาใหม่ก่อนอนุมัติครับ' : ''}`,
+          menuKeyboard()
+        );
+        return { ok: false, action: 'p:revalidation_conflict', code: recheck.code };
+      }
+
+      try {
+        const isCalendar = Boolean(item.meta && item.meta.card_type === 'weekly_calendar');
+        const liveCand = recheck.live || null;
+        const freshCalEvents = recheck.calendar_events || (item.meta && item.meta.calendar_events) || [];
+        const captionToPost = (isCalendar && Array.isArray(recheck.calendar_events) && recheck.calendar_events.length && !(item.meta && item.meta.owner_custom_caption === true))
+          ? XPublisher.buildWeeklyCalendarCaption(freshCalEvents, { lang: item.lang || 'th', variantIndex: Number(item.variant_index) || 0 })
+          : item.caption_text;
+        const pngBuffer = isCalendar
+          ? await renderWeeklyPngFn({
+              events: freshCalEvents,
+              lang: item.lang || 'th'
+            })
+          : await renderPngFn({
+              eventId: item.event_id,
+              posterUrl: item.poster_url || '',
+              eventName: item.event_name,
+              eventDate: formatDateDisplay(item.event_date),
+              venue: item.venue || 'Bangkok',
+              minPrice: Number((liveCand && liveCand.min_price) || item.min_price) || 0,
+              phones: liveCand ? candidatePhones(liveCand) : candidatePhones(item),
+              lenses: liveCand ? candidateLenses(liveCand) : candidateLenses(item),
+              daysAway: liveCand ? liveCand.days_away : (item.meta && item.meta.days_away),
+              templateStyle: text(item.meta && item.meta.template_style) || 'standard',
+              lang: item.lang || 'th',
+              env,
+              fetchImpl
+            });
+        const pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl });
+        // Persist provider receipt IMMEDIATELY before sending Telegram notification so retries can never double-post.
         await store.updateById(item.id, {
           status: 'published',
+          caption_text: captionToPost,
           x_post_id: pub.post_id,
           x_post_url: pub.post_url,
-          error_message: null
+          error_message: null,
+          meta: withMetaPatch(claimed.meta, 'X_PUBLISHED_VERIFIED', {
+            executing_lock: null,
+            lifecycle_state: 'COMPLETED',
+            media_attached: Boolean(pub.media_attached)
+          })
         });
         if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
         const mediaNote = pub.media_attached
@@ -520,28 +1573,101 @@ async function handleTelegramUpdate(update, options = {}) {
         await tg.sendMessage(chatId, `🚀 โพสต์ลง X (@KK_PhoneRental) สำเร็จแล้ว!\n${mediaNote}\n🔗 ${pub.post_url}`, menuKeyboard());
         return { ok: true, action: 'p:post', post_id: pub.post_id, post_url: pub.post_url, media_attached: pub.media_attached };
       } catch (err) {
-        await store.updateById(item.id, { status: 'failed', error_message: text(err && err.message).slice(0, 240) });
-        await tg.sendMessage(chatId, `❌ โพสต์ลง X ไม่สำเร็จ: ${text(err && err.message).slice(0, 220)}`, menuKeyboard());
-        return { ok: false, action: 'p:post_failed', error: text(err && err.message) };
+        const errMsg = text(err && err.message).slice(0, 240);
+        await store.updateById(item.id, {
+          status: 'failed',
+          error_message: errMsg,
+          meta: withMetaPatch(claimed.meta, 'X_PUBLISH_FAILED', {
+            executing_lock: null,
+            lifecycle_state: 'FAILED'
+          })
+        });
+        await tg.sendMessage(chatId, `❌ โพสต์ลง X ไม่สำเร็จ: ${errMsg.slice(0, 220)}`, menuKeyboard());
+        return { ok: false, action: 'p:post_failed', error: errMsg };
       }
     }
     if (data.startsWith('p:skip:')) {
       const itemId = data.slice('p:skip:'.length);
-      await store.updateById(itemId, { status: 'skipped' });
+      const existing = await store.getById(itemId);
+      if (isItemActivelyLocked(existing)) return { ok: true, action: 'p:locked_in_flight' };
+      if (existing && existing.status === 'published') return { ok: true, action: 'p:already_published' };
+      await store.updateById(itemId, {
+        status: 'skipped',
+        meta: withMetaPatch(existing && existing.meta, 'OWNER_REJECTED', { lifecycle_state: 'REJECTED' })
+      });
       if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
       await tg.sendMessage(chatId, '👌 ข้ามโพสต์นี้เรียบร้อยครับ', menuKeyboard());
       return { ok: true, action: 'p:skip', item_id: itemId };
     }
 
-    // Event scanner approval actions: s:<approve|skip>:<id>
-    if (data.startsWith('s:approve:')) {
-      const itemId = data.slice('s:approve:'.length);
+    // Event scanner approval actions: s:<approve|force|skip>:<id>
+    if (data.startsWith('s:approve:') || data.startsWith('s:force:')) {
+      const pauseState = await checkSystemPaused(store, { failClosed: true });
+      if (pauseState.paused) {
+        await tg.sendMessage(chatId, '⏸️ ระบบอยู่ในโหมด Emergency Pause (หรือไม่สามารถตรวจสถานะ Pause ได้) — กด /resume ก่อนอนุมัติเพิ่มงานขึ้นเว็บครับ', menuKeyboard());
+        return { ok: false, action: 'paused_block' };
+      }
+      const isForce = data.startsWith('s:force:');
+      const itemId = data.slice(isForce ? 's:force:'.length : 's:approve:'.length);
       const item = await store.getById(itemId);
       if (!item) return { ok: true, action: 'scan_not_found' };
       if (item.status === 'published' && item.published_event_id) {
         await tg.sendMessage(chatId, `✅ งานนี้ขึ้นหน้าเว็บไปแล้วครับ:\n${SITE_ORIGIN}/event/${encodeURIComponent(item.published_event_id)}`);
         return { ok: true, action: 's:already_published', event_id: item.published_event_id };
       }
+
+      // Fail-closed live revalidation against Owner Lock & Booking Conflicts when reader is configured
+      const hasGovReader = typeof options.readValuesFn === 'function' ||
+        typeof options.readValuesBatchFn === 'function' ||
+        CorePrivacy.state(env).configured;
+      let govCtx = null;
+      if (hasGovReader) {
+        try {
+          govCtx = await fetchGovernanceContext({
+            env,
+            readValuesFn: options.readValuesFn,
+            readValuesBatchFn: options.readValuesBatchFn
+          });
+        } catch (govErr) {
+          const errMsg = text(govErr && govErr.message).slice(0, 200);
+          await tg.sendMessage(
+            chatId,
+            `⚠️ ระบบระงับการเปิดงานชั่วคราวเนื่องจากไม่สามารถตรวจข้อมูล Owner Lock / Booking ล่าสุดได้ (${errMsg}) กรุณาลองกดอนุมัติอีกครั้งครับ`,
+            menuKeyboard()
+          );
+          return { ok: false, action: 's:governance_read_failed', error: errMsg };
+        }
+      }
+
+      const fp = normalizeEventFingerprint(item.event_name, item.event_date);
+      if (govCtx && govCtx.ownerLocked.has(fp)) {
+        await store.updateById(item.id, {
+          status: 'skipped',
+          error_message: 'OWNER_VISIBILITY_LOCKED',
+          meta: withMetaPatch(item.meta, 'BLOCKED_BY_OWNER_LOCK', { lifecycle_state: 'CONFLICT' })
+        });
+        if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
+        await tg.sendMessage(chatId, `🔒 ระงับการเปิดงาน "${item.event_name}" เนื่องจากตรงกับงานที่เจ้าของสั่งปิด/ซ่อนไว้ (Owner Lock)`, menuKeyboard());
+        return { ok: false, action: 's:owner_locked_conflict' };
+      }
+
+      const liveBookingCount = (govCtx && govCtx.bookingCountsByDate.get(normalizeDateKey(item.event_date))) ||
+        Number(item.meta && item.meta.active_bookings_on_date) || 0;
+      const hasBookingConflict = liveBookingCount > 0 || Boolean(item.meta && item.meta.booking_conflict);
+      if (hasBookingConflict && !isForce) {
+        await tg.sendMessage(
+          chatId,
+          `⚠️ ตรวจพบ Booking ในวันงาน (${formatDateDisplay(item.event_date)}) จำนวน ${liveBookingCount || 1} คิว\nต้องการยืนยันเปิดงาน "${item.event_name}" บนหน้าเว็บหรือไม่?`,
+          scanConflictConfirmKeyboard(item.id)
+        );
+        return { ok: true, action: 's:booking_conflict_confirm_required', item_id: item.id };
+      }
+
+      const claimed = await claimItemExecution(store, item, ['pending'], 'EXECUTING');
+      if (!claimed) {
+        return { ok: true, action: 's:duplicate_callback_fenced', item_id: item.id };
+      }
+
       try {
         const created = await createEventFn({
           event_name: item.event_name,
@@ -551,39 +1677,190 @@ async function handleTelegramUpdate(update, options = {}) {
           source_url: item.meta && item.meta.source_url
         }, { env, fetchImpl });
         const newEventId = created.event_id;
+
+        // Post-write readback verification when Core reader is configured
+        let readbackVerified = null;
+        if (hasGovReader) {
+          const postCtx = await fetchGovernanceContext({
+            env,
+            readValuesFn: options.readValuesFn,
+            readValuesBatchFn: options.readValuesBatchFn
+          }).catch(() => null);
+          if (postCtx) {
+            readbackVerified = Boolean((newEventId && postCtx.eventIds.has(newEventId)) || postCtx.existingAll.has(fp));
+          }
+        }
+
         await store.updateById(item.id, {
           status: 'published',
           published_event_id: newEventId,
-          error_message: null
+          error_message: null,
+          meta: withMetaPatch(claimed.meta, 'GAS_CREATE_EVENT_COMPLETED', {
+            executing_lock: null,
+            lifecycle_state: 'COMPLETED',
+            verified_readback: readbackVerified,
+            force_approved_over_booking: Boolean(hasBookingConflict && isForce)
+          })
         });
         if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
         const link = newEventId ? `${SITE_ORIGIN}/event/${encodeURIComponent(newEventId)}` : `${SITE_ORIGIN}/`;
         const kb = newEventId
           ? { inline_keyboard: [[{ text: '🎨 ทำรูปโพสต์งานนี้ลง X เลย', callback_data: `p:event:${newEventId}` }]] }
           : menuKeyboard();
+        const readbackLine = readbackVerified === true ? '\n🔍 Readback 01_Events: VERIFIED' : '';
         await tg.sendMessage(
           chatId,
-          `✅ อนุมัติขึ้นหน้าเว็บเรียบร้อย!\n🎤 ${item.event_name}\n📅 ${formatDateDisplay(item.event_date)}\n🆔 ${newEventId || '(บันทึกใน 01_Events แล้ว)'}\n🔗 ${link}`,
+          `✅ อนุมัติขึ้นหน้าเว็บเรียบร้อย!\n🎤 ${item.event_name}\n📅 ${formatDateDisplay(item.event_date)}\n🆔 ${newEventId || '(บันทึกใน 01_Events แล้ว)'}${readbackLine}\n🔗 ${link}`,
           kb
         );
-        return { ok: true, action: 's:approve', event_id: newEventId };
+        return { ok: true, action: 's:approve', event_id: newEventId, readback_verified: readbackVerified };
       } catch (err) {
-        await store.updateById(item.id, { status: 'failed', error_message: text(err && err.message).slice(0, 240) });
-        await tg.sendMessage(chatId, `❌ เพิ่มงานลง Core Sheet ไม่สำเร็จ: ${text(err && err.message).slice(0, 220)}`, menuKeyboard());
-        return { ok: false, action: 's:approve_failed', error: text(err && err.message) };
+        const errMsg = text(err && err.message).slice(0, 240);
+        await store.updateById(item.id, {
+          status: 'failed',
+          error_message: errMsg,
+          meta: withMetaPatch(claimed.meta, 'GAS_CREATE_EVENT_FAILED', {
+            executing_lock: null,
+            lifecycle_state: 'FAILED'
+          })
+        });
+        await tg.sendMessage(chatId, `❌ เพิ่มงานลง Core Sheet ไม่สำเร็จ: ${errMsg.slice(0, 220)}`, menuKeyboard());
+        return { ok: false, action: 's:approve_failed', error: errMsg };
       }
     }
     if (data.startsWith('s:skip:')) {
       const itemId = data.slice('s:skip:'.length);
-      await store.updateById(itemId, { status: 'skipped' });
+      const existing = await store.getById(itemId);
+      if (isItemActivelyLocked(existing)) return { ok: true, action: 's:locked_in_flight' };
+      if (existing && existing.status === 'published') return { ok: true, action: 's:already_published' };
+      await store.updateById(itemId, {
+        status: 'skipped',
+        meta: withMetaPatch(existing && existing.meta, 'OWNER_REJECTED_SCAN', { lifecycle_state: 'REJECTED' })
+      });
       if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
       await tg.sendMessage(chatId, '👌 ข้ามงานนี้แล้ว (ระบบจะไม่แจ้งซ้ำ)', menuKeyboard());
       return { ok: true, action: 's:skip', item_id: itemId };
     }
+
+    // Pricing approval actions: prc:<approve|skip>:<id>
+    if (data.startsWith('prc:approve:')) {
+      const pauseState = await checkSystemPaused(store, { failClosed: true });
+      if (pauseState.paused) {
+        await tg.sendMessage(chatId, '⏸️ ระบบอยู่ในโหมด Emergency Pause — กด /resume ก่อนอนุมัติปรับราคาครับ', menuKeyboard());
+        return { ok: false, action: 'paused_block' };
+      }
+      const itemId = data.slice('prc:approve:'.length);
+      const item = await store.getById(itemId);
+      if (!item || !(item.meta && item.meta.card_type === 'pricing_approval')) {
+        return { ok: true, action: 'pricing_not_found' };
+      }
+      if (item.status === 'published') {
+        await tg.sendMessage(chatId, '✅ รายการปรับราคานี้ดำเนินการเสร็จแล้วครับ', menuKeyboard());
+        return { ok: true, action: 'prc:already_applied' };
+      }
+
+      // Fail-closed Owner Lock & existing 04_Event_Overrides check (reader is mandatory!)
+      const hasGovReader = typeof options.readValuesFn === 'function' ||
+        typeof options.readValuesBatchFn === 'function' ||
+        CorePrivacy.state(env).configured;
+      if (!hasGovReader) {
+        await tg.sendMessage(chatId, '⚠️ ระบบระงับการปรับราคาชั่วคราว เนื่องจากยังไม่ได้ตั้งค่า Core Reader สำหรับตรวจ Owner Lock ล่าสุดครับ', menuKeyboard());
+        return { ok: false, action: 'prc:owner_lock_reader_unconfigured' };
+      }
+      let govCtx;
+      try {
+        govCtx = await fetchGovernanceContext({
+          env,
+          readValuesFn: options.readValuesFn,
+          readValuesBatchFn: options.readValuesBatchFn,
+          includeOverrides: true
+        });
+      } catch (govErr) {
+        const errMsg = text(govErr && govErr.message).slice(0, 180);
+        await tg.sendMessage(chatId, `⚠️ ไม่สามารถตรวจสถานะ Owner Lock ล่าสุดได้ (${errMsg}) กรุณาลองอีกครั้งครับ`, menuKeyboard());
+        return { ok: false, action: 'prc:governance_read_failed', error: errMsg };
+      }
+      if (govCtx.ownerLocked.has(item.event_id) || govCtx.ownerLocked.has(normalizeEventFingerprint(item.event_name, item.event_date))) {
+        await store.updateById(item.id, {
+          status: 'skipped',
+          error_message: 'OWNER_VISIBILITY_LOCKED',
+          meta: withMetaPatch(item.meta, 'PRICING_BLOCKED_BY_OWNER_LOCK', { lifecycle_state: 'CONFLICT' })
+        });
+        await tg.sendMessage(chatId, `🔒 ระงับการปรับราคาเนื่องจากงาน "${item.event_name}" ติด Owner Lock`, menuKeyboard());
+        return { ok: false, action: 'prc:owner_locked' };
+      }
+
+      const claimed = await claimItemExecution(store, item, ['pending'], 'EXECUTING');
+      if (!claimed) return { ok: true, action: 'prc:duplicate_callback_fenced' };
+
+      const templateId = text(item.meta && item.meta.template_id) || 'TPL-VIVO-X500-PRO-MAX-PHONE';
+      const targetPrice = Math.round(Number(item.min_price || (item.meta && item.meta.recommended_price)));
+      const existingOv = govCtx.overridesByKey && govCtx.overridesByKey.get(`${item.event_id}|${templateId}`);
+      const overridePayload = {
+        event_id: item.event_id,
+        template_id: templateId,
+        override_price: targetPrice,
+        override_note: 'Approved via Telegram Pricing Card'
+      };
+      if (existingOv) {
+        if (text(existingOv.active_override) !== '') {
+          overridePayload.active_override = text(existingOv.active_override).toUpperCase() === 'TRUE';
+        }
+        if (text(existingOv.sort_order_override) !== '') {
+          overridePayload.sort_order_override = Number(existingOv.sort_order_override);
+        }
+        if (text(existingOv.use_case_override) !== '') {
+          overridePayload.use_case_override = text(existingOv.use_case_override);
+        }
+      }
+      try {
+        const applied = await upsertOverrideFn(overridePayload, { env, fetchImpl });
+
+        await store.updateById(item.id, {
+          status: 'published',
+          error_message: null,
+          meta: withMetaPatch(claimed.meta, 'PRICING_OVERRIDE_COMPLETED', {
+            executing_lock: null,
+            lifecycle_state: 'COMPLETED',
+            applied_price: applied.override_price
+          })
+        });
+        if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
+        await tg.sendMessage(
+          chatId,
+          `✅ อัปเดตราคาหน้าเว็บสำเร็จ! (ไม่กระทบราคา Booking ลูกค้าเดิม)\n🎤 ${item.event_name}\n📦 ${templateId} → ${applied.override_price.toLocaleString('en-US')}฿`,
+          menuKeyboard()
+        );
+        return { ok: true, action: 'prc:approve', event_id: item.event_id, template_id: templateId, override_price: applied.override_price };
+      } catch (err) {
+        const errMsg = text(err && err.message).slice(0, 220);
+        await store.updateById(item.id, {
+          status: 'failed',
+          error_message: errMsg,
+          meta: withMetaPatch(claimed.meta, 'PRICING_OVERRIDE_FAILED', { executing_lock: null, lifecycle_state: 'FAILED' })
+        });
+        await tg.sendMessage(chatId, `❌ อัปเดตราคาไม่สำเร็จ: ${errMsg}`, menuKeyboard());
+        return { ok: false, action: 'prc:approve_failed', error: errMsg };
+      }
+    }
+    if (data.startsWith('prc:skip:')) {
+      const itemId = data.slice('prc:skip:'.length);
+      const existing = await store.getById(itemId);
+      if (isItemActivelyLocked(existing) || (existing && existing.status === 'published')) {
+        return { ok: true, action: 'prc:not_editable' };
+      }
+      await store.updateById(itemId, {
+        status: 'skipped',
+        meta: withMetaPatch(existing && existing.meta, 'OWNER_REJECTED_PRICING', { lifecycle_state: 'REJECTED' })
+      });
+      if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
+      await tg.sendMessage(chatId, '👌 คงราคาเดิมไว้เรียบร้อยครับ', menuKeyboard());
+      return { ok: true, action: 'prc:skip', item_id: itemId };
+    }
     return { ok: true, ignored: 'UNKNOWN_CALLBACK' };
   }
 
-  // 2) Message / command / Reply-to-photo caption edit
+  // 2) Message / command / Reply-to-photo caption edit / Thai Natural Language Intents
   const msg = update && update.message;
   if (!msg || !msg.chat) return { ok: true, ignored: 'NO_MESSAGE' };
   const chatId = msg.chat.id;
@@ -592,23 +1869,136 @@ async function handleTelegramUpdate(update, options = {}) {
   }
   const rawText = text(msg.text);
 
-  // Reply-to-photo custom caption edit!
+  // Reply-to-card custom caption edit OR numeric price override edit!
   if (msg.reply_to_message && rawText && !rawText.startsWith('/')) {
     const target = await store.findByTelegramMessage(chatId, msg.reply_to_message.message_id);
-    if (target && target.kind === 'promo_x' && target.status !== 'published') {
-      await store.updateById(target.id, { caption_text: rawText });
+    if (target && target.kind === 'promo_x' && target.status !== 'published' && !isItemActivelyLocked(target)) {
+      if (target.meta && target.meta.card_type === 'pricing_approval') {
+        const numTokens = rawText.replace(/,/g, '').match(/\d+/g) || [];
+        const newPrice = numTokens.length === 1 ? Number(numTokens[0]) : NaN;
+        if (!Number.isFinite(newPrice) || newPrice < 300 || newPrice > 5000) {
+          await tg.sendMessage(chatId, '⚠️ กรุณาตอบกลับเป็นตัวเลขราคา 300–5,000 บาทเพียงค่าเดียว (เช่น 1190) ครับ');
+          return { ok: false, action: 'pricing_reply_invalid' };
+        }
+        await store.updateById(target.id, {
+          min_price: newPrice,
+          meta: withMetaPatch(target.meta, 'OWNER_EDITED_PRICE', {
+            recommended_price: newPrice,
+            lifecycle_state: 'PENDING_APPROVAL'
+          })
+        });
+        await tg.sendMessage(
+          chatId,
+          `✏️ ปรับราคาที่จะอนุมัติสำหรับ "${target.event_name}" เป็น ${newPrice.toLocaleString('en-US')}฿\n(สุทธิลูกค้าใหม่: ${(newPrice - 40).toLocaleString('en-US')}฿ | ลูกค้าเก่ามีรีวิว: ${(newPrice - 100).toLocaleString('en-US')}฿)\nกดยืนยันด้านล่างเพื่อบันทึกขึ้นเว็บ:`,
+          pricingApprovalKeyboard(target.id)
+        );
+        return { ok: true, action: 'reply_price_updated', item_id: target.id, override_price: newPrice };
+      }
+
+      await store.updateById(target.id, {
+        caption_text: rawText,
+        meta: withMetaPatch(target.meta, 'OWNER_REPLY_CAPTION_EDITED', {
+          owner_custom_caption: true,
+          lifecycle_state: 'PENDING_APPROVAL'
+        })
+      });
       await tg.sendMessage(
         chatId,
-        `✏️ อัปเดตแคปชันให้แล้วครับ:\n\n${rawText}\n\nกดยืนยันโพสต์ด้านล่างได้เลย:`,
-        promoKeyboard(target.id, 1)
+        `✏️ อัปเดตแคปชันให้แล้วครับ (ความยาว X ~${XPublisher.estimateXWeightedLength(rawText)}/280):\n\n${rawText}\n\nกดยืนยันโพสต์ด้านล่างได้เลย:`,
+        promoKeyboard(target.id, 1, { isCalendar: Boolean(target.meta && target.meta.card_type === 'weekly_calendar') })
       );
       return { ok: true, action: 'reply_caption_updated', item_id: target.id };
     }
   }
 
   const cmd = rawText.split(/\s+/)[0].toLowerCase().replace(/@[a-z0-9_]+$/i, '');
-  if (cmd === '/promo' || rawText === 'ทำรูปโพสต์' || rawText === 'โพสต์โปรโมต') {
-    return handlePromoPick({ chatId, index: 0, store, tg, env, now, fetchImpl, readValuesBatchFn: options.readValuesBatchFn, renderPngFn });
+  const cmdArg = rawText.startsWith('/') ? text(rawText.slice(rawText.split(/\s+/)[0].length)) : extractNaturalSearchArg(rawText);
+  const nlIntent = parseOwnerNaturalIntent(rawText);
+
+  if (cmd === '/pause' || nlIntent === 'pause') {
+    if (typeof store.setPauseState === 'function') {
+      await store.setPauseState({ paused: true, actor: `telegram:${chatId}`, reason: 'owner_command' });
+    }
+    await tg.sendMessage(
+      chatId,
+      '⏸️ เปิดโหมด Emergency Pause เรียบร้อย: ระบบหยุดส่งโพสต์อัตโนมัติและหยุดเขียนข้อมูลชั่วคราว (คิวรออนุมัติยังคงปลอดภัย กด /resume เพื่อทำงานต่อ)',
+      menuKeyboard()
+    );
+    return { ok: true, action: 'cmd:pause', paused: true };
+  }
+  if (cmd === '/resume' || nlIntent === 'resume') {
+    if (typeof store.setPauseState === 'function') {
+      await store.setPauseState({ paused: false, actor: `telegram:${chatId}`, reason: 'owner_command' });
+    }
+    await tg.sendMessage(chatId, '▶️ ยกเลิก Emergency Pause แล้ว: ระบบกลับมาทำงานตามปกติครับ', menuKeyboard());
+    return { ok: true, action: 'cmd:resume', paused: false };
+  }
+  if (cmd === '/status' || cmd === '/health' || nlIntent === 'status') {
+    return sendOwnerStatusReport({ chatId, store, tg, checkXFn, env, fetchImpl });
+  }
+  if (cmd === '/calendar' || nlIntent === 'calendar') {
+    return sendWeeklyCalendarPreview({ chatId, store, tg, env, now, readValuesBatchFn: options.readValuesBatchFn, renderWeeklyPngFn });
+  }
+  if (cmd === '/pricing' || cmd === '/competitors' || nlIntent === 'pricing') {
+    return sendPricingApprovalCard({
+      chatId,
+      searchQuery: cmdArg,
+      store,
+      tg,
+      env,
+      now,
+      readValuesBatchFn: options.readValuesBatchFn,
+      competitorScanFn: options.competitorScanFn
+    });
+  }
+  if (cmd === '/revenue' || cmd === '/report' || nlIntent === 'revenue') {
+    return sendOwnerRevenueAndProfitReport({
+      chatId,
+      tg,
+      env,
+      now,
+      digestReadValuesBatchFn: options.digestReadValuesBatchFn,
+      readValuesBatchFn: options.readValuesBatchFn
+    });
+  }
+  if (cmd === '/promo' || cmd === '/content' || cmd === '/images' || cmd === '/posts' || nlIntent === 'promo') {
+    return handlePromoPick({
+      chatId,
+      index: 0,
+      searchQuery: cmdArg,
+      store,
+      tg,
+      env,
+      now,
+      fetchImpl,
+      readValuesBatchFn: options.readValuesBatchFn,
+      renderPngFn
+    });
+  }
+  if (cmd === '/schedule' || cmd === '/plan' || nlIntent === 'plan') {
+    return sendOwnerPostingPlan({ chatId, store, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });
+  }
+  if (cmd === '/bookings' || cmd === '/risk' || nlIntent === 'bookings') {
+    return sendOwnerBookingsSummary({ chatId, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });
+  }
+  if (cmd === '/inventory' || cmd === '/drive' || nlIntent === 'inventory') {
+    return sendOwnerInventoryAndDriveSummary({ chatId, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });
+  }
+  if (cmd === '/scans' || cmd === '/events' || cmd === '/scan' || cmd === '/ultradeep' || nlIntent === 'scans') {
+    const pending = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 5 });
+    if (!pending.length) {
+      await tg.sendMessage(chatId, '🔍 ตอนนี้ไม่มีงานคอนเสิร์ตใหม่ค้างรออนุมัติครับ (ระบบสแกนอัตโนมัติทุกเช้า 09:00 น.)', menuKeyboard());
+      return { ok: true, action: 'cmd:scans', count: 0 };
+    }
+    for (const cand of pending) {
+      if (!cand.telegram_message_id) {
+        await deliverScanApprovalCard({ item: cand, chatId, tg, store, env, fetchImpl, renderPngFn });
+      } else {
+        const sourceUrl = cand.meta && cand.meta.source_url;
+        await tg.sendMessage(chatId, buildScanApprovalCaption(cand), scanApprovalKeyboard(cand.id, { sourceUrl }));
+      }
+    }
+    return { ok: true, action: 'cmd:scans', count: pending.length };
   }
   if (cmd === '/xstatus') {
     const st = await checkXFn({ env, fetchImpl });
@@ -618,25 +2008,35 @@ async function handleTelegramUpdate(update, options = {}) {
     await tg.sendMessage(chatId, reply, menuKeyboard());
     return { ok: true, action: 'cmd:xstatus', x_ok: st.ok };
   }
-  if (cmd === '/queue') {
+  if (cmd === '/queue' || cmd === '/approvals' || nlIntent === 'queue') {
     const scheduled = await store.listQueue({ kind: 'promo_x', status: 'scheduled', limit: 10 });
     const pendingScans = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 10 });
+    const pauseState = await checkSystemPaused(store);
     await tg.sendMessage(
       chatId,
-      `📅 คิวรอโพสต์ X: ${scheduled.length} รายการ\n🔍 งานใหม่รออนุมัติขึ้นเว็บ: ${pendingScans.length} งาน`,
+      `📅 คิวรอโพสต์ X: ${scheduled.length} รายการ\n🔍 งานใหม่รออนุมัติขึ้นเว็บ: ${pendingScans.length} งาน${pauseState.paused ? '\n⏸️ สถานะ: PAUSED' : ''}`,
       menuKeyboard()
     );
     return { ok: true, action: 'cmd:queue' };
   }
   if (cmd === '/start' || cmd === '/menu' || cmd === '/help' || rawText === 'เมนู') {
     const welcome = [
-      '🚀 KK Phone Rental — Growth Studio Bot',
-      'ศูนย์สแกนงานใหม่ ทำรูปโพสต์โปรโมต และอนุมัติโพสต์ลง X (@KK_PhoneRental)',
+      '🚀 KK Phone Rental — Owner Telegram Command Center',
+      'ศูนย์ควบคุม AI สแกนงานใหม่ ทำรูปโปรโมต วิเคราะห์ราคา ตรวจสต็อก/รายได้ และอนุมัติโพสต์ลง X (@KK_PhoneRental)',
       '',
-      '• /promo — สร้างรูปการ์ดโปรโมต + แคปชันงานคิวว่างพร้อมปุ่มโพสต์ X',
-      '• /queue — ดูคิวรอโพสต์ X และงานใหม่รออนุมัติขึ้นเว็บ',
+      '• /status — ตรวจสุขภาพระบบ คิวรออนุมัติ และสถานะ Pause',
+      '• /promo [ชื่องาน] — สร้างรูปการ์ดโปรโมต 1080×1350 + แคปชันงานคิวว่าง',
+      '• /calendar — สร้างรูปปฏิทินงานคิวว่างประจำสัปดาห์ + แคปชัน X',
+      '• /scans — ดูและอนุมัติงานคอนเสิร์ตใหม่ที่สแกนพบ',
+      '• /pricing [ชื่องาน] — ตรวจราคาคู่แข่ง + การ์ดอนุมัติปรับราคา',
+      '• /schedule — จัดตารางโพสต์ X เวลาทองอัตโนมัติ',
+      '• /queue — ดูคิวรอโพสต์ X และงานรออนุมัติทั้งหมด',
+      '• /revenue | /report — สรุปรายรับ สต็อกจริงจาก 02_Assets และผลดำเนินงานเดือนนี้',
+      '• /bookings — ตรวจคิวเสี่ยงและสถานะงานใกล้ถึง (ปิดบัง PII)',
+      '• /inventory — สรุปเครื่อง/เลนส์ว่าง 14 วัน & Drive 30 วัน',
       '• /xstatus — เช็กสถานะการเชื่อมต่อ X API',
-      '• Reply รูปตัวอย่าง — แก้แคปชันเองก่อนกดโพสต์'
+      '• /pause | /resume — หยุดฉุกเฉิน / เปิดทำงานต่อ',
+      '• Reply รูปตัวอย่าง / การ์ดราคา — แก้แคปชันหรือราคาเองก่อนกดยืนยัน'
     ].join('\n');
     await tg.sendMessage(chatId, welcome, menuKeyboard());
     return { ok: true, action: 'cmd:menu' };
@@ -655,84 +2055,43 @@ async function handleCronTask(payload = {}, options = {}) {
     throw Object.assign(new Error('KK_OWNER_TELEGRAM_CHAT_ID is not configured'), { code: 'OWNER_CHAT_MISSING' });
   }
   const store = options.store || GrowthStore.createGrowthStore({ env, fetchImpl });
-  const tg = options.tg || makeTelegramClient({ env, fetchImpl });
   const renderPngFn = options.renderPngFn || PromoCard.renderPromoCardPng;
+  const renderWeeklyPngFn = options.renderWeeklyPngFn || PromoCard.renderWeeklyCalendarCardPng;
   const publishXFn = options.publishXFn || XPublisher.publishToX;
 
-  if (task === 'promo_radar') {
-    return handlePromoPick({
-      chatId: ownerChatId,
-      index: 0,
-      skipRecent: payload.force !== true,
-      store,
-      tg,
-      env,
-      now,
-      fetchImpl,
-      readValuesBatchFn: options.readValuesBatchFn,
-      renderPngFn
-    });
-  }
+  // Scenario E: Emergency Pause halts scheduled writers cleanly (fail-closed if pause state store errors).
+  const pauseState = await checkSystemPaused(store, { failClosed: true });
 
-  if (task === 'post_scheduled') {
-    const due = await store.listDueScheduled(now.toISOString(), 5);
-    const results = [];
-    for (const item of due) {
-      try {
-        const pngBuffer = await renderPngFn({
-          eventId: item.event_id,
-          posterUrl: item.poster_url || '',
-          eventName: item.event_name,
-          eventDate: formatDateDisplay(item.event_date),
-          venue: item.venue || 'Bangkok',
-          minPrice: Number(item.min_price) || 0,
-          phones: Number(item.meta && item.meta.phones) || 0,
-          lenses: Number(item.meta && item.meta.lenses) || 0,
-          lang: item.lang || 'th',
-          env,
-          fetchImpl
-        });
-        const pub = await publishXFn({ caption: item.caption_text, pngBuffer, env, fetchImpl });
-        await store.updateById(item.id, {
-          status: 'published',
-          x_post_id: pub.post_id,
-          x_post_url: pub.post_url,
-          error_message: null
-        });
-        await tg.sendMessage(
-          ownerChatId,
-          `⏰🚀 โพสต์คิวเวลาทองลง X สำเร็จแล้ว!\n🎤 ${item.event_name}\n🔗 ${pub.post_url}`
-        );
-        results.push({ id: item.id, ok: true, post_url: pub.post_url });
-      } catch (err) {
-        await store.updateById(item.id, { status: 'failed', error_message: text(err && err.message).slice(0, 240) });
-        await tg.sendMessage(
-          ownerChatId,
-          `❌ โพสต์คิวเวลาทองไม่สำเร็จ (${item.event_name}): ${text(err && err.message).slice(0, 200)}`
-        );
-        results.push({ id: item.id, ok: false, error: text(err && err.message) });
-      }
-    }
-    return { ok: true, task: 'post_scheduled', processed: results.length, results };
-  }
-
+  // Scenario C: scan_events persists verified candidates into kk_growth_queue BEFORE touching Telegram!
   if (task === 'scan_events') {
     const incoming = Array.isArray(payload.candidates) ? payload.candidates : [];
-    const existingSet = await fetchLiveEventsIndex({ env, readValuesFn: options.readValuesFn });
+    const govCtx = await fetchGovernanceContext({
+      env,
+      readValuesFn: options.readValuesFn,
+      readValuesBatchFn: options.readValuesBatchFn
+    });
     const todayKey = bangkokDateKey(now, 0);
-    const sentItems = [];
+
+    // Phase 1: Durable Candidate Persistence (zero dependency on Telegram availability)
+    const persistedNew = [];
+    let skippedOwnerLocked = 0;
     for (const raw of incoming) {
-      if (sentItems.length >= 5) break;
+      if (persistedNew.length >= 10) break;
       const name = text(raw.event_name || raw.title);
       const dateKey = normalizeDateKey(raw.event_date);
       if (!name || !dateKey || dateKey < todayKey) continue;
       const fp = normalizeEventFingerprint(name, dateKey);
-      if (existingSet.has(fp)) continue;
+      if (govCtx.ownerLocked.has(fp)) {
+        skippedOwnerLocked++;
+        continue;
+      }
+      if (govCtx.existingAll.has(fp)) continue;
 
       const dedupKey = `scan:${fp}`;
       const existingRow = await store.getByDedupKey(dedupKey);
       if (existingRow) continue;
 
+      const activeBookingsOnDate = govCtx.bookingCountsByDate.get(dateKey) || 0;
       const item = await store.upsertItem({
         kind: 'scan_event',
         status: 'pending',
@@ -744,40 +2103,235 @@ async function handleCronTask(payload = {}, options = {}) {
         min_price: Number(raw.suggested_min_price) || 590,
         lang: 'th',
         telegram_chat_id: ownerChatId,
-        meta: {
+        meta: withMetaPatch(null, 'SCAN_CANDIDATE_PERSISTED', {
+          lifecycle_state: 'READY_FOR_REVIEW',
+          delivery_status: 'PENDING_TELEGRAM',
           source_url: text(raw.source_url || ''),
-          source_name: text(raw.source_name || 'Public Event Feed')
-        }
+          source_name: text(raw.source_name || 'Public Event Feed'),
+          event_type: text(raw.event_type || 'CONCERT'),
+          source_confidence: text(raw.source_confidence || 'VERIFIED_OFFICIAL_TICKETING'),
+          demand_score: Number.isFinite(Number(raw.demand_score)) ? Number(raw.demand_score) : null,
+          demand_tier: text(raw.demand_tier || ''),
+          recommended_packages: raw.recommended_packages || null,
+          booking_conflict: activeBookingsOnDate > 0,
+          active_bookings_on_date: activeBookingsOnDate
+        })
       });
-
-      const pngBuffer = await renderPngFn({
-        posterUrl: item.poster_url || '',
-        eventName: item.event_name,
-        eventDate: formatDateDisplay(item.event_date),
-        venue: item.venue || 'Bangkok',
-        minPrice: Number(item.min_price) || 590,
-        badgeLabel: 'NEW EVENT FOUND',
-        lang: 'th',
-        env,
-        fetchImpl
-      });
-      const caption = [
-        '🔍 สแกนพบงานคอนเสิร์ต/แฟนมีทใหม่!',
-        `🎤 ${item.event_name}`,
-        `📅 ${formatDateDisplay(item.event_date)}`,
-        `📍 ${item.venue}`,
-        item.meta && item.meta.source_url ? `🔗 แหล่งที่มา: ${item.meta.source_url}` : '',
-        '',
-        'กดอนุมัติเพื่อเพิ่มลง 01_Events และเปิดรับจองหน้าเว็บทันที:'
-      ].filter(Boolean).join('\n');
-
-      const sentMsg = await tg.sendPhoto(ownerChatId, pngBuffer, caption, scanApprovalKeyboard(item.id));
-      if (sentMsg && sentMsg.message_id) {
-        await store.updateById(item.id, { telegram_message_id: Number(sentMsg.message_id) });
-      }
-      sentItems.push({ id: item.id, event_name: item.event_name, event_date: item.event_date });
+      if (item) persistedNew.push(item);
     }
-    return { ok: true, task: 'scan_events', received: incoming.length, sent: sentItems.length, items: sentItems };
+
+    if (pauseState.paused) {
+      return {
+        ok: true,
+        task: 'scan_events',
+        paused: true,
+        received: incoming.length,
+        persisted: persistedNew.length,
+        skipped_owner_locked: skippedOwnerLocked,
+        sent: 0,
+        items: []
+      };
+    }
+
+    // Phase 2: Telegram Delivery (newly persisted + retry previously unsent pending candidates, bounded to 5)
+    let toDeliver = persistedNew.slice(0, 5);
+    if (toDeliver.length < 5 && typeof store.listUnsentPending === 'function') {
+      const backlog = await store.listUnsentPending({ kind: 'scan_event', limit: 5 }).catch(() => []);
+      const seenIds = new Set(toDeliver.map(x => x.id));
+      for (const row of backlog) {
+        if (toDeliver.length >= 5) break;
+        if (row && row.id && !seenIds.has(row.id) && !row.telegram_message_id) {
+          seenIds.add(row.id);
+          toDeliver.push(row);
+        }
+      }
+    }
+
+    let tg;
+    try {
+      tg = options.tg || makeTelegramClient({ env, fetchImpl });
+    } catch (err) {
+      for (const item of toDeliver) {
+        await store.updateById(item.id, {
+          error_message: text(err && err.code) || 'TELEGRAM_UNAVAILABLE',
+          meta: withMetaPatch(item.meta, 'TELEGRAM_DELIVERY_DEFERRED', {
+            lifecycle_state: 'RETRY_PENDING',
+            delivery_status: 'RETRY_PENDING',
+            last_delivery_error: text(err && err.code) || 'TELEGRAM_TOKEN_MISSING'
+          })
+        }).catch(() => {});
+      }
+      err.persisted_count = persistedNew.length;
+      err.pending_delivery_count = toDeliver.length;
+      throw err;
+    }
+
+    const sentItems = [];
+    const deliveryErrors = [];
+    for (const item of toDeliver) {
+      try {
+        await deliverScanApprovalCard({ item, chatId: ownerChatId, tg, store, env, fetchImpl, renderPngFn });
+        sentItems.push({ id: item.id, event_name: item.event_name, event_date: item.event_date });
+      } catch (err) {
+        const errMsg = text(err && err.message).slice(0, 200);
+        deliveryErrors.push({ id: item.id, error: errMsg });
+        await store.updateById(item.id, {
+          error_message: errMsg,
+          meta: withMetaPatch(item.meta, 'TELEGRAM_DELIVERY_FAILED', {
+            lifecycle_state: 'RETRY_PENDING',
+            delivery_status: 'RETRY_PENDING',
+            last_delivery_error: errMsg
+          })
+        }).catch(() => {});
+      }
+    }
+
+    return {
+      ok: true,
+      task: 'scan_events',
+      received: incoming.length,
+      persisted: persistedNew.length,
+      skipped_owner_locked: skippedOwnerLocked,
+      sent: sentItems.length,
+      delivery_errors: deliveryErrors.length,
+      items: sentItems
+    };
+  }
+
+  if (pauseState.paused) {
+    return { ok: true, task, paused: true, processed: 0 };
+  }
+
+  if (task === 'promo_radar') {
+    const tg = options.tg || makeTelegramClient({ env, fetchImpl });
+    return handlePromoPick({
+      chatId: ownerChatId,
+      index: 0,
+      skipRecent: payload.force !== true,
+      excludeBookedDates: true,
+      store,
+      tg,
+      env,
+      now,
+      fetchImpl,
+      readValuesBatchFn: options.readValuesBatchFn,
+      renderPngFn
+    });
+  }
+
+  if (task === 'post_scheduled') {
+    const tg = options.tg || makeTelegramClient({ env, fetchImpl });
+    const due = await store.listDueScheduled(now.toISOString(), 5);
+    const results = [];
+    for (const item of due) {
+      const claimed = await claimItemExecution(store, item, ['scheduled'], 'REVALIDATING');
+      if (!claimed) continue;
+
+      let recheck;
+      try {
+        recheck = await revalidatePromoItemBeforePublish(claimed, {
+          env,
+          now,
+          readValuesBatchFn: options.readValuesBatchFn,
+          readValuesFn: options.readValuesFn
+        });
+      } catch (revalErr) {
+        const errMsg = text(revalErr && revalErr.message).slice(0, 200);
+        await store.updateById(item.id, {
+          error_message: `REVALIDATION_READ_ERROR: ${errMsg}`,
+          meta: withMetaPatch(claimed.meta, 'SCHEDULED_REVALIDATION_TRANSIENT_ERROR', {
+            executing_lock: null,
+            lifecycle_state: 'APPROVED'
+          })
+        }).catch(() => {});
+        results.push({ id: item.id, ok: false, retry_deferred: true, error: errMsg });
+        continue;
+      }
+
+      if (!recheck.ok) {
+        const isPriceDrift = recheck.code === 'PRICE_CHANGED';
+        await store.updateById(item.id, {
+          status: isPriceDrift ? 'pending' : 'skipped',
+          min_price: isPriceDrift ? recheck.new_price : item.min_price,
+          error_message: `REVALIDATION_${recheck.code}`,
+          meta: withMetaPatch(claimed.meta, 'SCHEDULED_REVALIDATION_BLOCKED', {
+            executing_lock: null,
+            lifecycle_state: 'CONFLICT',
+            conflict_code: recheck.code,
+            conflict_reason: recheck.reason
+          })
+        });
+        await tg.sendMessage(
+          ownerChatId,
+          `⚠️ ระงับคิวโพสต์เวลาทอง (${item.event_name}): ${recheck.reason}`
+        ).catch(() => {});
+        results.push({ id: item.id, ok: false, skipped_conflict: recheck.code });
+        continue;
+      }
+
+      try {
+        const isCalendar = Boolean(item.meta && item.meta.card_type === 'weekly_calendar');
+        const liveCand = recheck.live || null;
+        const freshCalEvents = recheck.calendar_events || (item.meta && item.meta.calendar_events) || [];
+        const captionToPost = (isCalendar && Array.isArray(recheck.calendar_events) && recheck.calendar_events.length && !(item.meta && item.meta.owner_custom_caption === true))
+          ? XPublisher.buildWeeklyCalendarCaption(freshCalEvents, { lang: item.lang || 'th', variantIndex: Number(item.variant_index) || 0 })
+          : item.caption_text;
+        const pngBuffer = isCalendar
+          ? await renderWeeklyPngFn({
+              events: freshCalEvents,
+              lang: item.lang || 'th'
+            })
+          : await renderPngFn({
+              eventId: item.event_id,
+              posterUrl: item.poster_url || '',
+              eventName: item.event_name,
+              eventDate: formatDateDisplay(item.event_date),
+              venue: item.venue || 'Bangkok',
+              minPrice: Number((liveCand && liveCand.min_price) || item.min_price) || 0,
+              phones: liveCand ? candidatePhones(liveCand) : candidatePhones(item),
+              lenses: liveCand ? candidateLenses(liveCand) : candidateLenses(item),
+              daysAway: liveCand ? liveCand.days_away : (item.meta && item.meta.days_away),
+              templateStyle: text(item.meta && item.meta.template_style) || 'standard',
+              lang: item.lang || 'th',
+              env,
+              fetchImpl
+            });
+        const pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl });
+        await store.updateById(item.id, {
+          status: 'published',
+          caption_text: captionToPost,
+          x_post_id: pub.post_id,
+          x_post_url: pub.post_url,
+          error_message: null,
+          meta: withMetaPatch(claimed.meta, 'SCHEDULED_X_PUBLISHED', {
+            executing_lock: null,
+            lifecycle_state: 'COMPLETED',
+            media_attached: Boolean(pub.media_attached)
+          })
+        });
+        await tg.sendMessage(
+          ownerChatId,
+          `⏰🚀 โพสต์คิวเวลาทองลง X สำเร็จแล้ว!\n🎤 ${item.event_name}\n🔗 ${pub.post_url}`
+        ).catch(() => {});
+        results.push({ id: item.id, ok: true, post_url: pub.post_url });
+      } catch (err) {
+        const errMsg = text(err && err.message).slice(0, 240);
+        await store.updateById(item.id, {
+          status: 'failed',
+          error_message: errMsg,
+          meta: withMetaPatch(claimed.meta, 'SCHEDULED_X_PUBLISH_FAILED', {
+            executing_lock: null,
+            lifecycle_state: 'FAILED'
+          })
+        });
+        await tg.sendMessage(
+          ownerChatId,
+          `❌ โพสต์คิวเวลาทองไม่สำเร็จ (${item.event_name}): ${errMsg.slice(0, 200)}`
+        ).catch(() => {});
+        results.push({ id: item.id, ok: false, error: errMsg });
+      }
+    }
+    return { ok: true, task: 'post_scheduled', processed: results.length, results };
   }
 
   throw Object.assign(new Error(`Unknown cron task: ${task}`), { code: 'UNKNOWN_CRON_TASK' });
@@ -790,8 +2344,13 @@ module.exports = {
   verifyWebhookSecret,
   isOwnerChat,
   normalizeEventFingerprint,
+  parseOwnerNaturalIntent,
   makeTelegramClient,
   createEventViaGas,
+  upsertEventOverrideViaGas,
+  fetchGovernanceContext,
+  fetchLiveEventsIndex,
+  revalidatePromoItemBeforePublish,
   handleTelegramUpdate,
   handleCronTask
 };

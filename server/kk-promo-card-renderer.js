@@ -96,12 +96,28 @@ async function loadPosterDataUri({ eventId, posterUrl, env = process.env, fetchI
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 7000);
-      const r = await fetchImpl(posterUrl, {
-        headers: { 'User-Agent': 'KK-Phone-Rental-PromoCard/1' },
-        redirect: 'follow',
-        signal: controller.signal
-      }).finally(() => clearTimeout(timer));
-      if (r.ok) {
+      let currentUrl = posterUrl;
+      let r = null;
+      try {
+        for (let hop = 0; hop <= 2; hop++) {
+          if (!isSafeExternalPosterUrl(currentUrl)) { r = null; break; }
+          r = await fetchImpl(currentUrl, {
+            headers: { 'User-Agent': 'KK-Phone-Rental-PromoCard/1' },
+            redirect: 'manual',
+            signal: controller.signal
+          });
+          if (r && [301, 302, 303, 307, 308].includes(r.status)) {
+            const loc = r.headers && typeof r.headers.get === 'function' ? r.headers.get('location') : '';
+            if (!loc) { r = null; break; }
+            currentUrl = new URL(loc, currentUrl).toString();
+            continue;
+          }
+          break;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+      if (r && r.ok && (!r.url || isSafeExternalPosterUrl(r.url))) {
         const mime = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
         if (ALLOWED_IMAGE_MIME.has(mime)) {
           const buf = Buffer.from(await r.arrayBuffer());
@@ -124,6 +140,9 @@ function buildPromoCardSvg({
   minPrice = 0,
   phones = 0,
   lenses = 0,
+  daysAway = null,
+  explicitSoldOut = false,
+  templateStyle = 'standard',
   lang = 'th',
   badgeLabel = '',
   posterDataUri = ''
@@ -136,10 +155,17 @@ function buildPromoCardSvg({
   const priceText = priceNum > 0
     ? (en ? `From ${priceNum.toLocaleString('en-US')} THB/day` : `เริ่ม ${priceNum.toLocaleString('en-US')}฿ / วัน`)
     : (en ? 'Check Live Rates' : 'เช็กราคาหน้าเว็บ');
-  const slotText = (phones > 0 || lenses > 0)
-    ? (en ? `Available: ${phones} Phone · ${lenses} Lens` : `คิวว่าง: มือถือ ${phones} · เลนส์ ${lenses}`)
-    : (en ? 'Open for Booking' : 'เปิดรับจองคิวแล้ว');
-  const topPill = clip(badgeLabel || (en ? 'OPEN FOR BOOKING' : 'เปิดรับจองคิว · LIVE'), 26);
+  const slotText = explicitSoldOut
+    ? (en ? 'Sold Out · Waitlist Only' : 'คิวเต็มครบทุกเครื่องแล้ว')
+    : ((phones > 0 || lenses > 0)
+      ? (en ? `Available: ${phones} Phone · ${lenses} Lens` : `คิวว่าง: มือถือ ${phones} · เลนส์ ${lenses}`)
+      : (en ? 'Open for Booking' : 'เปิดรับจองคิวแล้ว'));
+  const resolvedBadge = badgeLabel
+    || (explicitSoldOut ? (en ? 'SOLD OUT' : 'คิวเต็มแล้ว · SOLD OUT') : '')
+    || (daysAway === 0 ? (en ? 'TODAY · VENUE HANDOVER' : 'งานวันนี้ · รับหน้างาน') : '')
+    || (phones === 1 ? (en ? 'LAST DEVICE LEFT' : 'เหลือคิวสุดท้าย · ด่วน!') : '')
+    || (en ? 'OPEN FOR BOOKING' : 'เปิดรับจองคิว · LIVE');
+  const topPill = clip(resolvedBadge, 26);
   const perks = en
     ? 'Zero Deposit   |   Free Device Insurance   |   Venue Handover   |   30-Day Drive'
     : 'ไม่มีมัดจำ   |   ฟรีประกันเครื่อง   |   รับ-คืนหน้างาน   |   เก็บไฟล์ Drive ฟรี 30 วัน';
@@ -169,17 +195,22 @@ function buildPromoCardSvg({
 
   const metaY = titleLines.length === 1 ? 1020 : 1048;
 
+  const styleKey = String(templateStyle || 'standard').toLowerCase();
+  const bgEndColor = styleKey === 'urgency' ? '#1E1B4B' : (styleKey === 'spotlight' ? '#0C4A6E' : '#142347');
+  const accentStart = styleKey === 'urgency' ? '#1D4ED8' : '#2563EB';
+  const accentEnd = styleKey === 'spotlight' ? '#38BDF8' : '#0EA5E9';
+
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#060B18"/>
       <stop offset="52%" stop-color="#0F172A"/>
-      <stop offset="100%" stop-color="#142347"/>
+      <stop offset="100%" stop-color="${bgEndColor}"/>
     </linearGradient>
     <linearGradient id="accentBtn" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#2563EB"/>
-      <stop offset="100%" stop-color="#0EA5E9"/>
+      <stop offset="0%" stop-color="${accentStart}"/>
+      <stop offset="100%" stop-color="${accentEnd}"/>
     </linearGradient>
     <linearGradient id="fallbackPoster" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0F1C3A"/>
@@ -241,10 +272,89 @@ async function renderPromoCardPng(options = {}) {
   return Buffer.from(rendered.asPng());
 }
 
+function buildWeeklyCalendarSvg({ events = [], headerLabel = '', lang = 'th' } = {}) {
+  const en = String(lang || 'th').toLowerCase() === 'en';
+  const rows = (Array.isArray(events) ? events : []).slice(0, 6);
+  const topTitle = en ? 'UPCOMING OPEN CONCERTS' : 'ปฏิทินงานคอนเสิร์ตที่ยังเปิดรับจอง';
+  const subTitle = clip(
+    headerLabel || (en ? 'Vivo X500 Pro Max + 200mm / 400mm Lens · Venue Handover' : 'Vivo X500 Pro Max + เลนส์ซูม 200mm / 400mm · รับ-คืนหน้างาน'),
+    64
+  );
+
+  const rowBlocks = rows.map((ev, idx) => {
+    const y = 248 + idx * 146;
+    const dateStr = clip(ev.date_display || ev.event_date || '-', 14);
+    const nameStr = clip(ev.event_name || ev.event_id || 'Concert', 34);
+    const venueStr = clip(ev.venue || 'Bangkok', 36);
+    const minP = Number(ev.min_price) || 0;
+    const pText = minP > 0 ? `${minP.toLocaleString('en-US')}฿` : (en ? 'Open' : 'ว่าง');
+    const phones = Number(ev.available_phones ?? ev.phones) || 0;
+    const slotBadge = phones === 1
+      ? (en ? '1 LEFT!' : 'เหลือ 1 คิว!')
+      : (en ? `${phones || 1}+ Open` : `ว่าง ${phones || 1} คิว`);
+    return `
+      <rect x="64" y="${y}" width="952" height="126" rx="22" fill="#0B1325" fill-opacity="0.92" stroke="#3B82F6" stroke-opacity="0.35" stroke-width="1.5"/>
+      <rect x="86" y="${y + 22}" width="150" height="82" rx="16" fill="#1E3A8A"/>
+      <text x="161" y="${y + 72}" text-anchor="middle" fill="#FFFFFF" font-family="Noto Sans Thai, Noto Sans" font-size="25" font-weight="700">${escXml(dateStr)}</text>
+      <text x="260" y="${y + 56}" fill="#FFFFFF" font-family="Noto Sans Thai, Noto Sans" font-size="29" font-weight="700">${escXml(nameStr)}</text>
+      <text x="260" y="${y + 96}" fill="#94A3B8" font-family="Noto Sans Thai, Noto Sans" font-size="22">${escXml(venueStr)}</text>
+      <rect x="816" y="${y + 22}" width="176" height="82" rx="16" fill="url(#accentBtn)"/>
+      <text x="904" y="${y + 58}" text-anchor="middle" fill="#FFFFFF" font-family="Noto Sans Thai, Noto Sans" font-size="27" font-weight="700">${escXml(pText)}</text>
+      <text x="904" y="${y + 88}" text-anchor="middle" fill="#E0F2FE" font-family="Noto Sans Thai, Noto Sans" font-size="18" font-weight="700">${escXml(slotBadge)}</text>
+    `;
+  }).join('\n');
+
+  const perks = en
+    ? 'Zero Deposit   |   Free Device Insurance   |   Venue Handover   |   30-Day Drive'
+    : 'ไม่มีมัดจำ   |   ฟรีประกันเครื่อง   |   รับ-คืนหน้างาน   |   เก็บไฟล์ Drive ฟรี 30 วัน';
+  const cta = 'kk-phone-rental.vercel.app   |   LINE @827blnmo   |   X @KK_PhoneRental';
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#060B18"/>
+      <stop offset="55%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#142347"/>
+    </linearGradient>
+    <linearGradient id="accentBtn" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="1350" fill="url(#bg)"/>
+  <circle cx="960" cy="140" r="280" fill="#2563EB" opacity="0.16"/>
+  <circle cx="120" cy="1220" r="260" fill="#0EA5E9" opacity="0.12"/>
+  <rect x="64" y="46" width="54" height="54" rx="14" fill="url(#accentBtn)"/>
+  <text x="91" y="83" text-anchor="middle" fill="#FFFFFF" font-family="Noto Sans" font-size="26" font-weight="700">KK</text>
+  <text x="136" y="76" fill="#FFFFFF" font-family="Noto Sans" font-size="26" font-weight="700">KK PHONE RENTAL · LINEUP</text>
+  <text x="64" y="164" fill="#FFFFFF" font-family="Noto Sans Thai, Noto Sans" font-size="42" font-weight="700">${escXml(topTitle)}</text>
+  <text x="64" y="208" fill="#93C5FD" font-family="Noto Sans Thai, Noto Sans" font-size="23">${escXml(subTitle)}</text>
+  ${rowBlocks}
+  <text x="540" y="1196" text-anchor="middle" fill="#E2E8F0" font-family="Noto Sans Thai, Noto Sans" font-size="22">${escXml(perks)}</text>
+  <text x="540" y="1280" text-anchor="middle" fill="#93C5FD" font-family="Noto Sans Thai, Noto Sans" font-size="23" font-weight="700">${escXml(cta)}</text>
+</svg>`;
+}
+
+async function renderWeeklyCalendarCardPng(options = {}) {
+  const svg = buildWeeklyCalendarSvg(options);
+  const resvg = new Resvg(svg, {
+    fitTo: { mode: 'width', value: Number(options.width || 1080) },
+    font: {
+      fontFiles: FONT_FILES,
+      loadSystemFonts: false,
+      defaultFontFamily: 'Noto Sans Thai'
+    }
+  });
+  return Buffer.from(resvg.render().asPng());
+}
+
 module.exports = {
   FONT_FILES,
   isSafeExternalPosterUrl,
   loadPosterDataUri,
   buildPromoCardSvg,
-  renderPromoCardPng
+  renderPromoCardPng,
+  buildWeeklyCalendarSvg,
+  renderWeeklyCalendarCardPng
 };

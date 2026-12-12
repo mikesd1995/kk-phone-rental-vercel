@@ -7,13 +7,64 @@
 // for Telegram owner 1-tap approval -> GAS createEvent.
 
 const PublicAdapters = require('../server/kk-ultra-deep-public-web-adapters');
+const UltraDeepRegistry = require('../server/kk-ultra-deep-source-registry');
+const DemandScorer = require('../server/kk-ultra-deep-rentability-score');
 const { bangkokDateKey, normalizeDateKey } = require('../server/kk-bangkok-date-utils');
 
 const TTM_ORIGIN = 'https://www.thaiticketmajor.com';
+const IMPACT_ORIGIN = 'https://www.impact.co.th';
 const TTM_ENDPOINTS = [
-  { url: `${TTM_ORIGIN}/concert/`, source: 'ThaiTicketMajor Concert' },
-  { url: `${TTM_ORIGIN}/performance/`, source: 'ThaiTicketMajor Performance' }
+  { id: 'ttm_concert', url: `${TTM_ORIGIN}/concert/`, source: 'ThaiTicketMajor Concert' },
+  { id: 'ttm_performance', url: `${TTM_ORIGIN}/performance/`, source: 'ThaiTicketMajor Performance' }
 ];
+const IMPACT_MD_ENDPOINTS = [
+  'https://www.impact.co.th/en/visitors/event-calendar/concert.md',
+  'https://www.impact.co.th/en/visitors/event-calendar/concert.md?start=6',
+  'https://www.impact.co.th/en/visitors/event-calendar/concert.md?start=12'
+];
+
+const SOURCE_REGISTRY = Object.freeze([
+  Object.freeze({
+    source_id: 'ttm_concert',
+    name: 'ThaiTicketMajor Concert',
+    source_type: 'ticketing',
+    access_method: 'https_html',
+    priority: 1,
+    rate_limit_ms: 1000,
+    retry_policy: 'next_scheduled_scan',
+    expected_update_frequency: 'daily'
+  }),
+  Object.freeze({
+    source_id: 'ttm_performance',
+    name: 'ThaiTicketMajor Performance',
+    source_type: 'ticketing',
+    access_method: 'https_html',
+    priority: 1,
+    rate_limit_ms: 1000,
+    retry_policy: 'next_scheduled_scan',
+    expected_update_frequency: 'daily'
+  }),
+  Object.freeze({
+    source_id: 'impact_concert_md',
+    name: 'IMPACT Arena & Thunder Dome Official Calendar (.md)',
+    source_type: 'venue',
+    access_method: 'https_markdown',
+    priority: 1,
+    rate_limit_ms: 1000,
+    retry_policy: 'next_scheduled_scan',
+    expected_update_frequency: 'daily'
+  }),
+  Object.freeze({
+    source_id: 'livenation_bangkok',
+    name: 'LiveNation Tero',
+    source_type: 'organizer',
+    access_method: 'https_json',
+    priority: 2,
+    rate_limit_ms: 1000,
+    retry_policy: 'optional_secondary',
+    expected_update_frequency: 'daily'
+  })
+]);
 
 const THAI_MONTHS = {
   'ม.ค.': 1, 'มกราคม': 1,
@@ -54,7 +105,7 @@ function decodeHtml(s) {
 }
 
 function safeHttps(v, origin = TTM_ORIGIN) {
-  const raw = text(v);
+  const raw = text(v).replace(/ /g, '%20');
   if (!raw) return '';
   try {
     const u = raw.startsWith('/') ? new URL(raw, origin) : new URL(raw);
@@ -62,6 +113,44 @@ function safeHttps(v, origin = TTM_ORIGIN) {
   } catch (_) {
     return '';
   }
+}
+
+// Compute strictly external-market demand score via canonical KK_ULTRA_DEEP_EXTERNAL_DEMAND_V2
+function computeExternalDemandProfile(name = '', venue = '', eventType = 'CONCERT') {
+  const base = suggestBasePrice(venue, name);
+  const isScreening = eventType === 'SPECIAL_SCREENING';
+  const highDemandKeyword = /world\s*tour|asia\s*tour|encore|fancon|fan\s*con|fan\s*meet|gmmtv|domundi|be\s*on\s*cloud|idol\s*factory|t-?pop|k-?pop|sold\s*out/i.test(name);
+  const competitorPrior = isScreening ? 42 : (base >= 1290 ? 85 : (base >= 990 ? 73 : 60));
+  const socialPrior = isScreening ? 48 : (highDemandKeyword ? 86 : (base >= 1290 ? 82 : (base >= 990 ? 72 : 62)));
+  const venueCapture = isScreening ? 50 : (base >= 1290 ? 95 : (base >= 990 ? 82 : 66));
+  const fandomPhoto = ['FAN_CONCERT', 'FAN_MEETING'].includes(eventType)
+    ? 90
+    : (eventType === 'CONCERT' ? 84 : (isScreening ? 48 : 68));
+  const ticketDemand = highDemandKeyword ? 86 : (base >= 1290 ? 80 : (isScreening ? 50 : 66));
+  const historicalMarket = isScreening ? 45 : (base >= 1290 ? 88 : (base >= 990 ? 76 : 62));
+  const scored = DemandScorer.score({
+    competitor_rental_activity: competitorPrior,
+    social_engagement: socialPrior,
+    venue_capture_value: venueCapture,
+    fandom_photo_intent: fandomPhoto,
+    ticket_demand: ticketDemand,
+    historical_market_rental: historicalMarket
+  });
+  return {
+    demand_score: scored.total,
+    demand_tier: scored.tier,
+    score_basis: scored.score_basis
+  };
+}
+
+function classifyEventType(name = '', venue = '') {
+  const hay = `${name} ${venue}`.toLowerCase();
+  if (/fan\s*con|แฟนคอน/.test(hay)) return 'FAN_CONCERT';
+  if (/fan\s*meet|fanmeeting|แฟนมีต|แฟนมีท/.test(hay)) return 'FAN_MEETING';
+  if (/showcase|โชว์เคส/.test(hay)) return 'SHOWCASE';
+  if (/fest|festival|เฟสติวัล/.test(hay)) return 'FESTIVAL';
+  if (/musical|ละครเวที|screening|cinema|โรงภาพยนตร์/.test(hay)) return 'SPECIAL_SCREENING';
+  return 'CONCERT';
 }
 
 function suggestBasePrice(venue = '', name = '') {
@@ -75,10 +164,41 @@ function suggestBasePrice(venue = '', name = '') {
   return 590;
 }
 
+function recommendPackagePricing(venue = '', name = '', dateKey = '') {
+  const base = suggestBasePrice(venue, name);
+  const allowX300 = !dateKey || dateKey < '2027-01-01';
+  if (base >= 1290) {
+    return Object.assign(
+      allowX300 ? { x300_pro: 990, x300_pro_lens: 1290 } : {},
+      { tier: 'MASS_ARENA', x500_pro_max: 1290, x500_200mm: 1490, x500_400mm: 1790 }
+    );
+  }
+  if (base >= 990) {
+    return Object.assign(
+      allowX300 ? { x300_pro: 890, x300_pro_lens: 1090 } : {},
+      { tier: 'MID_HALL', x500_pro_max: 1090, x500_200mm: 1290, x500_400mm: 1490 }
+    );
+  }
+  return Object.assign(
+    allowX300 ? { x300_pro: 590, x300_pro_lens: 690 } : {},
+    { tier: 'STANDARD', x500_pro_max: 690, x500_200mm: 890, x500_400mm: 1090 }
+  );
+}
+
+function isValidGregorianDate(year, month, day) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (year < 2024 || year > 2035 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+}
+
 function parseSingleThaiOrEnDate(str) {
   const clean = decodeHtml(str);
   const direct = normalizeDateKey(clean);
-  if (direct) return direct;
+  if (direct) {
+    const [y, m, d] = direct.split('-').map(Number);
+    return isValidGregorianDate(y, m, d) ? direct : '';
+  }
 
   // Thai format: "24 เม.ย. 2570" or "26 มกราคม 2570"
   const thMatch = clean.match(/(\d{1,2})\s+([\u0E00-\u0E7F.]+)\s+(\d{4})/u);
@@ -87,7 +207,7 @@ function parseSingleThaiOrEnDate(str) {
     const month = THAI_MONTHS[thMatch[2].trim()];
     let year = Number(thMatch[3]);
     if (year > 2400) year -= 543;
-    if (month && day >= 1 && day <= 31 && year >= 2024 && year <= 2035) {
+    if (month && isValidGregorianDate(year, month, day)) {
       return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
   }
@@ -99,7 +219,7 @@ function parseSingleThaiOrEnDate(str) {
     const month = EN_MONTHS[enMatch[2].toLowerCase()];
     let year = Number(enMatch[3]);
     if (year > 2400) year -= 543;
-    if (month && day >= 1 && day <= 31 && year >= 2024 && year <= 2035) {
+    if (month && isValidGregorianDate(year, month, day)) {
       return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
   }
@@ -109,6 +229,27 @@ function parseSingleThaiOrEnDate(str) {
 function parseEventDates(datetimeRaw) {
   const clean = decodeHtml(datetimeRaw);
   if (!clean) return [];
+
+  // Compact same-month day range: "18-20 December 2026" or "07-08 พฤศจิกายน 2569"
+  const sameMonthMatch = clean.match(/^(\d{1,2})\s*[-–]\s*(\d{1,2})\s+([A-Za-z\u0E00-\u0E7F.]+)\s+(\d{4})$/u);
+  if (sameMonthMatch) {
+    const d1 = parseSingleThaiOrEnDate(`${sameMonthMatch[1]} ${sameMonthMatch[3]} ${sameMonthMatch[4]}`);
+    const d2 = parseSingleThaiOrEnDate(`${sameMonthMatch[2]} ${sameMonthMatch[3]} ${sameMonthMatch[4]}`);
+    if (d1 && d2 && d2 >= d1) {
+      const sMs = Date.parse(`${d1}T00:00:00Z`);
+      const eMs = Date.parse(`${d2}T00:00:00Z`);
+      const diffDays = Math.round((eMs - sMs) / 86400000);
+      if (diffDays >= 1 && diffDays <= 3) {
+        const out = [];
+        for (let i = 0; i <= diffDays; i++) {
+          out.push(new Date(sMs + i * 86400000).toISOString().slice(0, 10));
+        }
+        return out;
+      }
+      return [d1];
+    }
+  }
+
   const parts = clean.split(/\s*[-–]\s*/);
   const start = parseSingleThaiOrEnDate(parts[0]);
   if (!start) return [];
@@ -157,6 +298,8 @@ function parseThaiTicketMajorHtml(html, sourceName = 'ThaiTicketMajor', now = ne
 
     for (const dateKey of dates) {
       if (dateKey < today || dateKey > maxDate) continue;
+      const evType = classifyEventType(title, venue);
+      const demand = computeExternalDemandProfile(title, venue, evType);
       out.push({
         event_name: title,
         event_date: dateKey,
@@ -164,16 +307,22 @@ function parseThaiTicketMajorHtml(html, sourceName = 'ThaiTicketMajor', now = ne
         poster_url: posterUrl,
         source_url: sourceUrl,
         source_name: sourceName,
-        suggested_min_price: suggestBasePrice(venue, title)
+        event_type: evType,
+        source_confidence: sourceUrl && posterUrl ? 'VERIFIED_OFFICIAL_TICKETING' : 'PARTIAL_TICKETING',
+        demand_score: demand.demand_score,
+        demand_tier: demand.demand_tier,
+        suggested_min_price: suggestBasePrice(venue, title),
+        recommended_packages: recommendPackagePricing(venue, title, dateKey)
       });
     }
   }
   return out;
 }
 
-async function scanThaiTicketMajor({ fetchImpl = fetch, now = new Date() } = {}) {
+async function scanThaiTicketMajor({ fetchImpl = fetch, now = new Date(), sourceStats = null } = {}) {
   const all = [];
   for (const ep of TTM_ENDPOINTS) {
+    const t0 = Date.now();
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 12000);
@@ -184,20 +333,34 @@ async function scanThaiTicketMajor({ fetchImpl = fetch, now = new Date() } = {})
         },
         signal: controller.signal
       }).finally(() => clearTimeout(timer));
-      if (!r.ok) continue;
+      if (!r.ok) {
+        if (Array.isArray(sourceStats)) {
+          sourceStats.push({ source_id: ep.id, name: ep.source, ok: false, status: r.status, candidate_count: 0, duration_ms: Date.now() - t0, error: `HTTP_${r.status}` });
+        }
+        continue;
+      }
       const html = await r.text();
-      all.push(...parseThaiTicketMajorHtml(html, ep.source, now));
+      const rows = parseThaiTicketMajorHtml(html, ep.source, now);
+      all.push(...rows);
+      if (Array.isArray(sourceStats)) {
+        sourceStats.push({ source_id: ep.id, name: ep.source, ok: true, status: r.status, candidate_count: rows.length, duration_ms: Date.now() - t0, error: null });
+      }
     } catch (err) {
-      console.warn(`[scanner:ttm:${ep.source}]`, err && err.message ? err.message : 'failed');
+      const errMsg = err && err.message ? err.message : 'failed';
+      console.warn(`[scanner:ttm:${ep.source}]`, errMsg);
+      if (Array.isArray(sourceStats)) {
+        sourceStats.push({ source_id: ep.id, name: ep.source, ok: false, status: 0, candidate_count: 0, duration_ms: Date.now() - t0, error: errMsg.slice(0, 120) });
+      }
     }
   }
   return all;
 }
 
-async function scanLiveNationBangkok({ fetchImpl = fetch, now = new Date() } = {}) {
+async function scanLiveNationBangkok({ fetchImpl = fetch, now = new Date(), sourceStats = null } = {}) {
   const today = bangkokDateKey(now, 0);
   const maxDate = bangkokDateKey(now, 210);
   const out = [];
+  const t0 = Date.now();
   try {
     const rows = await PublicAdapters.fetchLiveNationRows({ fetchImpl });
     for (const r of Array.isArray(rows) ? rows : []) {
@@ -205,6 +368,8 @@ async function scanLiveNationBangkok({ fetchImpl = fetch, now = new Date() } = {
       const dateKey = normalizeDateKey(r.event_date || r.date);
       if (!name || !dateKey || dateKey < today || dateKey > maxDate) continue;
       const venue = text(r.venue || r.location || 'Bangkok');
+      const evType = classifyEventType(name, venue);
+      const demand = computeExternalDemandProfile(name, venue, evType);
       out.push({
         event_name: name,
         event_date: dateKey,
@@ -212,45 +377,200 @@ async function scanLiveNationBangkok({ fetchImpl = fetch, now = new Date() } = {
         poster_url: safeHttps(r.poster_url || r.image || r.image_url),
         source_url: safeHttps(r.source_url || r.url),
         source_name: 'LiveNation Tero',
-        suggested_min_price: suggestBasePrice(venue, name)
+        event_type: evType,
+        source_confidence: 'VERIFIED_ORGANIZER',
+        demand_score: demand.demand_score,
+        demand_tier: demand.demand_tier,
+        suggested_min_price: suggestBasePrice(venue, name),
+        recommended_packages: recommendPackagePricing(venue, name, dateKey)
       });
     }
-  } catch (_) {
-    // LiveNation endpoint is optional secondary fallback.
+    if (Array.isArray(sourceStats)) {
+      sourceStats.push({ source_id: 'livenation_bangkok', name: 'LiveNation Tero', ok: true, status: 200, candidate_count: out.length, duration_ms: Date.now() - t0, error: null });
+    }
+  } catch (err) {
+    if (Array.isArray(sourceStats)) {
+      sourceStats.push({ source_id: 'livenation_bangkok', name: 'LiveNation Tero', ok: false, status: 0, candidate_count: 0, duration_ms: Date.now() - t0, error: text(err && err.message).slice(0, 120) || 'unavailable' });
+    }
   }
   return out;
 }
 
-async function scanAllSources({ fetchImpl = fetch, now = new Date() } = {}) {
-  const [ttm, liveNation] = await Promise.all([
-    scanThaiTicketMajor({ fetchImpl, now }),
-    scanLiveNationBangkok({ fetchImpl, now })
+function parseImpactConcertMarkdown(markdown, now = new Date()) {
+  const today = bangkokDateKey(now, 0);
+  const maxDate = bangkokDateKey(now, 210);
+  const out = [];
+  const raw = String(markdown || '');
+  // Blocks start with [![Title](posterUrl)](detailUrl) (supports both full https://www.impact.co.th/... and root-relative /...)
+  const cardRe = /\[!\[([^\]]+)\]\(((?:https:\/\/www\.impact\.co\.th)?\/[^)]+)\)\]\(((?:https:\/\/www\.impact\.co\.th)?\/[^)]+)\)([\s\S]*?)(?=\[!\[|$)/g;
+  for (const m of raw.matchAll(cardRe)) {
+    const title = decodeHtml(m[1]);
+    const posterUrl = safeHttps(m[2], IMPACT_ORIGIN);
+    const sourceUrl = safeHttps(m[3], IMPACT_ORIGIN);
+    const tailLines = String(m[4] || '')
+      .split(/\r?\n/)
+      .map(l => String(l || '').trim())
+      .filter(l => l && !/^#{1,6}\s+/.test(l) && !/^\[[^\]]*\]\([^)]*\)$/.test(l))
+      .map(l => decodeHtml(l))
+      .filter(l => l && !/^(?:upcoming|ongoing|เร็วๆ\s*นี้)$/i.test(l));
+
+    let dates = [];
+    let venue = 'IMPACT Muang Thong Thani';
+    for (let i = 0; i < tailLines.length; i++) {
+      const parsed = parseEventDates(tailLines[i]);
+      if (parsed.length) {
+        dates = parsed;
+        if (tailLines[i + 1] && !/THB|บาท/i.test(tailLines[i + 1])) {
+          venue = tailLines[i + 1];
+        }
+        break;
+      }
+    }
+    if (!title || !dates.length) continue;
+
+    const evType = classifyEventType(title, venue);
+    const demand = computeExternalDemandProfile(title, venue, evType);
+    for (const dateKey of dates) {
+      if (dateKey < today || dateKey > maxDate) continue;
+      out.push({
+        event_name: title,
+        event_date: dateKey,
+        venue,
+        poster_url: posterUrl,
+        source_url: sourceUrl,
+        source_name: 'IMPACT Official Calendar',
+        event_type: evType,
+        source_confidence: 'VERIFIED_OFFICIAL_VENUE',
+        demand_score: demand.demand_score,
+        demand_tier: demand.demand_tier,
+        suggested_min_price: suggestBasePrice(venue, title),
+        recommended_packages: recommendPackagePricing(venue, title, dateKey)
+      });
+    }
+  }
+  return out;
+}
+
+async function scanImpactConcertMarkdown({ fetchImpl = fetch, now = new Date(), sourceStats = null } = {}) {
+  const all = [];
+  const t0 = Date.now();
+  let anyOk = false;
+  let lastErr = '';
+  for (const url of IMPACT_MD_ENDPOINTS) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      const r = await fetchImpl(url, {
+        headers: { 'User-Agent': 'KKPhoneRental-Discovery/1.0' },
+        signal: controller.signal
+      }).finally(() => clearTimeout(timer));
+      if (!r.ok) {
+        lastErr = `HTTP_${r.status}`;
+        continue;
+      }
+      anyOk = true;
+      const md = await r.text();
+      const parsed = parseImpactConcertMarkdown(md, now);
+      all.push(...parsed);
+      if (!md.includes('[![')) break;
+    } catch (err) {
+      lastErr = text(err && err.message).slice(0, 120) || 'failed';
+    }
+  }
+  if (Array.isArray(sourceStats)) {
+    sourceStats.push({
+      source_id: 'impact_concert_md',
+      name: 'IMPACT Arena & Thunder Dome Official Calendar (.md)',
+      ok: anyOk,
+      status: anyOk ? 200 : 0,
+      candidate_count: all.length,
+      duration_ms: Date.now() - t0,
+      error: anyOk ? null : (lastErr || 'unavailable')
+    });
+  }
+  return all;
+}
+
+async function scanWithManifest({ fetchImpl = fetch, now = new Date() } = {}) {
+  const sourceStats = [];
+  const [ttm, impact, liveNation] = await Promise.all([
+    scanThaiTicketMajor({ fetchImpl, now, sourceStats }),
+    scanImpactConcertMarkdown({ fetchImpl, now, sourceStats }),
+    scanLiveNationBangkok({ fetchImpl, now, sourceStats })
   ]);
   const seen = new Set();
   const deduped = [];
-  for (const item of [...ttm, ...liveNation]) {
+  for (const item of [...ttm, ...impact, ...liveNation]) {
     const key = `${item.event_date}|${item.event_name.toLowerCase().replace(/[^a-z0-9\u0E00-\u0E7F]+/g, '')}`;
     if (seen.has(key)) continue;
     seen.add(key);
     deduped.push(item);
   }
   deduped.sort((a, b) => a.event_date.localeCompare(b.event_date) || a.event_name.localeCompare(b.event_name));
-  return deduped;
+
+  const failedSources = sourceStats.filter(s => !s.ok);
+  // Never report FULL_COVERAGE; report truthful bounded source status per Scanner Acceptance Criteria.
+  const coverageStatus = failedSources.length === 0
+    ? 'ACTIVE_REGISTERED_SOURCES_OK'
+    : (sourceStats.some(s => s.ok) ? 'PARTIAL_SOURCE_DEGRADED' : 'ALL_SOURCES_FAILED');
+
+  return {
+    schema_version: 'KK_GROWTH_SCAN_MANIFEST_V2',
+    ultra_deep_registry_version: UltraDeepRegistry.VERSION,
+    ultra_deep_universe_sources: UltraDeepRegistry.allSources().length,
+    demand_model_version: DemandScorer.VERSION,
+    scanned_at: now.toISOString(),
+    horizon: {
+      start: bangkokDateKey(now, 0),
+      end: bangkokDateKey(now, 210),
+      rolling_days: 210
+    },
+    coverage_status: coverageStatus,
+    registered_sources: SOURCE_REGISTRY.length,
+    succeeded_sources: sourceStats.filter(s => s.ok).length,
+    failed_sources: failedSources.length,
+    sources: SOURCE_REGISTRY.map(reg => {
+      const stat = sourceStats.find(s => s.source_id === reg.source_id) || { ok: false, candidate_count: 0, error: 'not_executed' };
+      return Object.assign({}, reg, stat);
+    }),
+    count: deduped.length,
+    candidates: deduped
+  };
+}
+
+async function scanAllSources({ fetchImpl = fetch, now = new Date() } = {}) {
+  const manifest = await scanWithManifest({ fetchImpl, now });
+  return manifest.candidates;
 }
 
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
-  const candidates = await scanAllSources();
+  const manifest = await scanWithManifest();
+  const candidates = manifest.candidates;
   if (dryRun) {
-    console.log(JSON.stringify({ ok: true, dry_run: true, count: candidates.length, sample: candidates.slice(0, 8) }, null, 2));
+    console.log(JSON.stringify({
+      ok: true,
+      dry_run: true,
+      coverage_status: manifest.coverage_status,
+      horizon: manifest.horizon,
+      sources: manifest.sources,
+      count: candidates.length,
+      sample: candidates.slice(0, 8)
+    }, null, 2));
     return;
   }
   const outPath = process.argv.find(a => a.startsWith('--out='))?.slice('--out='.length);
   if (outPath) {
     const fs = require('node:fs');
-    fs.writeFileSync(outPath, JSON.stringify({ candidates }, null, 2), 'utf8');
+    fs.writeFileSync(outPath, JSON.stringify(manifest, null, 2), 'utf8');
   }
-  console.log(JSON.stringify({ ok: true, count: candidates.length }));
+  console.log(JSON.stringify({
+    ok: true,
+    coverage_status: manifest.coverage_status,
+    succeeded_sources: manifest.succeeded_sources,
+    failed_sources: manifest.failed_sources,
+    count: candidates.length
+  }));
 }
 
 if (require.main === module) {
@@ -261,11 +581,18 @@ if (require.main === module) {
 }
 
 module.exports = {
+  SOURCE_REGISTRY,
+  classifyEventType,
+  computeExternalDemandProfile,
   suggestBasePrice,
+  recommendPackagePricing,
   parseSingleThaiOrEnDate,
   parseEventDates,
   parseThaiTicketMajorHtml,
+  parseImpactConcertMarkdown,
   scanThaiTicketMajor,
+  scanImpactConcertMarkdown,
   scanLiveNationBangkok,
+  scanWithManifest,
   scanAllSources
 };

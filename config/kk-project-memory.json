@@ -263,6 +263,28 @@
       ],
       "supersedes": [],
       "source": "owner+github+vercel+vercel-docs"
+    },
+    {
+      "memory_id": "kk:memory:growth-studio:master-v4-hardening:20261211",
+      "occurred_at": "2026-12-12T18:55:00+07:00",
+      "kind": "IMPLEMENTATION",
+      "domain": "growth_studio",
+      "summary": "Master Report v4.0 Wave 1 and Wave 2 execution completed on top of main 67e3247d (Readiness 82.30 percent). Added IMPACT Official Markdown Concert Calendar adapter + 6-signal external demand scoring (59 live Bangkok candidates verified), dual-tab CorePrivacy.readCsvBatch storefront cold-start coalescing on /api/kk-data, GAS createEvent poster_url parity fix, fail-closed Pricing Approval Card (/pricing) wired to CompetitorScanner (>=3 exact-event shop median) + existing 04_Event_Overrides column preservation, 1080x1350 Weekly Open Concert Calendar PNG (/calendar) + 3 creative card styles, PII-redacted /revenue + /bookings + /inventory reports, durable pre-Telegram candidate persistence, atomic row-lock callback fencing, and /pause + /resume Emergency Pause. Remaining production cutover step: set BotFather credential in Vercel Production env and run register-telegram-growth-webhook.js.",
+      "status": "ACTIVE",
+      "evidence_refs": [
+        "docs/MASTER_PROJECT_CONTEXT_AND_EXECUTION_LEDGER_V4_2026-12-11.md",
+        "docs/GROWTH_STUDIO_HARDENING_AND_MASTER_BASELINE_2026-12-11.md",
+        "api/kk-data.js",
+        "server/kk-telegram-growth-bot.js",
+        "server/kk-growth-store.js",
+        "server/kk-promo-card-renderer.js",
+        "server/kk-x-publisher.js",
+        "scripts/kk-growth-event-scanner.js",
+        "tests/kk-telegram-growth-studio.test.js",
+        "tests/public-data-proxy.test.js"
+      ],
+      "supersedes": [],
+      "source": "owner+runtime+repo"
     }
   ]
 }

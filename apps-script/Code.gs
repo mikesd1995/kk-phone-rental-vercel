@@ -3218,15 +3218,27 @@ function kkApiUpsertEventOverride_(payload) {
     kkGetPackageByTemplateId_(templateId);
     
     const hasOverridePrice = !(payload.override_price === '' || payload.override_price === null || typeof payload.override_price === 'undefined');
-    const overridePrice = hasOverridePrice ? kkApiNumber_(payload.override_price, 'override_price', false) : '';
-    const activeOverride = kkApiBoolOrBlank_(payload.active_override);
-    const overrideNote = payload.override_note === undefined ? '' : String(payload.override_note || '');
-    const sortOrderOverride = payload.sort_order_override === undefined || payload.sort_order_override === '' ? '' : kkApiNumber_(payload.sort_order_override, 'sort_order_override', false);
-    const useCaseOverride = payload.use_case_override === undefined ? '' : String(payload.use_case_override || '');
-    
     const sh = kkSheet_(KK.overrides);
     let row = kkFindOverrideRow_(eventId, templateId);
+    const existingCells = row ? sh.getRange(row, 1, 1, 7).getValues()[0] : null;
     if (!row) row = kkFirstEmptyRow_(KK.overrides, 1, 5, 1, 7);
+
+    const overridePrice = hasOverridePrice
+      ? kkApiNumber_(payload.override_price, 'override_price', false)
+      : (payload.override_price === undefined && existingCells ? existingCells[2] : '');
+    const activeOverride = payload.active_override === undefined
+      ? (existingCells ? existingCells[3] : '')
+      : kkApiBoolOrBlank_(payload.active_override);
+    const overrideNote = payload.override_note === undefined
+      ? (existingCells ? existingCells[4] : '')
+      : String(payload.override_note || '');
+    const sortOrderOverride = payload.sort_order_override === undefined
+      ? (existingCells ? existingCells[5] : '')
+      : (payload.sort_order_override === '' ? '' : kkApiNumber_(payload.sort_order_override, 'sort_order_override', false));
+    const useCaseOverride = payload.use_case_override === undefined
+      ? (existingCells ? existingCells[6] : '')
+      : String(payload.use_case_override || '');
+
     sh.getRange(row, 1, 1, 7).setValues([[eventId, templateId, overridePrice, activeOverride, overrideNote, sortOrderOverride, useCaseOverride]]);
     const duplicate_overrides_cleared = kkClearOlderOverrideDuplicates_(eventId, templateId, row);
     const refreshedWebPriceRows = kkRefreshWebPackagePriceForOverride_(eventId, templateId, overridePrice);
