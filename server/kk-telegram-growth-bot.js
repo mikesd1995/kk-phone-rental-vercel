@@ -130,12 +130,27 @@ function makeTelegramClient({ env = process.env, fetchImpl = fetch } = {}) {
   }
   const base = `${TG_API_BASE}/bot${token}`;
 
+  async function fetchWithTimeout(url, init, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetchImpl(url, Object.assign({}, init, { signal: controller.signal }));
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw Object.assign(new Error(`Telegram request timed out after ${timeoutMs}ms`), { code: 'TELEGRAM_API_TIMEOUT' });
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function callJson(method, body) {
-    const res = await fetchImpl(`${base}/${method}`, {
+    const res = await fetchWithTimeout(`${base}/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
-    });
+    }, 12000);
     const parsed = await res.json().catch(() => ({}));
     if (!res.ok || parsed.ok === false) {
       throw Object.assign(
@@ -162,10 +177,10 @@ function makeTelegramClient({ env = process.env, fetchImpl = fetch } = {}) {
     form.append('photo', new Blob([pngBuffer], { type: 'image/png' }), 'kk-promo-card.png');
     if (caption) form.append('caption', String(caption).slice(0, 1024));
     if (replyMarkup) form.append('reply_markup', JSON.stringify(replyMarkup));
-    const res = await fetchImpl(`${base}/sendPhoto`, {
+    const res = await fetchWithTimeout(`${base}/sendPhoto`, {
       method: 'POST',
       body: form
-    });
+    }, 20000);
     const parsed = await res.json().catch(() => ({}));
     if (!res.ok || parsed.ok === false) {
       throw Object.assign(
@@ -858,10 +873,20 @@ function extractNaturalSearchArg(rawText) {
 }
 
 async function sendOwnerStatusReport({ chatId, store, tg, checkXFn, env, fetchImpl }) {
+  let queueOk = true;
+  let queueErr = '';
   const [pauseState, scheduled, pendingScans, xStatus] = await Promise.all([
     checkSystemPaused(store),
-    store.listQueue({ kind: 'promo_x', status: 'scheduled', limit: 20 }).catch(() => []),
-    store.listQueue({ kind: 'scan_event', status: 'pending', limit: 20 }).catch(() => []),
+    store.listQueue({ kind: 'promo_x', status: 'scheduled', limit: 20 }).catch(err => {
+      queueOk = false;
+      queueErr = `${text(err && err.code) || 'ERROR'}${err && err.status ? `:${err.status}` : ''}`;
+      return [];
+    }),
+    store.listQueue({ kind: 'scan_event', status: 'pending', limit: 20 }).catch(err => {
+      queueOk = false;
+      if (!queueErr) queueErr = `${text(err && err.code) || 'ERROR'}${err && err.status ? `:${err.status}` : ''}`;
+      return [];
+    }),
     checkXFn({ env, fetchImpl }).catch(err => ({ ok: false, code: 'X_CHECK_ERROR', error: text(err && err.message) }))
   ]);
   const unsentCount = pendingScans.filter(r => !r.telegram_message_id).length;
@@ -869,7 +894,7 @@ async function sendOwnerStatusReport({ chatId, store, tg, checkXFn, env, fetchIm
     '🛰️ สถานะระบบ KK Growth Studio & Command Center',
     `• โหมดทำงานอัตโนมัติ: ${pauseState.paused ? '⏸️ PAUSED (หยุดชั่วคราวโดยเจ้าของ)' : '🟢 ACTIVE (ปกติ)'}`,
     `• Telegram Bot: ✅ เชื่อมต่อแล้ว`,
-    `• Durable Queue (Supabase): ✅ พร้อมใช้งาน`,
+    `• Durable Queue (Supabase): ${queueOk ? '✅ พร้อมใช้งาน' : `❌ ขัดข้อง (${queueErr})`}`,
     `• X API (@KK_PhoneRental): ${xStatus.ok ? `✅ พร้อมโพสต์ (@${xStatus.username})` : `⚠️ ${xStatus.code || 'ยังไม่พร้อม'}`}`,
     `• คิวรอโพสต์ X เวลาทอง: ${scheduled.length} รายการ`,
     `• งานใหม่รออนุมัติขึ้นเว็บ: ${pendingScans.length} งาน${unsentCount ? ` (รอส่งการ์ด ${unsentCount})` : ''}`
@@ -885,7 +910,7 @@ async function sendOwnerStatusReport({ chatId, store, tg, checkXFn, env, fetchIm
     ]
   };
   await tg.sendMessage(chatId, lines.join('\n'), kb);
-  return { ok: true, action: 'status', paused: pauseState.paused, x_ok: Boolean(xStatus.ok) };
+  return { ok: true, action: 'status', paused: pauseState.paused, queue_ok: queueOk, x_ok: Boolean(xStatus.ok) };
 }
 
 // Strict PII redaction: never emit customer phone, LINE contact handle, or full personal contact into Telegram.
@@ -2130,6 +2155,22 @@ async function handleTelegramUpdate(update, options = {}) {
     ].join('\n');
     await tg.sendMessage(chatId, welcome, menuKeyboard());
     return { ok: true, action: 'cmd:menu' };
+  }
+
+  if (rawText) {
+    await tg.sendMessage(
+      chatId,
+      [
+        `🤔 ยังไม่เข้าใจคำสั่ง "${clip(rawText, 40)}" ครับ`,
+        'ลองพิมพ์ตัวอย่างเช่น:',
+        '• 17 ใครจอง / ตรวจวันที่ 17 / /bookings 17',
+        '• ขอภาพโปรโมตงาน Jasper / /promo',
+        '• /calendar · /pricing · /revenue · /status',
+        'หรือกดปุ่มเมนูด้านล่างได้เลยครับ'
+      ].join('\n'),
+      menuKeyboard()
+    );
+    return { ok: true, action: 'unmatched_help' };
   }
 
   return { ok: true, ignored: 'UNMATCHED_TEXT' };

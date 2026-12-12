@@ -63,16 +63,29 @@ module.exports = async function handler(req, res) {
   const parsedUrl = new URL(String(req.url || '/api/kk-telegram-growth'), 'https://kk-local.invalid');
   const mode = text(parsedUrl.searchParams.get('mode')).toLowerCase();
 
-  // 1) Non-secret readiness health probe
+  // 1) Non-secret readiness health probe (?mode=health, optional &probe=1 checks live Supabase queue table reachability)
   if (req.method === 'GET' && mode === 'health') {
-    return json(res, 200, {
+    const body = {
       ok: true,
       service: 'kk-telegram-growth-studio',
       telegram_bot_configured: Boolean(GrowthBot.resolveBotToken(env)),
       owner_chat_configured: Boolean(GrowthBot.resolveOwnerChatId(env)),
       x_oauth_configured: Boolean(XOAuth.config(env)),
       supabase_queue_configured: GrowthStore.resolveConfig(env).configured
-    });
+    };
+    if (text(parsedUrl.searchParams.get('probe')) === '1' && body.supabase_queue_configured) {
+      try {
+        const store = GrowthStore.createGrowthStore({ env, timeoutMs: 5000 });
+        await store.listQueue({ limit: 1 });
+        body.supabase_queue_reachable = true;
+        body.supabase_queue_status = 200;
+      } catch (err) {
+        body.supabase_queue_reachable = false;
+        body.supabase_queue_status = Number(err && err.status) || 0;
+        body.supabase_queue_error_code = text(err && err.code) || 'QUEUE_PROBE_FAILED';
+      }
+    }
+    return json(res, 200, body);
   }
 
   // 2) Public Promo Card PNG renderer for any visible event
@@ -190,7 +203,23 @@ module.exports = async function handler(req, res) {
     const out = await GrowthBot.handleTelegramUpdate(update, { env });
     return json(res, 200, Object.assign({ ok: true }, out));
   } catch (err) {
-    console.error('[kk-telegram-growth:webhook]', err && err.message ? err.message : 'failed');
-    return json(res, 200, { ok: false, handled: false, error_code: text(err && err.code) || 'WEBHOOK_HANDLER_ERROR' });
+    const errCode = text(err && err.code) || 'WEBHOOK_HANDLER_ERROR';
+    const errStatus = Number(err && err.status) || 0;
+    console.error('[kk-telegram-growth:webhook]', errCode, errStatus || '', err && err.message ? err.message : 'failed');
+    // Never silently ghost the verified owner when an internal handler throws; emit sanitized notice only.
+    const chatId = (update && update.message && update.message.chat && update.message.chat.id) ||
+      (update && update.callback_query && update.callback_query.message && update.callback_query.message.chat && update.callback_query.message.chat.id);
+    if (chatId && GrowthBot.isOwnerChat(chatId, env)) {
+      try {
+        const tg = GrowthBot.makeTelegramClient({ env });
+        const hint = (errCode === 'GROWTH_STORE_HTTP_ERROR' && errStatus === 404)
+          ? '⚠️ ยังไม่พบตาราง public.kk_growth_queue ใน Supabase กรุณารัน SQL migration ใน Supabase SQL Editor ก่อนใช้งานคิวครับ'
+          : `⚠️ คำสั่งขัดข้องชั่วคราว (${errCode}${errStatus ? `:${errStatus}` : ''}) กรุณาลองอีกครั้งหรือกด /status ครับ`;
+        await tg.sendMessage(chatId, hint);
+      } catch (_) {
+        // Best-effort owner error notice only.
+      }
+    }
+    return json(res, 200, { ok: false, handled: false, error_code: errCode });
   }
 };

@@ -415,6 +415,10 @@
     },
     "api/kk-scanner-dispatch.js": {
       "maxDuration": 300
+    },
+    "api/kk-telegram-growth.js": {
+      "maxDuration": 60,
+      "includeFiles": "assets/fonts/**"
     }
   },
   "git": {

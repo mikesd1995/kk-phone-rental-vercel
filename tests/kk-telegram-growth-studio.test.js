@@ -1095,4 +1095,22 @@ test('Wave 2 — Keyword Promo Lookup, Creative Style Switcher, Weekly Calendar 
   assert.match(byDateMsg, /JASP\.ER TEMPTATION CONCERT/);
   assert.match(byDateMsg, /1,490฿/);
   assert.doesNotMatch(byDateMsg, /สมชาย|0819876543|hidden_contact/);
+
+  // 6) Truthful /status Supabase error reporting + friendly unmatched DM reply
+  const brokenStore = Object.assign({}, store, {
+    async listQueue() { throw Object.assign(new Error('Not found'), { code: 'GROWTH_STORE_HTTP_ERROR', status: 404 }); }
+  });
+  const stRes = await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: OWNER_CHAT }, text: '/status' } },
+    { env, store: brokenStore, tg, now: NOW_BKK, checkXFn: async () => ({ ok: true, username: 'KK_PhoneRental' }) }
+  );
+  assert.equal(stRes.queue_ok, false);
+  assert.match(tg.log[tg.log.length - 1].text, /Durable Queue \(Supabase\): ❌ ขัดข้อง/);
+
+  const helpRes = await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: OWNER_CHAT }, text: 'ข้อความที่ยังไม่รู้จัก' } },
+    { env, store, tg, now: NOW_BKK }
+  );
+  assert.equal(helpRes.action, 'unmatched_help');
+  assert.match(tg.log[tg.log.length - 1].text, /ยังไม่เข้าใจคำสั่ง/);
 });
