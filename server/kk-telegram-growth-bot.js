@@ -913,9 +913,17 @@ async function sendOwnerStatusReport({ chatId, store, tg, checkXFn, env, fetchIm
   return { ok: true, action: 'status', paused: pauseState.paused, queue_ok: queueOk, x_ok: Boolean(xStatus.ok) };
 }
 
-// Strict PII redaction: never emit customer phone, LINE contact handle, or full personal contact into Telegram.
-async function sendOwnerBookingsSummary({ chatId, dateQuery = '', tg, env, now, readValuesBatchFn }) {
+function isPrivateOwnerChat(chatId, chatType = '') {
+  const t = text(chatType).toLowerCase();
+  if (t && t !== 'private') return false;
+  const num = Number(chatId);
+  return Number.isFinite(num) && num > 0;
+}
+
+// Customer PII is shown ONLY in verified 1-on-1 private owner DM (never in Telegram groups, logs, or aggregate reports).
+async function sendOwnerBookingsSummary({ chatId, chatType = 'private', dateQuery = '', tg, env, now, readValuesBatchFn }) {
   const dataset = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn });
+  const allowPrivateOwnerDetails = isPrivateOwnerChat(chatId, chatType);
 
   if (dateQuery) {
     const eventsById = new Map();
@@ -932,6 +940,10 @@ async function sendOwnerBookingsSummary({ chatId, dateQuery = '', tg, env, now, 
       matched.push({
         booking_id: text(b.booking_id) || 'NO-ID',
         event_name: text(b.event_name) || text(ev && ev.event_name) || text(b.event_id) || '-',
+        customer_name: text(b.customer_name),
+        customer_phone: text(b.customer_phone),
+        customer_contact: text(b.customer_contact),
+        channel: text(b.channel),
         package_type: text(b.package_type) || '-',
         phone_asset_id: text(b.phone_asset_id),
         lens_asset_id: text(b.lens_asset_id),
@@ -949,11 +961,22 @@ async function sendOwnerBookingsSummary({ chatId, dateQuery = '', tg, env, now, 
         const assets = [m.phone_asset_id, m.lens_asset_id].filter(Boolean).join(' + ') || 'ยังไม่ระบุ Asset';
         const pricePart = m.package_price ? ` · ${m.package_price.toLocaleString('en-US')}฿` : '';
         const pickupPart = m.pickup_time ? ` · รับ ${m.pickup_time}` : '';
-        lines.push(`${idx + 1}. [${m.booking_id}] ${clip(m.event_name, 38)}`);
-        lines.push(`   📱 ${m.package_type} (${assets})${pickupPart}${pricePart} · สถานะ: ${m.booking_status}`);
+        lines.push(`${idx + 1}. [${m.booking_id}] ${clip(m.event_name, 42)}`);
+        if (allowPrivateOwnerDetails) {
+          const custParts = [];
+          if (m.customer_name) custParts.push(`👤 ${m.customer_name}`);
+          if (m.customer_phone) custParts.push(`📞 ${m.customer_phone}`);
+          if (m.customer_contact) custParts.push(`${m.channel || 'ติดต่อ'}: ${m.customer_contact}`);
+          if (custParts.length) lines.push(`   ${custParts.join(' · ')}`);
+        }
+        lines.push(`   📱 ${m.package_type} (${assets})${pickupPart}${pricePart} · สถานะ: ${m.booking_status} (${m.payment_status})`);
       });
     }
-    lines.push(`\n🔒 ปิดบังชื่อ-เบอร์ลูกค้าตามนโยบาย PII — ดูรายชื่อลูกค้าเต็มที่: ${SITE_ORIGIN}/admin/app#bookings`);
+    if (!allowPrivateOwnerDetails) {
+      lines.push(`\n🔒 ปิดบังชื่อ-เบอร์ลูกค้าในแชตกลุ่ม — ดูรายชื่อเต็มที่: ${SITE_ORIGIN}/admin/app#bookings`);
+    } else {
+      lines.push(`\n🔗 แก้ไข / จัดการคิว: ${SITE_ORIGIN}/admin/app#bookings`);
+    }
     await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
     return { ok: true, action: 'bookings_by_date', date: dateQuery, count: matched.length };
   }
@@ -2094,7 +2117,15 @@ async function handleTelegramUpdate(update, options = {}) {
   }
   if (cmd === '/bookings' || cmd === '/risk' || nlIntent === 'bookings') {
     const dateQuery = extractBookingDateQuery(rawText, now);
-    return sendOwnerBookingsSummary({ chatId, dateQuery, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });
+    return sendOwnerBookingsSummary({
+      chatId,
+      chatType: text(msg.chat && msg.chat.type) || 'private',
+      dateQuery,
+      tg,
+      env,
+      now,
+      readValuesBatchFn: options.readValuesBatchFn
+    });
   }
   if (cmd === '/inventory' || cmd === '/drive' || nlIntent === 'inventory') {
     return sendOwnerInventoryAndDriveSummary({ chatId, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });

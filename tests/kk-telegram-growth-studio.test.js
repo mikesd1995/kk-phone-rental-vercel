@@ -1081,9 +1081,9 @@ test('Wave 2 — Keyword Promo Lookup, Creative Style Switcher, Weekly Calendar 
     'Owner Telegram revenue report must redact 100% of customer PII'
   );
 
-  // 5) Date-specific Thai NL booking lookup ("20 ใครจอง", "ตรวจวันที่ 20") returns active bookings for that date with zero PII
+  // 5) Date-specific Thai NL booking lookup ("20 ใครจอง") shows customer name/phone ONLY in private owner DM and redacts in groups
   const byDateRes = await GrowthBot.handleTelegramUpdate(
-    { message: { chat: { id: OWNER_CHAT }, text: '20 ใครจอง' } },
+    { message: { chat: { id: OWNER_CHAT, type: 'private' }, text: '20 ใครจอง' } },
     { env, store, tg, now: NOW_BKK, readValuesBatchFn: readBatch }
   );
   assert.equal(byDateRes.ok, true);
@@ -1094,7 +1094,16 @@ test('Wave 2 — Keyword Promo Lookup, Creative Style Switcher, Weekly Calendar 
   assert.match(byDateMsg, /BK-02/);
   assert.match(byDateMsg, /JASP\.ER TEMPTATION CONCERT/);
   assert.match(byDateMsg, /1,490฿/);
-  assert.doesNotMatch(byDateMsg, /สมชาย|0819876543|hidden_contact/);
+  assert.match(byDateMsg, /คุณสมชาย ปิดบัง/, 'Private 1-on-1 owner DM must show customer name as requested by owner');
+  assert.match(byDateMsg, /0819876543/, 'Private 1-on-1 owner DM must show customer phone as requested by owner');
+
+  const groupEnv = Object.assign({}, env, { KK_OWNER_TELEGRAM_CHAT_ID: '-1001234567' });
+  await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: '-1001234567', type: 'supergroup' }, text: '20 ใครจอง' } },
+    { env: groupEnv, store, tg, now: NOW_BKK, readValuesBatchFn: readBatch }
+  );
+  const groupMsg = tg.log[tg.log.length - 1].text;
+  assert.doesNotMatch(groupMsg, /สมชาย|0819876543|hidden_contact/, 'Telegram groups must always redact customer PII');
 
   // 6) Truthful /status Supabase error reporting + friendly unmatched DM reply
   const brokenStore = Object.assign({}, store, {
