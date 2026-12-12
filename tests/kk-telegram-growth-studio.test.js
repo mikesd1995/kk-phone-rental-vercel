@@ -1103,7 +1103,15 @@ test('Wave 2 — Keyword Promo Lookup, Creative Style Switcher, Weekly Calendar 
     { env: groupEnv, store, tg, now: NOW_BKK, readValuesBatchFn: readBatch }
   );
   const groupMsg = tg.log[tg.log.length - 1].text;
-  assert.doesNotMatch(groupMsg, /สมชาย|0819876543|hidden_contact/, 'Telegram groups must always redact customer PII');
+  assert.match(groupMsg, /คุณสมชาย ปิดบัง/, 'Owner-allowlisted private group with only owner + bot must also display customer details per owner policy');
+  assert.match(groupMsg, /0819876543/);
+
+  // Non-allowlisted chat must ALWAYS be ignored
+  const nonOwnerRes = await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: '-1009999999', type: 'supergroup' }, text: '20 ใครจอง' } },
+    { env: groupEnv, store, tg, now: NOW_BKK, readValuesBatchFn: readBatch }
+  );
+  assert.equal(nonOwnerRes.ignored, 'NON_OWNER_MESSAGE');
 
   // 6) Truthful /status Supabase error reporting + friendly unmatched DM reply
   const brokenStore = Object.assign({}, store, {

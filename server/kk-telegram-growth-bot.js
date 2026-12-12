@@ -913,17 +913,10 @@ async function sendOwnerStatusReport({ chatId, store, tg, checkXFn, env, fetchIm
   return { ok: true, action: 'status', paused: pauseState.paused, queue_ok: queueOk, x_ok: Boolean(xStatus.ok) };
 }
 
-function isPrivateOwnerChat(chatId, chatType = '') {
-  const t = text(chatType).toLowerCase();
-  if (t && t !== 'private') return false;
-  const num = Number(chatId);
-  return Number.isFinite(num) && num > 0;
-}
-
-// Customer PII is shown ONLY in verified 1-on-1 private owner DM (never in Telegram groups, logs, or aggregate reports).
-async function sendOwnerBookingsSummary({ chatId, chatType = 'private', dateQuery = '', tg, env, now, readValuesBatchFn }) {
+// Customer details on date-specific lookup are shown ONLY to the strictly allowlisted KK_OWNER_TELEGRAM_CHAT_ID
+// (never to non-owner chats, never in Vercel console logs, and never in aggregate /revenue reports).
+async function sendOwnerBookingsSummary({ chatId, dateQuery = '', tg, env, now, readValuesBatchFn }) {
   const dataset = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn });
-  const allowPrivateOwnerDetails = isPrivateOwnerChat(chatId, chatType);
 
   if (dateQuery) {
     const eventsById = new Map();
@@ -962,21 +955,15 @@ async function sendOwnerBookingsSummary({ chatId, chatType = 'private', dateQuer
         const pricePart = m.package_price ? ` · ${m.package_price.toLocaleString('en-US')}฿` : '';
         const pickupPart = m.pickup_time ? ` · รับ ${m.pickup_time}` : '';
         lines.push(`${idx + 1}. [${m.booking_id}] ${clip(m.event_name, 42)}`);
-        if (allowPrivateOwnerDetails) {
-          const custParts = [];
-          if (m.customer_name) custParts.push(`👤 ${m.customer_name}`);
-          if (m.customer_phone) custParts.push(`📞 ${m.customer_phone}`);
-          if (m.customer_contact) custParts.push(`${m.channel || 'ติดต่อ'}: ${m.customer_contact}`);
-          if (custParts.length) lines.push(`   ${custParts.join(' · ')}`);
-        }
+        const custParts = [];
+        if (m.customer_name) custParts.push(`👤 ${m.customer_name}`);
+        if (m.customer_phone) custParts.push(`📞 ${m.customer_phone}`);
+        if (m.customer_contact) custParts.push(`${m.channel || 'ติดต่อ'}: ${m.customer_contact}`);
+        if (custParts.length) lines.push(`   ${custParts.join(' · ')}`);
         lines.push(`   📱 ${m.package_type} (${assets})${pickupPart}${pricePart} · สถานะ: ${m.booking_status} (${m.payment_status})`);
       });
     }
-    if (!allowPrivateOwnerDetails) {
-      lines.push(`\n🔒 ปิดบังชื่อ-เบอร์ลูกค้าในแชตกลุ่ม — ดูรายชื่อเต็มที่: ${SITE_ORIGIN}/admin/app#bookings`);
-    } else {
-      lines.push(`\n🔗 แก้ไข / จัดการคิว: ${SITE_ORIGIN}/admin/app#bookings`);
-    }
+    lines.push(`\n🔗 แก้ไข / จัดการคิว: ${SITE_ORIGIN}/admin/app#bookings`);
     await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
     return { ok: true, action: 'bookings_by_date', date: dateQuery, count: matched.length };
   }
