@@ -1080,4 +1080,19 @@ test('Wave 2 — Keyword Promo Lookup, Creative Style Switcher, Weekly Calendar 
     /สมศรี|สมชาย|0891234567|0819876543|0820001111|secret_line_handle|hidden_contact/,
     'Owner Telegram revenue report must redact 100% of customer PII'
   );
+
+  // 5) Date-specific Thai NL booking lookup ("20 ใครจอง", "ตรวจวันที่ 20") returns active bookings for that date with zero PII
+  const byDateRes = await GrowthBot.handleTelegramUpdate(
+    { message: { chat: { id: OWNER_CHAT }, text: '20 ใครจอง' } },
+    { env, store, tg, now: NOW_BKK, readValuesBatchFn: readBatch }
+  );
+  assert.equal(byDateRes.ok, true);
+  assert.equal(byDateRes.action, 'bookings_by_date');
+  assert.equal(byDateRes.date, '2026-12-20');
+  assert.equal(byDateRes.count, 1);
+  const byDateMsg = tg.log[tg.log.length - 1].text;
+  assert.match(byDateMsg, /BK-02/);
+  assert.match(byDateMsg, /JASP\.ER TEMPTATION CONCERT/);
+  assert.match(byDateMsg, /1,490฿/);
+  assert.doesNotMatch(byDateMsg, /สมชาย|0819876543|hidden_contact/);
 });

@@ -793,12 +793,59 @@ function parseOwnerNaturalIntent(rawText) {
   if (/(?:มีงานใหม่|งานใหม่รออนุมัติ|สแกนงาน|รออนุมัติ)/iu.test(s)) return 'scans';
   if (/(?:จัดตารางโพสต์|วางคิวโพสต์|ตารางโพสต์)/iu.test(s)) return 'plan';
   if (/(?:คิวรอโพสต์|ดูคิวงาน)/iu.test(s)) return 'queue';
-  if (/(?:วันนี้มี\s*booking|เช็ก\s*booking|คิวเสี่ยง|งานเสี่ยง)/iu.test(s)) return 'bookings';
+  if (/(?:วันนี้มี\s*booking|เช็ก\s*booking|คิวเสี่ยง|งานเสี่ยง|ใครจอง|ตรวจวันที่|เช็กวันที่|เช็กคิว|ดูคิววันที่|บุกกิ้ง)/iu.test(s)) return 'bookings';
   if (/(?:เช็กสต็อก|เครื่องว่าง|สต็อก|ไดรฟ์|ไฟล์ครบ\s*30)/iu.test(s)) return 'inventory';
   if (/(?:ระบบไหนมีปัญหา|สถานะระบบ|เช็กระบบ)/iu.test(s)) return 'status';
   if (/^(?:หยุดระบบ|หยุดระบบชั่วคราว|พักระบบ)$/iu.test(s)) return 'pause';
   if (/^(?:เปิดระบบ|ทำงานต่อ)$/iu.test(s)) return 'resume';
   return null;
+}
+
+function extractBookingDateQuery(rawText, now = new Date()) {
+  const s = text(rawText).normalize('NFC').replace(/\s+/g, ' ');
+  if (!s) return '';
+  if (/พรุ่งนี้/iu.test(s)) return bangkokDateKey(now, 1);
+  if (/วันนี้/iu.test(s) && !/\d{1,2}/.test(s)) return bangkokDateKey(now, 0);
+
+  const iso = s.match(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/);
+  if (iso) return normalizeDateKey(`${iso[1]}-${iso[2]}-${iso[3]}`);
+
+  const dmy = s.match(/\b(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})\b/);
+  if (dmy) {
+    let y = Number(dmy[3]);
+    if (y > 2400) y -= 543;
+    return normalizeDateKey(`${y}-${String(Number(dmy[2])).padStart(2, '0')}-${String(Number(dmy[1])).padStart(2, '0')}`);
+  }
+
+  const dm = s.match(/\b(\d{1,2})[\/-](\d{1,2})\b/);
+  const todayKey = bangkokDateKey(now, 0);
+  const [curYear, curMonth, curDay] = todayKey.split('-').map(Number);
+  if (dm) {
+    const d = Number(dm[1]);
+    const m = Number(dm[2]);
+    if (d >= 1 && d <= 31 && m >= 1 && m <= 12) {
+      const y = m < curMonth ? curYear + 1 : curYear;
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  const dayOnly = s.match(/(?:วันที่|วัน|\/bookings|\/risk|ตรวจ|เช็กคิว|คิว|^)\s*(\d{1,2})(?:\s|$)/iu);
+  if (dayOnly) {
+    const d = Number(dayOnly[1]);
+    if (d >= 1 && d <= 31) {
+      let y = curYear;
+      let m = curMonth;
+      if (d < curDay) {
+        m += 1;
+        if (m > 12) { m = 1; y += 1; }
+      }
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      if (dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d) {
+        return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+    }
+  }
+  return '';
 }
 
 function extractNaturalSearchArg(rawText) {
@@ -842,8 +889,50 @@ async function sendOwnerStatusReport({ chatId, store, tg, checkXFn, env, fetchIm
 }
 
 // Strict PII redaction: never emit customer phone, LINE contact handle, or full personal contact into Telegram.
-async function sendOwnerBookingsSummary({ chatId, tg, env, now, readValuesBatchFn }) {
+async function sendOwnerBookingsSummary({ chatId, dateQuery = '', tg, env, now, readValuesBatchFn }) {
   const dataset = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn });
+
+  if (dateQuery) {
+    const eventsById = new Map();
+    for (const ev of tableToObjects(dataset.events_values || [])) {
+      if (ev.event_id) eventsById.set(text(ev.event_id), ev);
+    }
+    const matched = [];
+    for (const b of tableToObjects(dataset.bookings_values || [])) {
+      const st = text(b.booking_status).toLowerCase();
+      if (!st || st === 'cancelled' || st === 'no_show') continue;
+      const ev = eventsById.get(text(b.event_id));
+      const dKey = normalizeDateKey(b.event_date) || normalizeDateKey(ev && ev.event_date) || '';
+      if (dKey !== dateQuery) continue;
+      matched.push({
+        booking_id: text(b.booking_id) || 'NO-ID',
+        event_name: text(b.event_name) || text(ev && ev.event_name) || text(b.event_id) || '-',
+        package_type: text(b.package_type) || '-',
+        phone_asset_id: text(b.phone_asset_id),
+        lens_asset_id: text(b.lens_asset_id),
+        pickup_time: text(b.pickup_time),
+        booking_status: st,
+        payment_status: text(b.payment_status) || '-',
+        package_price: Number(String(b.package_price || '').replace(/,/g, '')) || 0
+      });
+    }
+    const lines = [`📅 คิว Booking วันที่ ${formatDateDisplay(dateQuery)} (${matched.length} คิว Active)`];
+    if (!matched.length) {
+      lines.push('✅ ยังไม่มีคิว Active ในวันนี้ครับ');
+    } else {
+      matched.slice(0, 10).forEach((m, idx) => {
+        const assets = [m.phone_asset_id, m.lens_asset_id].filter(Boolean).join(' + ') || 'ยังไม่ระบุ Asset';
+        const pricePart = m.package_price ? ` · ${m.package_price.toLocaleString('en-US')}฿` : '';
+        const pickupPart = m.pickup_time ? ` · รับ ${m.pickup_time}` : '';
+        lines.push(`${idx + 1}. [${m.booking_id}] ${clip(m.event_name, 38)}`);
+        lines.push(`   📱 ${m.package_type} (${assets})${pickupPart}${pricePart} · สถานะ: ${m.booking_status}`);
+      });
+    }
+    lines.push(`\n🔒 ปิดบังชื่อ-เบอร์ลูกค้าตามนโยบาย PII — ดูรายชื่อลูกค้าเต็มที่: ${SITE_ORIGIN}/admin/app#bookings`);
+    await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
+    return { ok: true, action: 'bookings_by_date', date: dateQuery, count: matched.length };
+  }
+
   const risks = dataset.risk_bookings || [];
   const lines = [`📋 สรุปคิวที่ต้องตรวจ / คิวเสี่ยง (${risks.length} รายการ)`];
   if (!risks.length) {
@@ -1979,7 +2068,8 @@ async function handleTelegramUpdate(update, options = {}) {
     return sendOwnerPostingPlan({ chatId, store, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });
   }
   if (cmd === '/bookings' || cmd === '/risk' || nlIntent === 'bookings') {
-    return sendOwnerBookingsSummary({ chatId, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });
+    const dateQuery = extractBookingDateQuery(rawText, now);
+    return sendOwnerBookingsSummary({ chatId, dateQuery, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });
   }
   if (cmd === '/inventory' || cmd === '/drive' || nlIntent === 'inventory') {
     return sendOwnerInventoryAndDriveSummary({ chatId, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });
