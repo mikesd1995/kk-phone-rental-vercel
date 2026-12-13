@@ -196,6 +196,9 @@ var I18N = {
     pkg_tagline_bundle:"เซ็ตครบ ประหยัดกว่า",
     ask_price:"สอบถามราคา",
     per_day:" บาท/วัน",
+    add_lens_label:"เลนส์ซูมเสริม",
+    lens_included_label:"เลนส์ซูมที่รวมในเซ็ต",
+    lens_none_option:"เฉพาะเครื่อง",
     book_this:"จองเลย",
     book_aria:"จอง {package} สำหรับงาน {event}",
     full_title:"งานนี้เต็มแล้ว",
@@ -343,6 +346,9 @@ var I18N = {
     pkg_tagline_bundle:"Complete set, better value",
     ask_price:"Ask for price",
     per_day:" THB/day",
+    add_lens_label:"Telephoto lens",
+    lens_included_label:"Included lens",
+    lens_none_option:"Phone only",
     book_this:"Book now",
     book_aria:"Book {package} for {event}",
     full_title:"This event is fully booked",
@@ -1182,7 +1188,7 @@ function buildPackagesFromSheet(pkgRows, eventId, phoneCnt, lensCnt){
     if(price<=0 && !inquiryOnly) avail = false;
     if(rawHasAvail && rawAvail < 0) avail = false;
 
-    return { id:p.package_id||"", model:label, spec:spec, price:price, note:note, useCase:useCase, inquiryOnly:inquiryOnly, avail:avail, count:sheetAvail, rawCount:rawAvail, type:pkgType, lensDisp:lensDisplay, sort:toNum(p.sort_order) };
+    return { id:p.package_id||"", model:label, modelGroup:String(p.model_group||"").trim(), modelDisplay:modelDisplay, lensGroup:String(p.lens_group||"").trim(), spec:spec, price:price, note:note, useCase:useCase, inquiryOnly:inquiryOnly, avail:avail, count:sheetAvail, rawCount:rawAvail, type:pkgType, lensDisp:lensDisplay, sort:toNum(p.sort_order) };
   });
 }
 
@@ -1197,10 +1203,10 @@ function buildPackagesFromWebRow(r){
   var lensAvail  = r.lens_only_available!==undefined  ? toBool(r.lens_only_available)  : toNum(r.available_lens_count)>0;
   var bundleAvail= r.phone_lens_available!==undefined ? toBool(r.phone_lens_available) : (phoneAvail&&lensAvail&&bPrice>0);
   var fallbackUseCase=sanitizePublicText(r.use_case||"");
-  if(pPrice>0)pkgs.push({model:model, spec:"เฉพาะมือถือ",  price:pPrice, note:note, useCase:fallbackUseCase, avail:phoneAvail, type:"phone_only"});
-  if(lPrice>0)pkgs.push({model:"Lens",spec:lens&&lens!=="NONE"?lens:"เลนส์เสริม",price:lPrice,note:note,useCase:fallbackUseCase,avail:lensAvail,type:"lens_only"});
-  if(bPrice>0)pkgs.push({model:model+" + Lens",spec:"มือถือ + เลนส์",price:bPrice,note:note,useCase:fallbackUseCase,avail:bundleAvail,type:"phone_lens_bundle"});
-  if(!pkgs.length)pkgs.push({model:model,spec:"สอบถามแพ็กเกจผ่าน LINE OA",price:0,note:note,useCase:fallbackUseCase,avail:true,type:"ask"});
+  if(pPrice>0)pkgs.push({model:model, modelGroup:String(r.allowed_phone_model_group||"").trim(), modelDisplay:model, lensGroup:"", spec:"เฉพาะมือถือ",  price:pPrice, note:note, useCase:fallbackUseCase, avail:phoneAvail, type:"phone_only"});
+  if(lPrice>0)pkgs.push({model:"Lens", modelGroup:"", modelDisplay:"", lensGroup:lens, spec:lens&&lens!=="NONE"?lens:"เลนส์เสริม",price:lPrice,note:note,useCase:fallbackUseCase,avail:lensAvail,type:"lens_only"});
+  if(bPrice>0)pkgs.push({model:model+" + Lens", modelGroup:String(r.allowed_phone_model_group||"").trim(), modelDisplay:model, lensGroup:lens, spec:"มือถือ + เลนส์",price:bPrice,note:note,useCase:fallbackUseCase,avail:bundleAvail,type:"phone_lens_bundle"});
+  if(!pkgs.length)pkgs.push({model:model, modelGroup:String(r.allowed_phone_model_group||"").trim(), modelDisplay:model, lensGroup:"", spec:"สอบถามแพ็กเกจผ่าน LINE OA",price:0,note:note,useCase:fallbackUseCase,avail:true,type:"ask"});
   return pkgs;
 }
 
@@ -1645,6 +1651,8 @@ function buildBookingMsg(c,p){
 }
 function getBookingUrl(c,p){ return LINE_OA+encodeURIComponent(buildBookingMsg(c,p)); }
 function buildWaitlistMsg(c,p){
+  var nick=typeof modalCustomerValue==="function"?modalCustomerValue("kk-modal-nickname"):"";
+  var phone=typeof modalCustomerValue==="function"?modalCustomerValue("kk-modal-phone"):"";
   return [
     tr("waitlist_title"),
     tr("line_event")+" : "+lineVal(c&&c.name),
@@ -1652,12 +1660,73 @@ function buildWaitlistMsg(c,p){
     tr("line_venue")+" : "+lineVal(c&&c.venue),
     tr("line_package")+" : "+lineVal(p&&p.model),
     "",
-    tr("line_nickname")+" : ",
-    tr("line_phone")+" : ",
+    tr("line_nickname")+" : "+nick,
+    tr("line_phone")+" : "+phone,
     tr("waitlist_note")
   ].join("\n");
 }
 function getWaitlistUrl(c,p){ return LINE_OA+encodeURIComponent(buildWaitlistMsg(c,p)); }
+function cleanModalBaseModelTitle(p){
+  var raw=String((p&&(p.modelDisplay||p.model))||"").trim();
+  raw=raw.replace(/\s*\+\s*lens.*$/i,"").replace(/\s*\(\s*(?:200|400)\s*mm\s*\)\s*$/i,"").trim();
+  return raw||String((p&&p.model)||"").trim();
+}
+function modalPackageGroupKey(p){
+  var g=String((p&&p.modelGroup)||"").normalize("NFKC").replace(/\s+/g," ").trim().toLowerCase();
+  if(g&&g!=="none")return g;
+  return cleanModalBaseModelTitle(p).normalize("NFKC").replace(/\s+/g," ").trim().toLowerCase();
+}
+function modalLensOptionMeta(p){
+  var group=String((p&&p.lensGroup)||"").normalize("NFKC").replace(/\s+/g," ").trim().toLowerCase();
+  var text=String(((p&&p.lensDisp)||"")+" "+((p&&p.model)||"")).toLowerCase();
+  if(group==="zeiss_2_35x"||/\b200\s*mm\b/i.test(text))return {key:"200mm",label:"200mm",rank:1};
+  if(group==="zeiss_400mm"||/\b400\s*mm\b/i.test(text))return {key:"400mm",label:"400mm",rank:2};
+  var clean=String((p&&p.lensDisp)||"").replace(/^lens\s+/i,"").trim();
+  return {key:group||clean.toLowerCase()||"lens",label:clean||"Lens",rank:3};
+}
+function groupModalPackages(avail){
+  var entries=[];
+  var phoneMap={};
+  (avail||[]).forEach(function(pkg,idx){
+    if(!pkg)return;
+    if(pkg.type==="phone_only"||pkg.type==="phone_lens_bundle"){
+      var key=modalPackageGroupKey(pkg);
+      var group=phoneMap[key];
+      if(!group){
+        group={kind:"phone",key:key,title:cleanModalBaseModelTitle(pkg),base:null,addons:[]};
+        phoneMap[key]=group;
+        entries.push(group);
+      }
+      if(pkg.type==="phone_only"&&!group.base){
+        group.base={pkg:pkg,availIdx:idx};
+        var baseTitle=cleanModalBaseModelTitle(pkg);
+        if(baseTitle)group.title=baseTitle;
+      }else if(pkg.type==="phone_lens_bundle"){
+        var meta=modalLensOptionMeta(pkg);
+        var duplicate=group.addons.some(function(a){return a.key===meta.key;});
+        if(!duplicate){
+          group.addons.push({pkg:pkg,availIdx:idx,key:meta.key,label:meta.label,rank:meta.rank,delta:null});
+        }else{
+          entries.push({kind:"standalone",pkg:pkg,availIdx:idx});
+        }
+      }else{
+        entries.push({kind:"standalone",pkg:pkg,availIdx:idx});
+      }
+      return;
+    }
+    entries.push({kind:"standalone",pkg:pkg,availIdx:idx});
+  });
+  entries.forEach(function(entry){
+    if(entry.kind!=="phone"||!entry.addons.length)return;
+    entry.addons.sort(function(a,b){return a.rank-b.rank || a.availIdx-b.availIdx;});
+    var basePrice=entry.base&&!entry.base.pkg.inquiryOnly?toNum(entry.base.pkg.price):0;
+    entry.addons.forEach(function(addon){
+      var addonPrice=!addon.pkg.inquiryOnly?toNum(addon.pkg.price):0;
+      addon.delta=(basePrice>0&&addonPrice>basePrice)?(addonPrice-basePrice):null;
+    });
+  });
+  return entries;
+}
 function showModal(c,options){
   if(!c)return;
   options=options||{};
@@ -1693,7 +1762,7 @@ function showModal(c,options){
   // UX fix: ไม่แสดงรูปโปสเตอร์ซ้ำใน modal
   // รูปยังแสดงเฉพาะบนการ์ด เพื่อให้ modal กระชับและพอดีกับจอมากขึ้น
 
-  var list=document.getElementById("phone-list"); list.innerHTML="";
+  var list=document.getElementById("phone-list"); list.innerHTML=""; list.scrollTop=0;
   var avail=availPkgs(c);
 
   if(!avail.length){
@@ -1716,32 +1785,134 @@ function showModal(c,options){
     openModal(); return;
   }
 
-  avail.forEach(function(p,idx){
+  var modalEntries=groupModalPackages(avail);
+  modalEntries.forEach(function(entry){
+    var isPhoneGroup=entry.kind==="phone";
+    var initialChoice=isPhoneGroup?(entry.base||entry.addons[0]):{pkg:entry.pkg,availIdx:entry.availIdx};
+    if(!initialChoice||!initialChoice.pkg)return;
+
     var row=document.createElement("div"); row.className="phone-row";
+    var top=document.createElement("div"); top.className="kk-pkg-top";
     var icon=document.createElement("div"); icon.className="ph-icon";
     icon.innerHTML='<svg viewBox="0 0 28 28" fill="none"><rect x="6" y="3" width="16" height="22" rx="3" stroke="#5B8DEF" stroke-width="1.8"/><rect x="10" y="6" width="8" height="1.5" rx="0.75" fill="#5B8DEF"/><circle cx="14" cy="22" r="1.2" fill="#5B8DEF"/></svg>';
     var info=document.createElement("div"); info.className="ph-info";
-    var mEl=document.createElement("div"); mEl.className="ph-model"; mEl.textContent=p.model||"";
+    var mEl=document.createElement("div"); mEl.className="ph-model";
+    mEl.textContent=isPhoneGroup?entry.title:(initialChoice.pkg.model||"");
     info.appendChild(mEl);
+
     var right=document.createElement("div"); right.className="ph-right";
     var priceEl=document.createElement("div"); priceEl.className="ph-price";
-    if(toNum(p.price)>0){
-      priceEl.textContent=toNum(p.price).toLocaleString(numberLocale());
-      var sm=document.createElement("span"); sm.textContent=tr("per_day"); priceEl.appendChild(sm);
-    } else {
-      priceEl.textContent=tr("ask_price");
+    var bookBtn=document.createElement("a"); bookBtn.className="badge book-pill";
+    bookBtn.target="_blank"; bookBtn.rel="noopener";
+
+    var selectedChoice=initialChoice;
+    function renderPrice(p,animate){
+      priceEl.textContent="";
+      if(toNum(p.price)>0){
+        priceEl.textContent=toNum(p.price).toLocaleString(numberLocale());
+        var sm=document.createElement("span"); sm.textContent=tr("per_day"); priceEl.appendChild(sm);
+      } else {
+        priceEl.textContent=tr("ask_price");
+      }
+      if(animate){
+        priceEl.classList.remove("is-updated");
+        void priceEl.offsetWidth;
+        priceEl.classList.add("is-updated");
+      }
     }
-    var bookBtn=document.createElement("a"); bookBtn.className="badge book-pill"; bookBtn.textContent=p.inquiryOnly?tr("ask_this"):tr("book_this");
-    bookBtn.href=getBookingUrl(c,p); bookBtn.target="_blank"; bookBtn.rel="noopener";
-    bookBtn.setAttribute("data-pkg-idx",String(idx));
-    bookBtn.setAttribute("aria-label",tr("book_aria",{package:p.model||"",event:c.name||""}));
+    function applyChoice(choice,animate){
+      selectedChoice=choice;
+      var p=choice.pkg;
+      renderPrice(p,animate);
+      bookBtn.textContent=p.inquiryOnly?tr("ask_this"):tr("book_this");
+      bookBtn.href=getBookingUrl(c,p);
+      bookBtn.setAttribute("data-pkg-idx",String(choice.availIdx));
+      bookBtn.setAttribute("aria-label",tr("book_aria",{package:p.model||"",event:c.name||""}));
+      row.classList.toggle("has-lens-selected",p.type==="phone_lens_bundle");
+    }
+    applyChoice(initialChoice,false);
+
     // NEW: GA4 track booking click
     bookBtn.onclick=function(e){
       e.stopPropagation();
+      var p=selectedChoice.pkg;
       track("booking_click",{event_id:c.id||"", event_name:c.name, package_type:p.type||"", package:p.model, price:p.price, source:"modal"});
     };
     right.appendChild(priceEl); right.appendChild(bookBtn);
-    row.appendChild(icon); row.appendChild(info); row.appendChild(right); list.appendChild(row);
+    top.appendChild(icon); top.appendChild(info); top.appendChild(right);
+    row.appendChild(top);
+
+    if(isPhoneGroup&&entry.addons.length){
+      row.classList.add("has-lens-options");
+      var addonBar=document.createElement("div");
+      addonBar.className="kk-lens-addons";
+      var addonLabel=document.createElement("div");
+      addonLabel.className="kk-lens-label";
+      addonLabel.textContent=entry.base?tr("add_lens_label"):tr("lens_included_label");
+      addonBar.appendChild(addonLabel);
+
+      var trackEl=document.createElement("div");
+      trackEl.className="kk-lens-track";
+      trackEl.setAttribute("role","group");
+      trackEl.setAttribute("aria-label",addonLabel.textContent);
+
+      var chipButtons=[];
+      function syncChips(){
+        chipButtons.forEach(function(item){
+          var active=selectedChoice.availIdx===item.choice.availIdx;
+          item.btn.classList.toggle("is-active",active);
+          item.btn.setAttribute("aria-pressed",active?"true":"false");
+        });
+      }
+      function addLensOption(choice,key,labelText,deltaVal,isBaseOpt){
+        var btn=document.createElement("button");
+        btn.type="button";
+        btn.className="kk-lens-chip"+(isBaseOpt?" is-base":"");
+        btn.setAttribute("data-lens-key",key);
+
+        var nameSpan=document.createElement("span");
+        nameSpan.className="kk-lens-chip-name";
+        nameSpan.textContent=labelText;
+        btn.appendChild(nameSpan);
+
+        if(deltaVal!==null&&deltaVal>0){
+          var deltaSpan=document.createElement("span");
+          deltaSpan.className="kk-lens-chip-delta";
+          deltaSpan.textContent="+"+deltaVal.toLocaleString(numberLocale())+"฿";
+          btn.appendChild(deltaSpan);
+        }
+
+        btn.onclick=function(e){
+          e.preventDefault();
+          e.stopPropagation();
+          var currentlySelected=selectedChoice.availIdx===choice.availIdx;
+          var nextChoice=(currentlySelected&&!isBaseOpt&&entry.base)?entry.base:choice;
+          if(nextChoice.availIdx===selectedChoice.availIdx)return;
+          applyChoice(nextChoice,true);
+          syncChips();
+          track("lens_addon_toggle",{
+            event_id:c.id||"",
+            model:entry.title,
+            lens:nextChoice.pkg.type==="phone_lens_bundle"?key:"none",
+            price:nextChoice.pkg.price
+          });
+        };
+        chipButtons.push({btn:btn,choice:choice});
+        trackEl.appendChild(btn);
+      }
+
+      if(entry.base){
+        addLensOption(entry.base,"none",tr("lens_none_option"),null,true);
+      }
+      entry.addons.forEach(function(addon){
+        addLensOption(addon,addon.key,addon.label,addon.delta,false);
+      });
+      syncChips();
+      addonBar.appendChild(trackEl);
+      row.appendChild(addonBar);
+    }
+
+    list.appendChild(row);
   });
   openModal();
 }

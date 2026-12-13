@@ -150,4 +150,66 @@ test('UX/UI Polish Layer: dedicated rollback-safe stylesheet fixes double chevro
   assert.match(polishCss, /\.month-select-wrap::after[\s\S]*?display:none!important/);
   assert.match(polishCss, /\.kk-modal-input[\s\S]*?min-height:44px!important[\s\S]*?font-size:16px!important/);
   assert.match(polishCss, /html\[data-theme="dark"\]\{\s*color-scheme:dark;/);
+  assert.match(polishCss, /html\[data-theme="dark"\] \.overlay \.full-booked-box\.waitlist-box/);
+  assert.match(polishCss, /html \.kk-lens-chip\.is-active/);
+  const popInBlock = polishCss.slice(polishCss.indexOf('@keyframes kkModalPopIn'), polishCss.indexOf('@keyframes kkSheetSlideIn'));
+  assert.ok(popInBlock.includes('translateY'));
+  assert.doesNotMatch(popInBlock, /scale\(/);
+});
+
+test('Modal lens add-on grouping collapses bundles into model toggle chips with dynamic price deltas and canonical LINE names', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+  const helperStart = src.indexOf('function toNum(');
+  const helperEnd = src.indexOf('function hasVal(');
+  const groupStart = src.indexOf('function cleanModalBaseModelTitle(');
+  const groupEnd = src.indexOf('function showModal(');
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  assert.ok(groupStart >= 0 && groupEnd > groupStart);
+
+  const groupModalPackages = Function(
+    src.slice(helperStart, helperEnd) + '\n' +
+    src.slice(groupStart, groupEnd) + '\nreturn groupModalPackages;'
+  )();
+
+  const avail = [
+    { id: 'P1', type: 'phone_only', modelGroup: 'VIVO_X300_PRO', modelDisplay: 'Vivo X300 Pro', model: 'Vivo X300 Pro', price: 590, avail: true },
+    { id: 'P2', type: 'phone_lens_bundle', modelGroup: 'VIVO_X300_PRO', modelDisplay: 'Vivo X300 Pro', lensGroup: 'ZEISS_2_35X', lensDisp: 'Lens 200mm', model: 'Vivo X300 Pro + Lens 200mm', price: 690, avail: true },
+    { id: 'P3', type: 'phone_only', modelGroup: 'VIVO_X500_PRO_MAX', modelDisplay: 'Vivo X500 Pro Max', model: 'Vivo X500 Pro Max', price: 690, avail: true },
+    { id: 'P4', type: 'phone_lens_bundle', modelGroup: 'VIVO_X500_PRO_MAX', modelDisplay: 'Vivo X500 Pro Max (200mm)', lensGroup: 'ZEISS_2_35X', lensDisp: 'Lens 200mm', model: 'Vivo X500 Pro Max (200mm) + Lens 200mm', price: 790, avail: true },
+    { id: 'P5', type: 'phone_lens_bundle', modelGroup: 'VIVO_X500_PRO_MAX', modelDisplay: 'Vivo X500 Pro Max (400mm)', lensGroup: 'ZEISS_400MM', lensDisp: 'Lens 400mm', model: 'Vivo X500 Pro Max (400mm) + Lens 400mm', price: 990, avail: true },
+    { id: 'P6', type: 'lens_only', modelGroup: '', modelDisplay: '', lensGroup: 'ZEISS_2_35X', lensDisp: 'Lens 200mm', model: 'Lens 200mm', price: 300, avail: true }
+  ];
+
+  const grouped = groupModalPackages(avail);
+  assert.equal(grouped.length, 3);
+  assert.equal(grouped[0].kind, 'phone');
+  assert.equal(grouped[0].title, 'Vivo X300 Pro');
+  assert.equal(grouped[0].base.availIdx, 0);
+  assert.equal(grouped[0].addons.length, 1);
+  assert.equal(grouped[0].addons[0].label, '200mm');
+  assert.equal(grouped[0].addons[0].delta, 100);
+  assert.equal(grouped[0].addons[0].pkg.model, 'Vivo X300 Pro + Lens 200mm');
+
+  assert.equal(grouped[1].kind, 'phone');
+  assert.equal(grouped[1].title, 'Vivo X500 Pro Max');
+  assert.equal(grouped[1].base.availIdx, 2);
+  assert.deepEqual(grouped[1].addons.map((a) => [a.label, a.delta, a.availIdx]), [
+    ['200mm', 100, 3],
+    ['400mm', 300, 4]
+  ]);
+  assert.equal(grouped[1].addons[1].pkg.model, 'Vivo X500 Pro Max (400mm) + Lens 400mm');
+
+  assert.equal(grouped[2].kind, 'standalone');
+  assert.equal(grouped[2].pkg.type, 'lens_only');
+  assert.equal(grouped[2].availIdx, 5);
+
+  // When phone_only is sold out, bundle-only model still renders cleanly without "(400mm)" duplication
+  const bundleOnly = groupModalPackages([
+    { id: 'B1', type: 'phone_lens_bundle', modelGroup: 'VIVO_X500_PRO_MAX', modelDisplay: 'Vivo X500 Pro Max (400mm)', lensGroup: 'ZEISS_400MM', model: 'Vivo X500 Pro Max (400mm) + Lens 400mm', price: 1490, avail: true }
+  ]);
+  assert.equal(bundleOnly.length, 1);
+  assert.equal(bundleOnly[0].title, 'Vivo X500 Pro Max');
+  assert.equal(bundleOnly[0].base, null);
+  assert.equal(bundleOnly[0].addons.length, 1);
+  assert.equal(bundleOnly[0].addons[0].delta, null);
 });

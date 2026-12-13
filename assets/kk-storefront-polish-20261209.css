@@ -1,12 +1,14 @@
 /* ==========================================================================
-   KK Phone Rental — Professional UX/UI Polish Layer (2026-12-09)
+   KK Phone Rental — Executive UX/UI Polish Layer (2026-12-13)
    Layered cleanly after kk-storefront-v5.css (preserves all Hero V10.2 &
    mobile card contracts and enables 1-line rollback if ever needed).
    1. Single crisp SVG chevron on Month selector (fixes double-arrow overlap).
-   2. Sticky header + padded 44px/16px mobile-safe quick inputs + sticky footer
-      inside flex Booking & FAQ modals (preserves 26px rounded corners).
-   3. Refined Dark Mode native color-scheme, modal close button & scrollbars.
-   4. Clean desktop heading spacing & subtle tactile card/row micro-interactions.
+   2. Executive Booking & FAQ Modals: frosted backdrop, refined header with
+      icon metadata, integrated icon quick-inputs, elevated model cards with
+      Apple-style recessed segmented lens configurator, and quiet footer.
+   3. Full Dark & Light Mode harmony (native color-scheme, custom scrollbars,
+      ambient glass waitlist state, specular dark borders).
+   4. Smooth GPU-composited motion (zero scale distortion on 44px targets).
    ========================================================================== */
 
 /* 1. Single crisp chevron on Month <select> (desktop & mobile) */
@@ -58,48 +60,183 @@ html[data-theme="dark"] .status-filter-bar .month-select{
   }
 }
 
-/* 3. Native Dark Mode color-scheme + refined modal close button */
+/* 3. Native Dark Mode color-scheme & smooth GPU modal transitions */
 html[data-theme="dark"]{
   color-scheme:dark;
 }
-html[data-theme="dark"] .modal-x{
-  background:rgba(255,255,255,.10)!important;
-  color:#e2e8f0!important;
-  border:1px solid rgba(255,255,255,.12)!important;
+@keyframes kkBackdropInLight{
+  from{background-color:rgba(15,23,42,0)}
+  to{background-color:rgba(15,23,42,.48)}
 }
-html[data-theme="dark"] .modal-x:hover{
-  background:rgba(255,255,255,.18)!important;
-  color:#fff!important;
+@keyframes kkBackdropInDark{
+  from{background-color:rgba(2,8,20,0)}
+  to{background-color:rgba(2,8,20,.70)}
+}
+@keyframes kkModalPopIn{
+  from{transform:translateY(10px)}
+  to{transform:translateY(0)}
+}
+@keyframes kkSheetSlideIn{
+  from{transform:translateY(22px)}
+  to{transform:translateY(0)}
+}
+@keyframes kkPricePop{
+  0%{transform:translateY(0)}
+  35%{transform:translateY(-2px);color:#1677ff}
+  100%{transform:translateY(0)}
+}
+@keyframes kkPricePopDark{
+  0%{transform:translateY(0)}
+  35%{transform:translateY(-2px);color:#60a5fa}
+  100%{transform:translateY(0)}
+}
+html .overlay,
+html .faq-overlay{
+  background:rgba(15,23,42,.48)!important;
+  backdrop-filter:blur(12px) saturate(135%)!important;
+  -webkit-backdrop-filter:blur(12px) saturate(135%)!important;
+}
+html[data-theme="dark"] .overlay,
+html[data-theme="dark"] .faq-overlay{
+  background:rgba(2,8,20,.70)!important;
+}
+html .overlay.active,
+html .faq-overlay.active{
+  animation:kkBackdropInLight .18s ease-out both!important;
+}
+html[data-theme="dark"] .overlay.active,
+html[data-theme="dark"] .faq-overlay.active{
+  animation:kkBackdropInDark .18s ease-out both!important;
+}
+html .overlay.active .modal,
+html .faq-overlay.active .modal{
+  animation:kkModalPopIn .24s cubic-bezier(.16,1,.3,1) both!important;
+}
+@media(max-width:700px){
+  html .overlay.active .modal,
+  html .faq-overlay.active .modal{
+    animation:kkSheetSlideIn .24s cubic-bezier(.16,1,.3,1) both!important;
+  }
+}
+html .ph-price.is-updated{
+  animation:kkPricePop .26s cubic-bezier(.16,1,.3,1);
+}
+html[data-theme="dark"] .ph-price.is-updated{
+  animation:kkPricePopDark .26s cubic-bezier(.16,1,.3,1);
+}
+@media(prefers-reduced-motion:reduce){
+  html .overlay.active,
+  html .faq-overlay.active,
+  html .overlay.active .modal,
+  html .faq-overlay.active .modal,
+  html .ph-price.is-updated{
+    animation:none!important;
+  }
 }
 
-/* 4. Executive Booking & FAQ Modal: Flex Sticky Header + Scrollable Body + Sticky Footer */
+/* 4. Executive Modal Shell: Tight editorial width, layered depth & clean chrome */
 html .overlay .modal,
 html .faq-overlay .modal{
   display:flex!important;
   flex-direction:column!important;
   overflow:hidden!important;
   padding:0!important;
-  max-height:min(88dvh,840px)!important;
+  width:min(100%,612px)!important;
+  max-width:612px!important;
+  max-height:min(88dvh,820px)!important;
+  border-radius:24px!important;
+  background:#ffffff!important;
+  border:1px solid rgba(15,23,42,.08)!important;
+  box-shadow:0 28px 72px -12px rgba(15,23,42,.22),0 6px 20px -4px rgba(15,23,42,.08)!important;
 }
+html[data-theme="dark"] .overlay .modal,
+html[data-theme="dark"] .faq-overlay .modal{
+  background:linear-gradient(180deg,#0e1f36 0%,#091628 100%)!important;
+  border:1px solid rgba(148,163,184,.18)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 32px 84px -12px rgba(2,6,23,.80)!important;
+}
+
+/* Hide mobile sheet handle on desktop; keep subtle pill on mobile */
 html .overlay .modal-handle,
 html .faq-overlay .modal-handle{
   flex:0 0 auto!important;
+  display:none!important;
 }
+@media(max-width:700px){
+  html .overlay .modal-handle,
+  html .faq-overlay .modal-handle{
+    display:block!important;
+    width:36px!important;
+    height:4px!important;
+    margin:10px auto 0!important;
+    border-radius:999px!important;
+    background:rgba(100,116,139,.26)!important;
+  }
+  html[data-theme="dark"] .overlay .modal-handle,
+  html[data-theme="dark"] .faq-overlay .modal-handle{
+    background:rgba(148,163,184,.28)!important;
+  }
+}
+
+/* Refined Close Button */
+html .overlay .modal-x,
+html .faq-overlay .modal-x{
+  top:18px!important;
+  right:18px!important;
+  width:38px!important;
+  height:38px!important;
+  border-radius:50%!important;
+  background:rgba(15,23,42,.05)!important;
+  color:#475569!important;
+  border:1px solid rgba(15,23,42,.06)!important;
+  font-size:22px!important;
+  font-weight:500!important;
+  transition:background-color .16s ease,color .16s ease,transform .16s ease!important;
+}
+html .overlay .modal-x:hover,
+html .faq-overlay .modal-x:hover{
+  background:rgba(15,23,42,.10)!important;
+  color:#0f172a!important;
+}
+html[data-theme="dark"] .modal-x{
+  background:rgba(255,255,255,.07)!important;
+  color:#cbd5e1!important;
+  border:1px solid rgba(255,255,255,.10)!important;
+}
+html[data-theme="dark"] .modal-x:hover{
+  background:rgba(255,255,255,.15)!important;
+  color:#ffffff!important;
+}
+
+/* 5. Executive Modal Header + Icon Metadata */
 html .overlay .modal-header,
 html .faq-overlay .modal-header{
   flex:0 0 auto!important;
-  padding:16px 64px 12px 22px!important;
+  padding:24px 66px 14px 24px!important;
+}
+html .overlay .modal-title,
+html .faq-overlay .modal-title{
+  font-size:22px!important;
+  font-weight:800!important;
+  line-height:1.26!important;
+  letter-spacing:-.02em!important;
+  color:#0f172a!important;
+}
+html[data-theme="dark"] .overlay .modal-title,
+html[data-theme="dark"] .faq-overlay .modal-title{
+  color:#f8fafc!important;
 }
 html .modal-avail-pill{
   display:inline-flex!important;
   align-items:center!important;
-  gap:6px!important;
-  margin-top:8px!important;
-  padding:4px 10px!important;
+  gap:7px!important;
+  margin-top:10px!important;
+  padding:4px 11px!important;
   border-radius:999px!important;
   font-size:12px!important;
   font-weight:700!important;
   line-height:1.25!important;
+  letter-spacing:.005em!important;
 }
 html .modal-avail-pill[hidden]{
   display:none!important;
@@ -112,115 +249,589 @@ html .modal-avail-pill::before{
   flex:0 0 auto;
 }
 html .modal-avail-pill.is-open{
-  background:rgba(16,185,129,.12)!important;
+  background:rgba(16,185,129,.10)!important;
   color:#047857!important;
+  border:1px solid rgba(16,185,129,.22)!important;
 }
 html .modal-avail-pill.is-open::before{
   background:#10b981;
+  box-shadow:0 0 0 3px rgba(16,185,129,.22);
 }
 html .modal-avail-pill.is-full{
-  background:rgba(245,158,11,.14)!important;
+  background:rgba(245,158,11,.10)!important;
   color:#b45309!important;
+  border:1px solid rgba(245,158,11,.24)!important;
 }
 html .modal-avail-pill.is-full::before{
   background:#f59e0b;
+  box-shadow:0 0 0 3px rgba(245,158,11,.20);
 }
 html[data-theme="dark"] .modal-avail-pill.is-open{
-  background:rgba(16,185,129,.18)!important;
+  background:rgba(16,185,129,.14)!important;
   color:#6ee7b7!important;
+  border-color:rgba(52,211,153,.26)!important;
 }
 html[data-theme="dark"] .modal-avail-pill.is-full{
-  background:rgba(245,158,11,.20)!important;
+  background:rgba(245,158,11,.14)!important;
   color:#fcd34d!important;
+  border-color:rgba(251,191,36,.28)!important;
 }
 
-/* Quick customer bar: proper padding, 44px touch targets, 16px mobile anti-zoom */
+/* Metadata lines with crisp subtle SVG icons */
+html .overlay .modal-meta{
+  display:flex!important;
+  align-items:flex-start!important;
+  gap:8px!important;
+  margin-top:7px!important;
+  color:#64748b!important;
+  font-size:13px!important;
+  font-weight:500!important;
+  line-height:1.45!important;
+}
+html .overlay #modal-date{
+  margin-top:11px!important;
+}
+html[data-theme="dark"] .overlay .modal-meta{
+  color:#94a3b8!important;
+}
+html .overlay #modal-date::before,
+html .overlay #modal-venue::before{
+  content:"";
+  width:14px;
+  height:14px;
+  margin-top:2px;
+  flex:0 0 14px;
+  background:currentColor;
+  opacity:.72;
+}
+html .overlay #modal-date::before{
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+html .overlay #modal-venue::before{
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z'/%3E%3Ccircle cx='12' cy='10' r='3'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z'/%3E%3Ccircle cx='12' cy='10' r='3'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
+/* 6. Integrated Quick Customer Strip (clean, borderless band + subtle field icons) */
 html .kk-modal-quick-customer{
   flex:0 0 auto!important;
   display:grid!important;
-  grid-template-columns:1fr 1fr!important;
+  grid-template-columns:1.15fr .85fr!important;
   gap:10px!important;
-  padding:10px 22px 12px!important;
-  border-top:1px solid var(--v6-line)!important;
-  border-bottom:1px solid var(--v6-line)!important;
-  background:rgba(248,250,252,.78)!important;
-}
-html[data-theme="dark"] .kk-modal-quick-customer{
-  background:rgba(15,31,52,.65)!important;
+  padding:2px 24px 16px!important;
+  border:0!important;
+  background:transparent!important;
 }
 html .kk-modal-input{
   width:100%!important;
   min-width:0!important;
   min-height:44px!important;
   box-sizing:border-box!important;
-  padding:10px 12px!important;
+  padding:10px 12px 10px 36px!important;
   border-radius:12px!important;
-  border:1px solid rgba(148,163,184,.42)!important;
-  background:#fff!important;
-  color:var(--v6-ink)!important;
+  border:1px solid rgba(15,23,42,.10)!important;
+  background-color:#f4f7fb!important;
+  background-repeat:no-repeat!important;
+  background-position:12px center!important;
+  background-size:15px 15px!important;
+  color:#0f172a!important;
   font-family:inherit!important;
   font-size:16px!important;
   font-weight:500!important;
   line-height:1.25!important;
-  transition:border-color .16s ease,box-shadow .16s ease!important;
+  transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease!important;
+}
+html #kk-modal-nickname{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3C/svg%3E")!important;
+}
+html #kk-modal-phone{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z'/%3E%3C/svg%3E")!important;
 }
 @media(min-width:701px){
   html .kk-modal-input{
-    font-size:14px!important;
+    font-size:13.5px!important;
   }
 }
 html .kk-modal-input::placeholder{
-  color:#8a97aa!important;
+  color:#8494aa!important;
   opacity:1!important;
+}
+html .kk-modal-input:hover{
+  border-color:rgba(15,23,42,.18)!important;
 }
 html .kk-modal-input:focus{
   outline:none!important;
+  background-color:#ffffff!important;
   border-color:#1677ff!important;
-  box-shadow:0 0 0 3px rgba(22,119,255,.16)!important;
+  box-shadow:0 0 0 3px rgba(22,119,255,.14)!important;
 }
 html[data-theme="dark"] .kk-modal-input{
-  background:rgba(6,17,31,.72)!important;
-  border-color:var(--v6-line-strong)!important;
-  color:#f2f6fb!important;
+  background-color:rgba(255,255,255,.045)!important;
+  border-color:rgba(148,163,184,.16)!important;
+  color:#f1f5f9!important;
+}
+html[data-theme="dark"] #kk-modal-nickname{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3C/svg%3E")!important;
+}
+html[data-theme="dark"] #kk-modal-phone{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z'/%3E%3C/svg%3E")!important;
+}
+html[data-theme="dark"] .kk-modal-input::placeholder{
+  color:#7c90aa!important;
+}
+html[data-theme="dark"] .kk-modal-input:hover{
+  border-color:rgba(148,163,184,.28)!important;
 }
 html[data-theme="dark"] .kk-modal-input:focus{
+  background-color:rgba(6,17,31,.82)!important;
   border-color:#60a5fa!important;
-  box-shadow:0 0 0 3px rgba(96,165,250,.22)!important;
+  box-shadow:0 0 0 3px rgba(96,165,250,.20)!important;
 }
 
-/* Scrollable modal body (phone-list & faq-list) */
+/* 7. Scrollable Catalogue Surface & Sleek Scrollbars */
 html .overlay .phone-list,
 html .faq-overlay .faq-list{
   flex:1 1 auto!important;
   min-height:0!important;
   overflow-y:auto!important;
   overflow-x:hidden!important;
+  overscroll-behavior:contain!important;
   -webkit-overflow-scrolling:touch!important;
   scrollbar-width:thin!important;
-  padding:4px 0 8px!important;
+  scrollbar-color:rgba(100,116,139,.28) transparent!important;
+}
+html .overlay .phone-list{
+  padding:16px 24px 18px!important;
+  gap:12px!important;
+  border-top:1px solid rgba(15,23,42,.07)!important;
+  background:#f8fafc!important;
+}
+html[data-theme="dark"] .overlay .phone-list{
+  border-top-color:rgba(148,163,184,.12)!important;
+  background:rgba(4,12,24,.40)!important;
+}
+html[data-theme="dark"] .overlay .phone-list,
+html[data-theme="dark"] .faq-overlay .faq-list{
+  scrollbar-color:rgba(148,163,184,.28) transparent!important;
+}
+html .overlay .phone-list::-webkit-scrollbar,
+html .faq-overlay .faq-list::-webkit-scrollbar{
+  width:6px;
+}
+html .overlay .phone-list::-webkit-scrollbar-track,
+html .faq-overlay .faq-list::-webkit-scrollbar-track{
+  background:transparent;
+}
+html .overlay .phone-list::-webkit-scrollbar-thumb,
+html .faq-overlay .faq-list::-webkit-scrollbar-thumb{
+  background:rgba(100,116,139,.24);
+  border-radius:999px;
+}
+html[data-theme="dark"] .overlay .phone-list::-webkit-scrollbar-thumb,
+html[data-theme="dark"] .faq-overlay .faq-list::-webkit-scrollbar-thumb{
+  background:rgba(148,163,184,.24);
+}
+html[data-theme="dark"] .overlay .phone-list::-webkit-scrollbar-thumb:hover,
+html[data-theme="dark"] .faq-overlay .faq-list::-webkit-scrollbar-thumb:hover{
+  background:rgba(148,163,184,.44);
 }
 html .faq-overlay .faq-list{
-  padding:10px 22px 14px!important;
+  padding:14px 24px 18px!important;
+  gap:10px!important;
+  border-top:1px solid rgba(15,23,42,.07)!important;
+  background:#f8fafc!important;
 }
-html .overlay .phone-row{
-  flex:0 0 auto!important;
-  overflow:visible!important;
-  padding:14px 22px!important;
-  transition:background-color .15s ease!important;
+html[data-theme="dark"] .faq-overlay .faq-list{
+  border-top-color:rgba(148,163,184,.12)!important;
+  background:rgba(4,12,24,.40)!important;
 }
 html .faq-overlay .faq-item{
   flex:0 0 auto!important;
+  border-radius:16px!important;
+  border:1px solid rgba(15,23,42,.08)!important;
+  background:#ffffff!important;
+  box-shadow:0 2px 8px -2px rgba(15,23,42,.04)!important;
+  transition:border-color .16s ease,box-shadow .16s ease!important;
 }
+html[data-theme="dark"] .faq-overlay .faq-item{
+  background:rgba(17,34,58,.72)!important;
+  border-color:rgba(148,163,184,.15)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04)!important;
+}
+html .faq-overlay .faq-a{
+  color:#475569!important;
+  font-size:13px!important;
+  line-height:1.65!important;
+}
+html[data-theme="dark"] .faq-overlay .faq-a{
+  color:#94a3b8!important;
+}
+
+/* 8. Elevated Product Cards + Apple-Style Recessed Lens Configurator */
+html .overlay .phone-row{
+  flex:0 0 auto!important;
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr)!important;
+  align-content:start!important;
+  align-items:stretch!important;
+  gap:13px!important;
+  height:auto!important;
+  min-height:0!important;
+  overflow:visible!important;
+  padding:16px 18px!important;
+  border-radius:18px!important;
+  border:1px solid rgba(15,23,42,.08)!important;
+  background:#ffffff!important;
+  box-shadow:0 2px 10px -2px rgba(15,23,42,.05),0 1px 2px rgba(15,23,42,.03)!important;
+  transition:border-color .18s ease,box-shadow .18s ease,background-color .18s ease!important;
+}
+html[data-theme="dark"] .overlay .phone-row{
+  background:rgba(17,34,58,.74)!important;
+  border-color:rgba(148,163,184,.15)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 6px 20px -6px rgba(2,6,23,.42)!important;
+}
+html .overlay .phone-row.has-lens-selected{
+  border-color:rgba(22,119,255,.36)!important;
+  box-shadow:0 8px 24px -8px rgba(22,119,255,.16),0 0 0 1px rgba(22,119,255,.08)!important;
+}
+html[data-theme="dark"] .overlay .phone-row.has-lens-selected{
+  background:linear-gradient(180deg,rgba(22,119,255,.12) 0%,rgba(17,34,58,.86) 100%)!important;
+  border-color:rgba(96,165,250,.44)!important;
+  box-shadow:inset 0 1px 0 rgba(147,197,253,.14),0 10px 26px -8px rgba(2,6,23,.55)!important;
+}
+html .overlay .phone-row:last-child{
+  border-bottom:1px solid rgba(15,23,42,.08)!important;
+}
+html[data-theme="dark"] .overlay .phone-row:last-child{
+  border-bottom-color:rgba(148,163,184,.15)!important;
+}
+html .overlay .phone-row.has-lens-selected:last-child{
+  border-bottom-color:rgba(22,119,255,.36)!important;
+}
+html[data-theme="dark"] .overlay .phone-row.has-lens-selected:last-child{
+  border-bottom-color:rgba(96,165,250,.44)!important;
+}
+
+/* Card Top Row: Model Title + Tabular Price + Primary CTA */
+html .overlay .kk-pkg-top{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:14px!important;
+  width:100%!important;
+}
+html .overlay .ph-info{
+  flex:1 1 auto!important;
+  min-width:0!important;
+}
+html .overlay .ph-model{
+  font-size:18px!important;
+  font-weight:800!important;
+  line-height:1.25!important;
+  letter-spacing:-.015em!important;
+  color:#0f172a!important;
+}
+html[data-theme="dark"] .overlay .ph-model{
+  color:#f8fafc!important;
+}
+html .overlay .ph-right{
+  display:flex!important;
+  flex-direction:row!important;
+  align-items:center!important;
+  justify-content:flex-end!important;
+  gap:14px!important;
+  flex:0 0 auto!important;
+  width:auto!important;
+  min-width:0!important;
+  margin:0!important;
+}
+html .overlay .ph-price{
+  display:inline-flex!important;
+  align-items:baseline!important;
+  gap:5px!important;
+  font-size:22px!important;
+  font-weight:800!important;
+  line-height:1.1!important;
+  letter-spacing:-.02em!important;
+  font-variant-numeric:tabular-nums!important;
+  color:#0f172a!important;
+}
+html[data-theme="dark"] .overlay .ph-price{
+  color:#f8fafc!important;
+}
+html .overlay .ph-price span{
+  font-size:11.5px!important;
+  font-weight:600!important;
+  color:#64748b!important;
+  letter-spacing:0!important;
+}
+html[data-theme="dark"] .overlay .ph-price span{
+  color:#94a3b8!important;
+}
+
+/* Crisp Cobalt Booking CTA Pill */
+html .overlay .book-pill{
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:6px!important;
+  width:auto!important;
+  min-width:108px!important;
+  min-height:42px!important;
+  padding:0 18px!important;
+  border-radius:999px!important;
+  background:linear-gradient(180deg,#1f83ff 0%,#1567eb 100%)!important;
+  color:#ffffff!important;
+  -webkit-text-fill-color:#ffffff!important;
+  font-size:13.5px!important;
+  font-weight:700!important;
+  letter-spacing:.005em!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 16px -4px rgba(22,119,255,.42)!important;
+  transition:transform .14s ease,box-shadow .16s ease,filter .14s ease!important;
+}
+html .overlay .book-pill::after{
+  content:"→";
+  font-size:13px;
+  font-weight:700;
+  line-height:1;
+  transition:transform .16s ease;
+}
+html .overlay .book-pill:active{
+  transform:scale(.98)!important;
+}
+
+/* Full-Width Recessed Segmented Lens Configurator */
+html .overlay .kk-lens-addons{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  padding-top:12px;
+  border-top:1px solid rgba(15,23,42,.06);
+}
+html[data-theme="dark"] .overlay .kk-lens-addons{
+  border-top-color:rgba(148,163,184,.12);
+}
+html .overlay .kk-lens-label{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:11.5px;
+  font-weight:700;
+  letter-spacing:.01em;
+  color:#64748b;
+}
+html[data-theme="dark"] .overlay .kk-lens-label{
+  color:#94a3b8;
+}
+html .overlay .kk-lens-label::before{
+  content:"";
+  width:13px;
+  height:13px;
+  flex:0 0 13px;
+  background:currentColor;
+  opacity:.78;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Ccircle cx='12' cy='12' r='1' fill='%23000'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Ccircle cx='12' cy='12' r='1' fill='%23000'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+html .overlay .kk-lens-track{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(122px,1fr));
+  gap:5px;
+  padding:4px;
+  border-radius:13px;
+  background:#f1f5f9;
+  border:1px solid rgba(15,23,42,.06);
+}
+html[data-theme="dark"] .overlay .kk-lens-track{
+  background:rgba(5,13,26,.62);
+  border-color:rgba(148,163,184,.12);
+}
+html .kk-lens-chip{
+  appearance:none;
+  -webkit-appearance:none;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  min-height:38px;
+  padding:6px 10px;
+  border-radius:9px;
+  border:1px solid transparent;
+  background:transparent;
+  color:#475569;
+  font-family:inherit;
+  font-size:12.5px;
+  font-weight:700;
+  line-height:1.2;
+  white-space:nowrap;
+  cursor:pointer;
+  transition:background-color .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease,transform .12s ease;
+}
+html .kk-lens-chip:active{
+  transform:scale(.98);
+}
+html .kk-lens-chip:focus-visible{
+  outline:3px solid rgba(22,119,255,.32);
+  outline-offset:2px;
+}
+html .kk-lens-chip-delta{
+  display:inline-flex;
+  align-items:center;
+  padding:2px 6px;
+  border-radius:999px;
+  background:rgba(22,119,255,.10);
+  color:#1677ff;
+  font-size:11px;
+  font-weight:700;
+  line-height:1.15;
+  font-variant-numeric:tabular-nums;
+}
+/* Active Base ("Phone only"): refined elevated neutral pill */
+html .kk-lens-chip.is-base.is-active{
+  background:#ffffff;
+  border-color:rgba(15,23,42,.08);
+  color:#0f172a;
+  box-shadow:0 2px 6px rgba(15,23,42,.08);
+}
+/* Active Lens Upgrade ("+ 200mm / + 400mm"): crisp cobalt pill */
+html .kk-lens-chip.is-active:not(.is-base){
+  background:linear-gradient(180deg,#2185ff 0%,#1668eb 100%);
+  border-color:rgba(255,255,255,.18);
+  color:#ffffff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 4px 12px -2px rgba(22,119,255,.40);
+}
+html .kk-lens-chip.is-active:not(.is-base)::before{
+  content:"✓";
+  font-size:11px;
+  font-weight:900;
+  line-height:1;
+}
+html .kk-lens-chip.is-active:not(.is-base) .kk-lens-chip-delta{
+  background:rgba(255,255,255,.20);
+  color:#ffffff;
+}
+html[data-theme="dark"] .kk-lens-chip{
+  color:#94a3b8;
+}
+html[data-theme="dark"] .kk-lens-chip-delta{
+  background:rgba(96,165,250,.14);
+  color:#7cc0ff;
+}
+html[data-theme="dark"] .kk-lens-chip.is-base.is-active{
+  background:rgba(255,255,255,.11);
+  border-color:rgba(255,255,255,.12);
+  color:#f8fafc;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 2px 8px rgba(2,6,23,.32);
+}
+html[data-theme="dark"] .kk-lens-chip.is-active:not(.is-base){
+  background:linear-gradient(180deg,#2185ff 0%,#1668eb 100%);
+  border-color:rgba(147,197,253,.35);
+  color:#ffffff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 16px -3px rgba(22,119,255,.46);
+}
+html[data-theme="dark"] .kk-lens-chip.is-active:not(.is-base) .kk-lens-chip-delta{
+  background:rgba(255,255,255,.22);
+  color:#ffffff;
+}
+
+/* 9. Elevated Waitlist State (Ambient Glass Card + Status Emblem + LINE Icon) */
+html .overlay .full-booked-box.waitlist-box{
+  position:relative;
+  margin:2px 0!important;
+  padding:32px 24px!important;
+  border-radius:18px!important;
+  background:radial-gradient(circle at 50% 0%,rgba(244,63,94,.08) 0%,transparent 65%),#ffffff!important;
+  border:1px solid rgba(244,63,94,.16)!important;
+  box-shadow:0 4px 18px -6px rgba(15,23,42,.06)!important;
+  color:#0f172a!important;
+  font-size:20px!important;
+  font-weight:800!important;
+  letter-spacing:-.015em!important;
+  gap:16px!important;
+}
+html .overlay .full-booked-box.waitlist-box::before{
+  content:"";
+  width:48px;
+  height:48px;
+  border-radius:50%;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23e11d48' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9'/%3E%3Cpath d='M13.73 21a2 2 0 0 1-3.46 0'/%3E%3C/svg%3E") center/22px 22px no-repeat,
+    rgba(244,63,94,.10);
+  border:1px solid rgba(244,63,94,.20);
+  box-shadow:0 0 0 6px rgba(244,63,94,.05);
+}
+html[data-theme="dark"] .overlay .full-booked-box.waitlist-box{
+  background:radial-gradient(circle at 50% 0%,rgba(244,63,94,.14) 0%,transparent 65%),rgba(17,34,58,.72)!important;
+  border:1px solid rgba(248,113,113,.22)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 12px 30px -10px rgba(2,6,23,.55)!important;
+  color:#f8fafc!important;
+}
+html[data-theme="dark"] .overlay .full-booked-box.waitlist-box::before{
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23fda4af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9'/%3E%3Cpath d='M13.73 21a2 2 0 0 1-3.46 0'/%3E%3C/svg%3E") center/22px 22px no-repeat,
+    rgba(244,63,94,.14);
+  border-color:rgba(251,113,133,.28);
+  box-shadow:0 0 0 6px rgba(244,63,94,.07);
+}
+html .overlay .waitlist-line-btn{
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:8px!important;
+  min-height:46px!important;
+  padding:11px 26px!important;
+  border-radius:999px!important;
+  background:linear-gradient(180deg,#0bd65e 0%,#06b84e 100%)!important;
+  color:#ffffff!important;
+  font-size:14.5px!important;
+  font-weight:700!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 10px 24px -6px rgba(6,199,85,.42)!important;
+  transition:transform .15s ease,box-shadow .16s ease,filter .15s ease!important;
+}
+html .overlay .waitlist-line-btn::before{
+  content:"";
+  width:17px;
+  height:17px;
+  flex:0 0 17px;
+  background:#ffffff;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23000'%3E%3Cpath d='M12 3C6.48 3 2 6.58 2 11c0 2.54 1.47 4.81 3.78 6.28-.15.56-.97 3.55-1 3.74 0 0-.02.16.08.22.1.06.22.01.22.01.3-.04 3.43-2.24 3.97-2.62.94.24 1.94.37 2.95.37 5.52 0 10-3.58 10-8S17.52 3 12 3z'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23000'%3E%3Cpath d='M12 3C6.48 3 2 6.58 2 11c0 2.54 1.47 4.81 3.78 6.28-.15.56-.97 3.55-1 3.74 0 0-.02.16.08.22.1.06.22.01.22.01.3-.04 3.43-2.24 3.97-2.62.94.24 1.94.37 2.95.37 5.52 0 10-3.58 10-8S17.52 3 12 3z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+html .overlay .waitlist-line-btn:active{
+  transform:scale(.98)!important;
+}
+
+/* 10. Tactile Desktop Hover Micro-Interactions */
 @media(hover:hover){
   html .overlay .phone-row:hover{
-    background:rgba(22,119,255,.04)!important;
+    border-color:rgba(22,119,255,.28)!important;
+    box-shadow:0 8px 22px -8px rgba(15,23,42,.10)!important;
   }
   html[data-theme="dark"] .overlay .phone-row:hover{
-    background:rgba(108,166,232,.07)!important;
+    border-color:rgba(96,165,250,.34)!important;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 10px 26px -8px rgba(2,6,23,.55)!important;
+  }
+  html .kk-lens-chip:not(.is-active):hover{
+    background:rgba(15,23,42,.05);
+    color:#0f172a;
+  }
+  html[data-theme="dark"] .kk-lens-chip:not(.is-active):hover{
+    background:rgba(255,255,255,.07);
+    color:#e2e8f0;
+  }
+  html .overlay .waitlist-line-btn:hover{
+    transform:translateY(-1px)!important;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 14px 28px -6px rgba(6,199,85,.50)!important;
+    filter:brightness(1.03)!important;
   }
   html .overlay .book-pill:hover{
     transform:translateY(-1px)!important;
-    box-shadow:0 8px 20px rgba(15,23,42,.18)!important;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 10px 22px -4px rgba(22,119,255,.52)!important;
+    filter:brightness(1.04)!important;
+  }
+  html .overlay .book-pill:hover::after{
+    transform:translateX(2px);
   }
   html .concert-card:hover{
     transform:translateY(-3px)!important;
@@ -232,40 +843,85 @@ html .faq-overlay .faq-item{
     box-shadow:0 14px 32px rgba(0,0,0,.36)!important;
   }
 }
-html .overlay .phone-row:last-child{
-  border-bottom:0!important;
-}
 html .ph-price{
   font-variant-numeric:tabular-nums!important;
 }
-html .book-pill{
-  transition:transform .14s ease,box-shadow .14s ease,background-color .14s ease!important;
-}
-html .book-pill:active{
-  transform:scale(.98)!important;
-}
 
-/* Sticky Modal Footer Actions */
+/* 11. Quiet, Balanced Sticky Modal Footer */
 html .modal-footer-actions{
   flex:0 0 auto!important;
-  display:grid!important;
-  grid-template-columns:1fr 1fr!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
   gap:10px!important;
-  padding:12px 22px 16px!important;
-  border-top:1px solid var(--v6-line)!important;
-  background:var(--v6-paper)!important;
+  padding:12px 24px 16px!important;
+  border-top:1px solid rgba(15,23,42,.07)!important;
+  background:#ffffff!important;
+}
+html[data-theme="dark"] .modal-footer-actions{
+  border-top-color:rgba(148,163,184,.12)!important;
+  background:rgba(9,22,40,.96)!important;
 }
 html .modal-footer-actions .modal-share,
 html .modal-footer-actions .modal-close{
-  width:100%!important;
   margin:0!important;
-  min-height:44px!important;
+  min-height:42px!important;
+  border-radius:999px!important;
   display:inline-flex!important;
   align-items:center!important;
   justify-content:center!important;
-  gap:6px!important;
+  gap:7px!important;
+  font-size:13.5px!important;
+  font-weight:700!important;
   cursor:pointer!important;
   transition:background-color .15s ease,border-color .15s ease,color .15s ease!important;
+}
+html .modal-footer-actions .modal-share{
+  flex:1 1 auto!important;
+  width:auto!important;
+  padding:0 18px!important;
+  background:#f8fafc!important;
+  border:1px solid rgba(15,23,42,.10)!important;
+  color:#334155!important;
+}
+html .modal-footer-actions .modal-share:hover{
+  background:#f1f5f9!important;
+  border-color:rgba(15,23,42,.18)!important;
+  color:#0f172a!important;
+}
+html .modal-footer-actions .modal-close{
+  flex:0 0 auto!important;
+  width:auto!important;
+  min-width:104px!important;
+  padding:0 22px!important;
+  background:transparent!important;
+  border:1px solid rgba(15,23,42,.10)!important;
+  color:#64748b!important;
+}
+html .modal-footer-actions .modal-close:hover{
+  background:rgba(15,23,42,.04)!important;
+  color:#0f172a!important;
+}
+html[data-theme="dark"] .modal-footer-actions .modal-share{
+  background:rgba(255,255,255,.05)!important;
+  border-color:rgba(148,163,184,.18)!important;
+  color:#dbe7f5!important;
+}
+html[data-theme="dark"] .modal-footer-actions .modal-share:hover{
+  background:rgba(255,255,255,.10)!important;
+  border-color:rgba(148,163,184,.30)!important;
+  color:#ffffff!important;
+}
+html[data-theme="dark"] .modal-footer-actions .modal-close{
+  background:transparent!important;
+  border-color:rgba(148,163,184,.16)!important;
+  color:#94a3b8!important;
+  -webkit-text-fill-color:#94a3b8!important;
+}
+html[data-theme="dark"] .modal-footer-actions .modal-close:hover{
+  background:rgba(255,255,255,.06)!important;
+  color:#e2e8f0!important;
+  -webkit-text-fill-color:#e2e8f0!important;
 }
 html .modal-footer-actions .modal-share::before{
   content:"";
@@ -288,27 +944,125 @@ html[data-theme="dark"] .modal-footer-actions .modal-share.is-copied{
 }
 html .faq-overlay .modal-close{
   flex:0 0 auto!important;
-  margin:10px 22px 16px!important;
+  margin:10px 24px 16px!important;
 }
 
+/* 12. Mobile & Narrow Viewport Polish (44px touch targets + zero crowding) */
 @media(max-width:700px){
+  html .overlay .modal,
+  html .faq-overlay .modal{
+    width:100%!important;
+    max-width:100%!important;
+    max-height:min(92dvh,800px)!important;
+    border-radius:24px!important;
+  }
+  html .overlay .modal-x,
+  html .faq-overlay .modal-x{
+    top:12px!important;
+    right:12px!important;
+    width:44px!important;
+    height:44px!important;
+  }
   html .overlay .modal-header,
   html .faq-overlay .modal-header{
-    padding:14px 58px 10px 18px!important;
+    padding:12px 60px 8px 18px!important;
+  }
+  html .overlay .modal-title,
+  html .faq-overlay .modal-title{
+    font-size:18px!important;
   }
   html .kk-modal-quick-customer{
-    padding:10px 18px!important;
-    gap:8px!important;
+    grid-template-columns:.92fr 1.08fr!important;
+    padding:0 16px 10px!important;
+    gap:7px!important;
+  }
+  html .kk-modal-input{
+    padding:9px 8px 9px 30px!important;
+    background-position:9px center!important;
+    text-overflow:ellipsis!important;
+  }
+  html .overlay .phone-list{
+    padding:10px 16px 12px!important;
+    gap:9px!important;
   }
   html .overlay .phone-row{
-    padding:12px 18px!important;
+    padding:12px 13px!important;
+    gap:9px!important;
+    border-radius:16px!important;
+  }
+  html .overlay .kk-lens-addons{
+    padding-top:9px;
+    gap:5px;
+  }
+  html .overlay .kk-pkg-top{
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) auto!important;
+    align-items:center!important;
+    gap:10px!important;
+  }
+  html .overlay .ph-model{
+    font-size:16.5px!important;
+    line-height:1.25!important;
+    word-break:normal!important;
+    overflow-wrap:break-word!important;
+  }
+  html .overlay .ph-right{
+    flex-direction:column!important;
+    align-items:flex-end!important;
+    width:auto!important;
+    min-width:0!important;
+    gap:6px!important;
+  }
+  html .overlay .ph-price{
+    font-size:19px!important;
+  }
+  html .overlay .book-pill{
+    width:auto!important;
+    min-width:104px!important;
+    min-height:44px!important;
+    padding:0 14px!important;
+    font-size:13px!important;
+  }
+  html .overlay .kk-lens-track{
+    grid-template-columns:repeat(auto-fit,minmax(0,1fr));
+    gap:4px;
+  }
+  html .kk-lens-chip{
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    min-height:44px;
+    padding:6px 4px;
+    gap:2px;
+    font-size:11.5px;
+    white-space:normal;
+    text-align:center;
+    word-break:keep-all;
+  }
+  html .kk-lens-chip-name{
+    text-wrap:balance;
+  }
+  html .kk-lens-chip.is-active:not(.is-base)::before{
+    display:none;
+  }
+  html .kk-lens-chip-delta{
+    font-size:10px;
+    padding:1px 5px;
+  }
+  html .overlay .full-booked-box.waitlist-box{
+    padding:26px 18px!important;
+    font-size:18.5px!important;
   }
   html .modal-footer-actions{
-    padding:10px 18px 14px!important;
+    padding:10px 18px max(14px,env(safe-area-inset-bottom))!important;
     gap:8px!important;
   }
+  html .modal-footer-actions .modal-share,
+  html .modal-footer-actions .modal-close{
+    min-height:44px!important;
+  }
 }
-@media(max-width:520px){
+@media(max-width:359px){
   html .kk-modal-quick-customer{
     grid-template-columns:1fr!important;
   }
