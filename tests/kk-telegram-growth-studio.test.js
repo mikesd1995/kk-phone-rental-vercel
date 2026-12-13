@@ -1182,3 +1182,68 @@ test('Canva DAHKTgPs1kk default template enforces zero-crop poster fitting, HD U
   });
   assert.deepEqual(PromoCard.detectImageDimensions(png), { width: 1024, height: 1024 });
 });
+
+test('Storefront poster loader mirrors 3-tier Google Drive candidates, resolves local /assets safely, and falls back to wsrv.nl when ticketing WAF returns 403', async () => {
+  // 1) 3-tier Google Drive mirror matching storefront script.js getImgCandidates
+  const driveCands = PromoCard.buildPosterUrlCandidates('https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQrSt&sz=w600');
+  assert.equal(driveCands[0], 'https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQrSt&sz=w1200');
+  assert.equal(driveCands[1], 'https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQrSt&sz=w600');
+  assert.equal(driveCands[2], 'https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrSt=w1200');
+  assert.equal(driveCands[3], 'https://drive.google.com/uc?export=view&id=1AbCdEfGhIjKlMnOpQrSt');
+  assert.equal(driveCands.some(u => u.includes('wsrv.nl')), false, 'Google Drive URLs must use official Drive mirrors, not wsrv.nl');
+
+  // 2) External ticketing host includes wsrv.nl fallback while private/unsafe URLs are strictly blocked
+  const ttmUrl = 'https://www.thaiticketmajor.com/img_poster/prefix_1/0921/6921/the-love-of-siam-the-musical-6adec6fa6f925-l.jpg';
+  const ttmCands = PromoCard.buildPosterUrlCandidates(ttmUrl);
+  assert.equal(ttmCands[0], ttmUrl);
+  assert.match(ttmCands[1], /^https:\/\/wsrv\.nl\/\?url=https%3A%2F%2Fwww\.thaiticketmajor\.com/);
+  assert.deepEqual(PromoCard.buildPosterUrlCandidates('https://127.0.0.1/secret.jpg'), []);
+  assert.deepEqual(PromoCard.buildPosterUrlCandidates('http://www.thaiticketmajor.com/poster.jpg'), []);
+
+  // 3) Local /assets storefront file resolves from disk and blocks path traversal
+  assert.ok(PromoCard.resolveLocalStorefrontAssetPath('/assets/templates/kk-canva-promo-base.jpg'));
+  assert.equal(PromoCard.resolveLocalStorefrontAssetPath('/assets/../package.json'), '');
+  assert.equal(PromoCard.resolveLocalStorefrontAssetPath('/assets/%2e%2e/package.json'), '');
+  const localLoaded = await PromoCard.loadPosterAsset({ posterUrl: '/assets/templates/kk-canva-promo-base.jpg' });
+  assert.match(localLoaded.dataUri, /^data:image\/jpeg;base64,/);
+  assert.deepEqual(localLoaded.dimensions, { width: 1024, height: 1024 });
+
+  // 4) Direct 403 from ThaiTicketMajor falls back cleanly to wsrv.nl CDN proxy and embeds real JPEG
+  const templateBytes = fs.readFileSync(PromoCard.CANVA_TEMPLATE_PATH);
+  const visited = [];
+  const mockFetch = async (url, opts) => {
+    visited.push({ url, headers: opts && opts.headers });
+    if (url.startsWith('https://www.thaiticketmajor.com/')) {
+      return {
+        ok: false,
+        status: 403,
+        url,
+        headers: { get: () => 'text/html' },
+        arrayBuffer: async () => Buffer.from('<html>WAF Blocked</html>')
+      };
+    }
+    if (url.startsWith('https://wsrv.nl/')) {
+      return {
+        ok: true,
+        status: 200,
+        url,
+        headers: { get: (k) => (String(k).toLowerCase() === 'content-type' ? 'image/jpeg' : '') },
+        arrayBuffer: async () => templateBytes
+      };
+    }
+    throw new Error('Unexpected fetch URL: ' + url);
+  };
+  const asset = await PromoCard.loadPosterAsset({
+    eventId: 'EVT-20261216-LOVE-OF-SIAM-THE-MUSICAL',
+    posterUrl: ttmUrl,
+    fetchImpl: mockFetch
+  });
+  assert.equal(visited.length, 2);
+  assert.equal(visited[0].url, ttmUrl);
+  assert.match(visited[0].headers.Accept, /image\//);
+  assert.equal(visited[0].headers.Referer, 'https://www.thaiticketmajor.com/');
+  assert.match(visited[1].url, /^https:\/\/wsrv\.nl\/\?url=/);
+  assert.equal(visited[1].headers.Referer, undefined);
+  assert.match(asset.dataUri, /^data:image\/jpeg;base64,/);
+  assert.deepEqual(asset.dimensions, { width: 1024, height: 1024 });
+});

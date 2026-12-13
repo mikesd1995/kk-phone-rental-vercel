@@ -9,7 +9,8 @@ const path = require('node:path');
 const { Resvg } = require('@resvg/resvg-js');
 const LinePoster = require('./line-poster');
 
-const FONTS_DIR = path.join(__dirname, '..', 'assets', 'fonts');
+const ASSETS_DIR = path.resolve(__dirname, '..', 'assets');
+const FONTS_DIR = path.join(ASSETS_DIR, 'fonts');
 const FONT_FILES = [
   path.join(FONTS_DIR, 'NotoSansThai-Bold.ttf'),
   path.join(FONTS_DIR, 'NotoSansThai-Regular.ttf'),
@@ -17,7 +18,7 @@ const FONT_FILES = [
   path.join(FONTS_DIR, 'NotoSans-Regular.ttf')
 ].filter(p => fs.existsSync(p));
 
-const CANVA_TEMPLATE_PATH = path.join(__dirname, '..', 'assets', 'templates', 'kk-canva-promo-base.jpg');
+const CANVA_TEMPLATE_PATH = path.join(ASSETS_DIR, 'templates', 'kk-canva-promo-base.jpg');
 const CANVA_POSTER_SLOT = Object.freeze({ x: 35, y: 280, width: 534, height: 624, rx: 22 });
 let cachedCanvaTemplateDataUri = null;
 
@@ -39,15 +40,19 @@ const MAX_POSTER_BYTES = 4 * 1024 * 1024;
 const MIN_POSTER_BYTES = 1024;
 const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 
-function isValidImageMagic(buf) {
-  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+function detectMimeFromMagic(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return '';
   // JPEG: FF D8 FF
-  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
   // PNG: 89 50 4E 47 0D 0A 1A 0A
-  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
   // WEBP: RIFF....WEBP
-  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true;
-  return false;
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return '';
+}
+
+function isValidImageMagic(buf) {
+  return Boolean(detectMimeFromMagic(buf));
 }
 
 function detectImageDimensions(buf) {
@@ -99,32 +104,136 @@ function detectImageDimensions(buf) {
   return null;
 }
 
+function extractGoogleDriveFileId(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  const patterns = [
+    /\/file\/d\/([a-zA-Z0-9_-]{6,})/,
+    /[?&]id=([a-zA-Z0-9_-]{6,})/,
+    /\/thumbnail\?id=([a-zA-Z0-9_-]{6,})/,
+    /googleusercontent\.com\/d\/([a-zA-Z0-9_-]{6,})/,
+    /uc\?export=(?:view|download)&id=([a-zA-Z0-9_-]{6,})/
+  ];
+  for (const re of patterns) {
+    const m = s.match(re);
+    if (m && m[1]) {
+      try { return decodeURIComponent(m[1]).trim(); } catch (_) { return m[1].trim(); }
+    }
+  }
+  return '';
+}
+
+function resolveLocalStorefrontAssetPath(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+  let pathname = '';
+  if (clean.startsWith('/assets/')) {
+    pathname = clean.split(/[?#]/)[0];
+  } else {
+    try {
+      const u = new URL(clean);
+      if (u.protocol === 'https:' && u.hostname.toLowerCase() === 'kk-phone-rental.vercel.app' && u.pathname.startsWith('/assets/')) {
+        pathname = u.pathname;
+      }
+    } catch (_) {
+      return '';
+    }
+  }
+  if (!pathname) return '';
+  let decoded = pathname;
+  try { decoded = decodeURIComponent(pathname); } catch (_) { return ''; }
+  if (!/\.(jpe?g|png|webp)$/i.test(decoded)) return '';
+  const rel = decoded.replace(/^\/assets\/+/i, '');
+  const resolved = path.resolve(ASSETS_DIR, rel);
+  if (!resolved.startsWith(ASSETS_DIR + path.sep)) return '';
+  try {
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) return resolved;
+  } catch (_) {
+    return '';
+  }
+  return '';
+}
+
+function loadLocalPosterBuffer(rawUrl) {
+  const filePath = resolveLocalStorefrontAssetPath(rawUrl);
+  if (!filePath) return null;
+  try {
+    const buf = fs.readFileSync(filePath);
+    if (buf.length < MIN_POSTER_BYTES || buf.length > MAX_POSTER_BYTES) return null;
+    const mime = detectMimeFromMagic(buf);
+    if (!mime) return null;
+    return {
+      mime,
+      buf,
+      dimensions: detectImageDimensions(buf)
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function buildWsrvFallbackUrl(rawUrl) {
+  if (!isSafeExternalPosterUrl(rawUrl)) return '';
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+    if (
+      host === 'wsrv.nl' ||
+      host === 'images.weserv.nl' ||
+      host === 'drive.google.com' ||
+      host === 'googleusercontent.com' ||
+      host.endsWith('.googleusercontent.com') ||
+      host === 'kk-phone-rental.vercel.app'
+    ) {
+      return '';
+    }
+    return `https://wsrv.nl/?url=${encodeURIComponent(u.toString())}&w=1200&we=1&output=jpg&q=92`;
+  } catch (_) {
+    return '';
+  }
+}
+
 function buildPosterUrlCandidates(rawUrl) {
   const clean = String(rawUrl || '').trim();
-  if (!clean || !isSafeExternalPosterUrl(clean)) return [];
+  if (!clean) return [];
+  if (clean.startsWith('/assets/')) {
+    return resolveLocalStorefrontAssetPath(clean) ? [clean] : [];
+  }
+  if (!isSafeExternalPosterUrl(clean)) return [];
   const out = [];
+  const pushUnique = (u) => {
+    if (u && !out.includes(u)) out.push(u);
+  };
+  let upgradedExternal = '';
   try {
     const u = new URL(clean);
-    // Upgrade low-res Google Drive thumbnails (e.g. sz=w600) to HD sz=w1200 first.
-    if (u.hostname === 'drive.google.com' && u.pathname === '/thumbnail') {
-      const sz = String(u.searchParams.get('sz') || '');
-      const wMatch = sz.match(/^w(\d+)$/i);
-      if (!wMatch || Number(wMatch[1]) < 1200) {
-        const hi = new URL(u.toString());
-        hi.searchParams.set('sz', 'w1200');
-        out.push(hi.toString());
+    const host = u.hostname.toLowerCase();
+    // Mirror storefront 3-tier Google Drive loader (script.js getImgCandidates) with HD w1200 first.
+    if (host === 'drive.google.com' || host === 'googleusercontent.com' || host.endsWith('.googleusercontent.com')) {
+      const driveId = extractGoogleDriveFileId(clean);
+      if (driveId) {
+        const enc = encodeURIComponent(driveId);
+        pushUnique(`https://drive.google.com/thumbnail?id=${enc}&sz=w1200`);
+        pushUnique(clean);
+        pushUnique(`https://lh3.googleusercontent.com/d/${enc}=w1200`);
+        pushUnique(`https://drive.google.com/uc?export=view&id=${enc}`);
+        return out;
       }
     }
     // Upgrade IMPACT calendar /thumbs/ URLs to full-resolution original poster when available.
-    if (u.hostname === 'www.impact.co.th' && u.pathname.includes('/media/com_eventbooking/images/thumbs/')) {
+    if (host === 'www.impact.co.th' && u.pathname.includes('/media/com_eventbooking/images/thumbs/')) {
       const full = new URL(u.toString());
       full.pathname = u.pathname.replace('/media/com_eventbooking/images/thumbs/', '/media/com_eventbooking/images/');
-      out.push(full.toString());
+      upgradedExternal = full.toString();
+      pushUnique(upgradedExternal);
     }
   } catch (_) {
     // Keep original URL only.
   }
-  if (!out.includes(clean)) out.push(clean);
+  pushUnique(clean);
+  // Zero-cost global CDN image proxy fallback when ticketing WAF/CDN blocks Vercel datacenter IPs (e.g. ThaiTicketMajor).
+  if (upgradedExternal) pushUnique(buildWsrvFallbackUrl(upgradedExternal));
+  pushUnique(buildWsrvFallbackUrl(clean));
   return out;
 }
 
@@ -214,8 +323,18 @@ async function fetchRemotePosterBuffer(url, fetchImpl = fetch) {
   try {
     for (let hop = 0; hop <= 2; hop++) {
       if (!isSafeExternalPosterUrl(currentUrl)) { r = null; break; }
+      const uObj = new URL(currentUrl);
+      const isProxy = uObj.hostname.toLowerCase() === 'wsrv.nl';
+      const headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Accept': 'image/avif,image/webp,image/apng,image/jpeg,image/png,*/*;q=0.8',
+        'Accept-Language': 'th-TH,th;q=0.9,en-US;q=0.8,en;q=0.7'
+      };
+      if (!isProxy) {
+        headers.Referer = `${uObj.origin}/`;
+      }
       r = await fetchImpl(currentUrl, {
-        headers: { 'User-Agent': 'KK-Phone-Rental-PromoCard/1' },
+        headers,
         redirect: 'manual',
         signal: controller.signal
       });
@@ -231,18 +350,49 @@ async function fetchRemotePosterBuffer(url, fetchImpl = fetch) {
     clearTimeout(timer);
   }
   if (!r || !r.ok || (r.url && !isSafeExternalPosterUrl(r.url))) return null;
-  const mime = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-  if (!ALLOWED_IMAGE_MIME.has(mime)) return null;
+  const headerMime = String(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-type') : '').split(';')[0].trim().toLowerCase();
+  if (headerMime && !ALLOWED_IMAGE_MIME.has(headerMime) && headerMime !== 'application/octet-stream') return null;
   const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.length < MIN_POSTER_BYTES || buf.length > MAX_POSTER_BYTES || !isValidImageMagic(buf)) return null;
+  if (buf.length < MIN_POSTER_BYTES || buf.length > MAX_POSTER_BYTES) return null;
+  const magicMime = detectMimeFromMagic(buf);
+  if (!magicMime) return null;
+  const resolvedMime = ALLOWED_IMAGE_MIME.has(headerMime)
+    ? (headerMime === 'image/jpg' ? 'image/jpeg' : headerMime)
+    : magicMime;
   return {
-    mime: mime === 'image/jpg' ? 'image/jpeg' : mime,
+    mime: resolvedMime,
     buf,
     dimensions: detectImageDimensions(buf)
   };
 }
 
 async function loadPosterAsset({ eventId, posterUrl, env = process.env, fetchImpl = fetch } = {}) {
+  // 1) Fast path: local storefront asset checked into /assets/ (zero network latency)
+  const localAsset = loadLocalPosterBuffer(posterUrl);
+  if (localAsset) {
+    return {
+      dataUri: `data:${localAsset.mime};base64,${localAsset.buf.toString('base64')}`,
+      dimensions: localAsset.dimensions
+    };
+  }
+
+  // 2) Direct storefront poster URL candidates (HD upgrade -> direct origin -> Drive mirrors -> wsrv.nl CDN fallback)
+  for (const candidateUrl of buildPosterUrlCandidates(posterUrl)) {
+    if (candidateUrl.startsWith('/assets/')) continue;
+    try {
+      const fetched = await fetchRemotePosterBuffer(candidateUrl, fetchImpl);
+      if (fetched) {
+        return {
+          dataUri: `data:${fetched.mime};base64,${fetched.buf.toString('base64')}`,
+          dimensions: fetched.dimensions
+        };
+      }
+    } catch (_) {
+      // Try next candidate URL.
+    }
+  }
+
+  // 3) Fallback: LinePoster lookup by eventId when posterUrl was missing or all direct/proxy fetches failed
   try {
     if (eventId && /^EVT-[A-Z0-9-]{3,180}$/i.test(String(eventId))) {
       const out = await LinePoster.fetchPoster(String(eventId), fetchImpl, env);
@@ -257,22 +407,9 @@ async function loadPosterAsset({ eventId, posterUrl, env = process.env, fetchImp
       }
     }
   } catch (_) {
-    // Fall through to external posterUrl candidates if available.
+    // Graceful fallback to typography slot.
   }
 
-  for (const candidateUrl of buildPosterUrlCandidates(posterUrl)) {
-    try {
-      const fetched = await fetchRemotePosterBuffer(candidateUrl, fetchImpl);
-      if (fetched) {
-        return {
-          dataUri: `data:${fetched.mime};base64,${fetched.buf.toString('base64')}`,
-          dimensions: fetched.dimensions
-        };
-      }
-    } catch (_) {
-      // Try next candidate URL.
-    }
-  }
   return { dataUri: '', dimensions: null };
 }
 
@@ -607,8 +744,11 @@ module.exports = {
   CANVA_TEMPLATE_PATH,
   CANVA_POSTER_SLOT,
   isSafeExternalPosterUrl,
+  detectMimeFromMagic,
   isValidImageMagic,
   detectImageDimensions,
+  extractGoogleDriveFileId,
+  resolveLocalStorefrontAssetPath,
   buildPosterUrlCandidates,
   computeZeroCropPosterBox,
   loadPosterAsset,
