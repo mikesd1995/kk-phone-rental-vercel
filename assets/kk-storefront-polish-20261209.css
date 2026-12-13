@@ -28,12 +28,16 @@ html .status-filter-bar .month-select{
   appearance:none!important;
   -webkit-appearance:none!important;
   -moz-appearance:none!important;
+  display:block!important;
+  height:44px!important;
+  line-height:42px!important;
+  vertical-align:middle!important;
   background-color:var(--v6-paper)!important;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")!important;
   background-repeat:no-repeat!important;
-  background-position:right 11px center!important;
+  background-position:right 12px center!important;
   background-size:13px 13px!important;
-  padding:0 30px 0 14px!important;
+  padding:0 32px 0 14px!important;
   text-align:left!important;
   text-align-last:left!important;
 }
@@ -719,10 +723,10 @@ html[data-theme="dark"] .kk-lens-chip-delta{
   color:#7cc0ff;
 }
 html[data-theme="dark"] .kk-lens-chip.is-base.is-active{
-  background:rgba(255,255,255,.11);
-  border-color:rgba(255,255,255,.12);
+  background:rgba(255,255,255,.13);
+  border-color:rgba(255,255,255,.22);
   color:#f8fafc;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 2px 8px rgba(2,6,23,.32);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 2px 8px rgba(2,6,23,.36);
 }
 html[data-theme="dark"] .kk-lens-chip.is-active:not(.is-base){
   background:linear-gradient(180deg,#2185ff 0%,#1668eb 100%);
@@ -877,9 +881,10 @@ html .modal-footer-actions .modal-close{
   transition:background-color .15s ease,border-color .15s ease,color .15s ease!important;
 }
 html .modal-footer-actions .modal-share{
-  flex:1 1 auto!important;
+  flex:0 1 auto!important;
   width:auto!important;
-  padding:0 18px!important;
+  min-width:146px!important;
+  padding:0 20px!important;
   background:#f8fafc!important;
   border:1px solid rgba(15,23,42,.10)!important;
   color:#334155!important;
@@ -1067,3 +1072,448 @@ html .faq-overlay .modal-close{
     grid-template-columns:1fr!important;
   }
 }
+
+/* ==========================================================================
+   13. Full-Storefront Executive Visual Polish (Header, Hero, Benefits,
+       Sticky Filter Bar, Desktop & Mobile Cards, Terms Gate, Journey, Footer)
+   ========================================================================== */
+
+/* 13a. Unified Header Control Cluster (FAQ + Theme + Language same height) */
+html .v3-header .v3-header-actions{
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:8px!important;
+}
+html .v3-header .header-faq-btn,
+html .v3-header .theme-toggle{
+  height:40px!important;
+  min-height:40px!important;
+  border-radius:999px!important;
+  border:1px solid rgba(15,23,42,.10)!important;
+  background:rgba(255,255,255,.82)!important;
+  transition:background-color .16s ease,border-color .16s ease,color .16s ease!important;
+}
+html .v3-header .header-faq-btn{
+  padding:0 14px!important;
+  font-size:12.5px!important;
+  font-weight:700!important;
+}
+html .v3-header .theme-toggle{
+  width:40px!important;
+  min-width:40px!important;
+  padding:0!important;
+}
+html .v3-header .language-switch{
+  height:40px!important;
+  min-height:40px!important;
+  padding:3px!important;
+  border-radius:999px!important;
+  border:1px solid rgba(15,23,42,.10)!important;
+  background:rgba(255,255,255,.82)!important;
+  align-items:center!important;
+}
+html .v3-header .language-switch .lang-btn{
+  height:32px!important;
+  min-height:32px!important;
+  min-width:36px!important;
+  border-radius:999px!important;
+  font-size:12px!important;
+  font-weight:800!important;
+}
+html[data-theme="dark"] .v3-header .header-faq-btn,
+html[data-theme="dark"] .v3-header .theme-toggle,
+html[data-theme="dark"] .v3-header .language-switch{
+  background:rgba(14,31,54,.76)!important;
+  border-color:rgba(148,163,184,.18)!important;
+}
+html[data-theme="dark"] .v3-header .header-faq-btn:hover,
+html[data-theme="dark"] .v3-header .theme-toggle:hover{
+  background:rgba(255,255,255,.10)!important;
+  border-color:rgba(148,163,184,.30)!important;
+}
+@media(max-width:700px){
+  html .v3-header .header-faq-btn,
+  html .v3-header .theme-toggle{
+    height:44px!important;
+    min-height:44px!important;
+  }
+  html .v3-header .theme-toggle{
+    width:44px!important;
+    min-width:44px!important;
+  }
+  html .v3-header .language-switch{
+    height:44px!important;
+    min-height:44px!important;
+    padding:3px!important;
+    border-radius:999px!important;
+    grid-template-columns:repeat(2,38px)!important;
+    width:84px!important;
+    min-width:84px!important;
+    max-width:84px!important;
+  }
+  html .v3-header .language-switch .lang-btn{
+    width:38px!important;
+    min-width:38px!important;
+    max-width:38px!important;
+    height:36px!important;
+    min-height:36px!important;
+    border-radius:999px!important;
+  }
+}
+
+/* 13b. Hero Single Clean Arrow CTA on Desktop (remove double-arrow noise) */
+@media(min-width:701px){
+  html .kk-mock-hero .v3-primary .kk-hero-inline-arrow{
+    display:none!important;
+  }
+}
+
+/* 13c. Benefit Strip: Elevated Soft Cards + Balanced Wrapping (zero 1-word orphans) */
+@media(min-width:701px){
+  html .kk-benefit-grid{
+    gap:10px!important;
+    margin:18px 0 22px!important;
+    padding:0!important;
+    border:0!important;
+    background:transparent!important;
+  }
+  html .kk-benefit-grid>div{
+    min-height:74px!important;
+    flex-direction:row!important;
+    align-items:center!important;
+    justify-content:flex-start!important;
+    text-align:left!important;
+    gap:11px!important;
+    padding:12px 14px!important;
+    border:1px solid rgba(15,23,42,.08)!important;
+    border-radius:16px!important;
+    background:rgba(255,255,255,.86)!important;
+    box-shadow:0 2px 10px -4px rgba(15,23,42,.06)!important;
+    font-size:12px!important;
+    font-weight:600!important;
+    line-height:1.42!important;
+    color:#334155!important;
+  }
+  html .kk-benefit-grid>div>span:last-child{
+    text-wrap:balance;
+  }
+  html[data-theme="dark"] .kk-benefit-grid>div{
+    background:rgba(14,31,54,.68)!important;
+    border-color:rgba(148,163,184,.15)!important;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.04)!important;
+    color:#dce7f5!important;
+  }
+  html[data-theme="dark"] .kk-benefit-grid .benefit-icon{
+    background:rgba(22,119,255,.14)!important;
+    border-color:rgba(96,165,250,.28)!important;
+    color:#60a5fa!important;
+  }
+}
+
+/* 13d. Compact Frosted Sticky Search & Filter Toolbar (Desktop + Mobile) */
+html .browse-controls-shell{
+  position:sticky!important;
+  top:10px!important;
+  z-index:35!important;
+  padding:8px 10px!important;
+  margin:0 0 24px!important;
+  border-radius:20px!important;
+  border:1px solid rgba(15,23,42,.08)!important;
+  background:rgba(255,255,255,.88)!important;
+  backdrop-filter:blur(16px) saturate(140%)!important;
+  -webkit-backdrop-filter:blur(16px) saturate(140%)!important;
+  box-shadow:0 12px 32px -12px rgba(15,23,42,.12),0 2px 6px rgba(15,23,42,.04)!important;
+}
+html[data-theme="dark"] .browse-controls-shell{
+  border-color:rgba(148,163,184,.16)!important;
+  background:rgba(9,22,40,.86)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 16px 36px -12px rgba(2,6,23,.68)!important;
+}
+@media(min-width:701px){
+  html .browse-controls-shell{
+    gap:10px!important;
+  }
+  html .browse-controls-shell .event-search-shell{
+    position:relative!important;
+    display:block!important;
+  }
+  html .browse-controls-shell .event-search-wrap{
+    min-height:44px!important;
+    height:44px!important;
+    padding:0 108px 0 14px!important;
+  }
+  html .browse-controls-shell .event-search{
+    min-height:42px!important;
+    height:42px!important;
+    font-size:14.5px!important;
+  }
+  html .browse-controls-shell .event-search-count{
+    position:absolute!important;
+    right:14px!important;
+    top:50%!important;
+    transform:translateY(-50%)!important;
+    margin:0!important;
+    padding:0!important;
+    min-height:0!important;
+    font-size:11.5px!important;
+    font-weight:600!important;
+    color:#64748b!important;
+    pointer-events:none!important;
+    white-space:nowrap!important;
+  }
+  html[data-theme="dark"] .browse-controls-shell .event-search-count{
+    color:#8fa3bc!important;
+  }
+  html .browse-controls-shell .filter-btn{
+    padding:0 16px!important;
+    font-size:13px!important;
+    font-weight:700!important;
+    transition:background-color .16s ease,border-color .16s ease,color .16s ease!important;
+  }
+  html .browse-controls-shell .month-select{
+    font-size:13.5px!important;
+    font-weight:700!important;
+  }
+  html .browse-controls-shell .filter-clear-row{
+    margin-top:0!important;
+  }
+  html .browse-controls-shell .filter-clear-row:not(:has(.filter-clear-btn:not([hidden]))){
+    display:none!important;
+  }
+}
+@media(max-width:700px){
+  html .browse-controls-shell{
+    position:sticky!important;
+    top:0!important;
+    margin:0 -6px 14px!important;
+    padding:8px 8px 9px!important;
+    border-radius:0 0 18px 18px!important;
+    border-top:0!important;
+    border-left:0!important;
+    border-right:0!important;
+  }
+  html .browse-controls-shell .event-search-wrap{
+    min-height:44px!important;
+  }
+  html .browse-controls-shell .event-search-count{
+    margin:3px 4px 2px!important;
+    font-size:11px!important;
+    line-height:1.25!important;
+  }
+  html .browse-controls-shell .status-filter-bar{
+    gap:6px!important;
+  }
+}
+
+/* 13e. Desktop Event Cards: Fix Bottom CTA Clipping & Elevate Editorial Polish */
+@media(min-width:901px){
+  html .poster-grid{
+    gap:22px!important;
+    align-items:stretch!important;
+  }
+  html .poster-grid .concert-card{
+    aspect-ratio:auto!important;
+    min-height:286px!important;
+    height:100%!important;
+    border-radius:20px!important;
+    border:1px solid rgba(15,23,42,.08)!important;
+    box-shadow:0 4px 18px -6px rgba(15,23,42,.07)!important;
+  }
+  html[data-theme="dark"] .poster-grid .concert-card{
+    border-color:rgba(148,163,184,.16)!important;
+    background:linear-gradient(180deg,#0f2138 0%,#0b192d 100%)!important;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 10px 28px -10px rgba(2,6,23,.52)!important;
+  }
+  html .poster-grid .concert-card .poster-info{
+    padding:18px 20px 18px!important;
+    background:transparent!important;
+  }
+  html .poster-grid .concert-card .pi-name{
+    min-height:2.55em!important;
+    max-height:2.75em!important;
+    font-size:17.5px!important;
+    line-height:1.34!important;
+  }
+  html .poster-grid .concert-card .pi-tap{
+    margin-top:auto!important;
+    min-height:44px!important;
+    height:44px!important;
+    border-radius:999px!important;
+    font-size:13.5px!important;
+    font-weight:700!important;
+    transition:background-color .16s ease,border-color .16s ease,color .16s ease,transform .14s ease!important;
+  }
+}
+
+/* 13f. Dark Mode Poster Frame & Status Badges (No stark white bars/pills) */
+html[data-theme="dark"] .poster-img-wrap{
+  background:#071324!important;
+}
+html[data-theme="dark"] .poster-img-wrap.poster-has-image{
+  background:#071324!important;
+}
+html[data-theme="dark"] .poster-img-wrap.poster-has-image::after{
+  background:linear-gradient(180deg,rgba(6,17,31,.26) 0%,rgba(6,17,31,.10) 45%,rgba(6,17,31,.42) 100%)!important;
+}
+html[data-theme="dark"] .poster-placeholder{
+  background:linear-gradient(180deg,#0f223b 0%,#091628 100%)!important;
+  color:#8fa3bc!important;
+}
+html[data-theme="dark"] .status-badge{
+  background:rgba(9,22,40,.84)!important;
+  color:#f1f5f9!important;
+  border:1px solid rgba(255,255,255,.16)!important;
+  box-shadow:0 6px 16px rgba(2,6,23,.45)!important;
+}
+html[data-theme="dark"] .status-badge.full{
+  background:rgba(190,24,60,.88)!important;
+  color:#fff1f2!important;
+  border-color:rgba(253,164,175,.28)!important;
+}
+html[data-theme="dark"] .status-badge.soon,
+html[data-theme="dark"] .status-badge.today{
+  background:rgba(22,119,255,.88)!important;
+  color:#ffffff!important;
+  border-color:rgba(147,197,253,.35)!important;
+}
+
+/* 13g. Waitlist Event Cards: Remove Redundant Duplicate Line & Orphan Word */
+html .concert-card.waitlist-card .pi-avail.none{
+  display:none!important;
+}
+html .concert-card.waitlist-card .pi-price{
+  color:#e11d48!important;
+  font-size:12.5px!important;
+  font-weight:700!important;
+  line-height:1.38!important;
+  text-wrap:balance;
+  word-break:keep-all;
+}
+html[data-theme="dark"] .concert-card.waitlist-card .pi-price{
+  color:#fda4af!important;
+}
+html .concert-card.waitlist-card .pi-tap.full{
+  background:rgba(244,63,94,.08)!important;
+  border:1px solid rgba(244,63,94,.26)!important;
+  color:#be123c!important;
+}
+html[data-theme="dark"] .concert-card.waitlist-card .pi-tap.full{
+  background:rgba(244,63,94,.14)!important;
+  border:1px solid rgba(251,113,133,.32)!important;
+  color:#fecdd3!important;
+}
+@media(hover:hover){
+  html .concert-card:not(.waitlist-card):hover .pi-tap{
+    background:#1677ff!important;
+    border-color:#1677ff!important;
+    color:#ffffff!important;
+    -webkit-text-fill-color:#ffffff!important;
+  }
+  html .concert-card.waitlist-card:hover .pi-tap.full{
+    background:rgba(244,63,94,.22)!important;
+    border-color:rgba(251,113,133,.48)!important;
+  }
+}
+
+/* 13h. Mobile 2-Column Card Refinement (Crisp Compact Proportions) */
+@media(max-width:700px){
+  html .poster-grid{
+    gap:12px 10px!important;
+  }
+  html .poster-grid .concert-card{
+    border-radius:18px!important;
+    border:1px solid rgba(15,23,42,.08)!important;
+  }
+  html[data-theme="dark"] .poster-grid .concert-card{
+    border-color:rgba(148,163,184,.16)!important;
+    background:linear-gradient(180deg,#0f2138 0%,#0b192d 100%)!important;
+  }
+  html .poster-grid .concert-card .poster-info{
+    padding:11px 11px 12px!important;
+    background:transparent!important;
+  }
+  html .poster-grid .concert-card .pi-name{
+    font-size:14.5px!important;
+    line-height:1.32!important;
+    min-height:2.64em!important;
+  }
+  html .poster-grid .concert-card .pi-tap{
+    margin-top:10px!important;
+    border-radius:999px!important;
+    font-size:12.5px!important;
+    font-weight:700!important;
+  }
+}
+
+/* 13i. First-Visit Terms Gate: Executive Card & Readable Disabled CTA */
+html .kk-booking-agreement-backdrop{
+  backdrop-filter:blur(12px) saturate(135%)!important;
+  -webkit-backdrop-filter:blur(12px) saturate(135%)!important;
+}
+html[data-theme="dark"] .kk-booking-agreement-card{
+  background:linear-gradient(180deg,#0e1f36 0%,#091628 100%)!important;
+  border-color:rgba(148,163,184,.18)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 32px 84px -12px rgba(2,6,23,.82)!important;
+}
+html[data-theme="dark"] .kk-booking-agreement-check{
+  background:rgba(255,255,255,.04)!important;
+  border-color:rgba(148,163,184,.18)!important;
+}
+html .kk-booking-terms-continue{
+  border-radius:999px!important;
+  transition:background-color .16s ease,color .16s ease,transform .14s ease,box-shadow .16s ease!important;
+}
+html .kk-booking-terms-continue:not(:disabled){
+  background:linear-gradient(180deg,#0bd65e 0%,#06b84e 100%)!important;
+  border-color:transparent!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 22px -6px rgba(6,199,85,.42)!important;
+}
+html .kk-booking-terms-continue:disabled{
+  opacity:1!important;
+  filter:none!important;
+  background:#e2e8f0!important;
+  border-color:#cbd5e1!important;
+  color:#64748b!important;
+  -webkit-text-fill-color:#64748b!important;
+}
+html[data-theme="dark"] .kk-booking-terms-continue:disabled{
+  background:rgba(148,163,184,.14)!important;
+  border-color:rgba(148,163,184,.18)!important;
+  color:#94a3b8!important;
+  -webkit-text-fill-color:#94a3b8!important;
+}
+
+/* 13j. Browse More, LINE Journey CTA & Footer Polish */
+html .browse-more{
+  padding:20px 0 6px!important;
+}
+html .browse-more-btn{
+  min-height:44px!important;
+  padding:10px 24px!important;
+  border-radius:999px!important;
+  border:1px solid rgba(15,23,42,.12)!important;
+  background:#ffffff!important;
+  color:#0f172a!important;
+  font-size:13.5px!important;
+  font-weight:700!important;
+  box-shadow:0 4px 14px -6px rgba(15,23,42,.12)!important;
+  transition:transform .14s ease,border-color .16s ease,background-color .16s ease!important;
+}
+html[data-theme="dark"] .browse-more-btn{
+  background:rgba(17,34,58,.76)!important;
+  border-color:rgba(148,163,184,.22)!important;
+  color:#f1f5f9!important;
+}
+html .line-btn{
+  border-radius:999px!important;
+  background:linear-gradient(180deg,#0bd65e 0%,#06b84e 100%)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 24px -8px rgba(6,199,85,.38)!important;
+  transition:transform .15s ease,box-shadow .16s ease,filter .15s ease!important;
+}
+html[data-theme="dark"] footer.kk-public-footer .footer-brand{
+  color:#f8fafc!important;
+}
+html[data-theme="dark"] footer.kk-public-footer .footer-tagline{
+  color:#94a3b8!important;
+}
+
