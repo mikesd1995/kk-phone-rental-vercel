@@ -78,9 +78,10 @@ test('CorePrivacy.readValuesBatch rejects out-of-allowlist range before hitting 
   assert.equal(called, 0);
 });
 
-test('GAS kkApiPrivateCoreReadBatch_ opens workbook once and uses private cache on warm reads', () => {
+test('GAS kkApiPrivateCoreReadBatch_ reads both live stock feeds afresh after external edits and still caches reference tabs', () => {
   const code = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
   let openCalls = 0;
+  let stock = '1';
   const cacheStore = new Map();
   const sandbox = {
     console,
@@ -127,7 +128,7 @@ test('GAS kkApiPrivateCoreReadBatch_ opens workbook once and uses private cache 
             getLastRow: () => 5,
             getRange: () => ({
               getDisplayValues: () => [['hdr'], ['val']],
-              getValues: () => [['hdr'], ['val']]
+              getValues: () => [['hdr'], [name === '08_Web_Ready' || name === '09_Web_Packages' ? stock : 'val']]
             })
           })
         };
@@ -146,9 +147,17 @@ test('GAS kkApiPrivateCoreReadBatch_ opens workbook once and uses private cache 
   assert.equal(r1.data.items.length, 2);
   assert.equal(openCalls, 1, 'cold batch opens workbook exactly once for multiple tabs');
 
+  assert.equal(r1.data.items[0].values[1][0], '1');
+  assert.equal(r1.data.items[1].values[1][0], '1');
+  // Model an external Sheets API cancellation, without a GAS write/cache invalidation.
+  stock = '2';
   const r2 = sandbox.kkApiPrivateCoreReadBatch_({ coreSheetId: SHEET_ID, items: cacheableItems });
   assert.equal(r2.data.items.length, 2);
-  assert.equal(openCalls, 1, 'warm batch serves cached tabs without reopening workbook');
+  assert.equal(openCalls, 2, 'live stock batch reopens workbook once');
+  assert.equal(r2.data.items[0].values[1][0], '2');
+  assert.equal(r2.data.items[1].values[1][0], '2');
+  assert.equal(sandbox.kkApiPrivateCoreRead_({coreSheetId: SHEET_ID, sheet:'08_Web_Ready', range:'A4:K'}).data.values[1][0], '2');
+  assert.equal(openCalls, 3, 'single read also bypasses live stock cache');
 
   const adminItems = [
     { sheet: '01_Events', range: 'A4:I' },
@@ -157,7 +166,9 @@ test('GAS kkApiPrivateCoreReadBatch_ opens workbook once and uses private cache 
   ];
   const r3 = sandbox.kkApiPrivateCoreReadBatch_({ coreSheetId: SHEET_ID, items: adminItems });
   assert.equal(r3.data.items.length, 3);
-  assert.equal(openCalls, 2, 'mixed batch opens workbook only once for all uncached admin tabs');
+  assert.equal(openCalls, 4, 'mixed batch opens workbook only once for uncached tabs');
+  sandbox.kkApiPrivateCoreReadBatch_({coreSheetId: SHEET_ID, items: adminItems.slice(0,2)});
+  assert.equal(openCalls, 4, 'reference-only warm batch stays cached');
 });
 
 test('GAS 00_Master_Booking bounds getDisplayValues to populated rows instead of 1000 formula rows', () => {
