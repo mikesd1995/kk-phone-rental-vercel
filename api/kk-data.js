@@ -23,7 +23,6 @@ const DEFAULT_SHEET_ID = TestTarget.PRODUCTION_SHEET_ID;
 // reference via WeakMap so unit tests that stub global.fetch never collide.
 // Errors are NEVER cached (fail-closed preserved).
 const FEED_CACHE_FRESH_MS = 30000;
-const FEED_CACHE_STALE_MS = 600000;
 const FEED_CACHE_MAX_ENTRIES = 16;
 const FEED_CACHE_BY_FETCH = new WeakMap();
 const FEED_INFLIGHT_BY_FETCH = new WeakMap();
@@ -788,10 +787,6 @@ module.exports = async function handler(req, res) {
   if (cached && ageMs < FEED_CACHE_FRESH_MS) {
     result = cached;
     cacheStatus = 'hit';
-  } else if (cached && ageMs < FEED_CACHE_STALE_MS) {
-    result = cached;
-    cacheStatus = 'stale';
-    runCoalesced().catch(() => {});
   } else {
     result = await runCoalesced();
   }
