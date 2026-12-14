@@ -1969,8 +1969,10 @@ const KK_PRIVATE_CORE_CACHE_ASCII_CHUNK_ = 80000;
 const KK_PRIVATE_CORE_CACHE_RAW_CHUNK_ = 28000;
 const KK_PRIVATE_CORE_CACHE_MAX_CHUNKS_ = 20;
 const KK_PRIVATE_CORE_CACHEABLE_SHEETS_ = Object.freeze({
-  '08_Web_Ready': 1800,
-  '09_Web_Packages': 1800,
+  // Live inventory/pricing is formula-derived and can change via external Sheets API writes.
+  // Those writes do not invoke kkPrivateCoreCacheInvalidate_. Never cache these two feeds
+  // independently in GAS; Vercel can still coalesce the dual-tab read.
+  // 08_Web_Ready and 09_Web_Packages intentionally excluded.
   '01_Events': 1800,
   '02_Assets': 1800,
   '03_Packages': 1800,
