@@ -435,11 +435,11 @@ test('strict Apps Script storefront cold load coalesces concurrent 08_Web_Ready 
   let batchCalls = 0;
   let singleCalls = 0;
 
-  const eventsCsv = [
+  let eventsCsv = [
     'event_id,event_name,event_date_text,venue,poster_image_url,event_note,available_phone_count,available_lens_count,booking_status_for_web,action_for_web,line_message_template',
     'EVT-20270120-BATCH,Future Batch Concert,20/01/2027,IMPACT Arena,,,2,2,open,show,จองทาง LINE'
   ].join('\n');
-  const packagesCsv = [
+  let packagesCsv = [
     'package_id,event_id,package_type,model_group,model_display,lens_group,lens_display,price,available_count,package_status,sort_order,web_note,raw_available_count,use_case',
     'PKG-B1,EVT-20270120-BATCH,phone_only,VIVO_X500_PRO_MAX,Vivo X500 Pro Max,NONE,,1290,2,available,10,,2,'
   ].join('\n');
@@ -490,6 +490,26 @@ test('strict Apps Script storefront cold load coalesces concurrent 08_Web_Ready 
       assert.equal(resWarm.statusCode, 200);
       assert.equal(resWarm.headers['x-kk-feed-cache'], 'hit');
       assert.equal(batchCalls, 1);
+
+      // A booking cancellation updates the upstream formula results. After the
+      // short fresh window, do not serve the old stock while refreshing.
+      eventsCsv = eventsCsv.replace(',,,2,2,open', ',,,3,3,open');
+      packagesCsv = packagesCsv.replace(',1290,2,available,10,,2,', ',1290,3,available,10,,3,');
+      const realNow = Date.now;
+      try {
+        const afterExpiry = realNow() + 31000;
+        Date.now = () => afterExpiry;
+        const resFresh = fakeRes();
+        await handler({ method: 'GET', query: { sheet: '08_Web_Ready', range: 'A4:K', compact: '1' } }, resFresh);
+        assert.equal(resFresh.statusCode, 200);
+        assert.equal(resFresh.headers['x-kk-feed-cache'], 'miss');
+        assert.match(resFresh.body, /,,,3,3,open,show/);
+        assert.equal(batchCalls, 2);
+        const resFreshPkgs = fakeRes();
+        await handler({ method: 'GET', query: { sheet: '09_Web_Packages', range: 'A4:N', compact: '1' } }, resFreshPkgs);
+        assert.match(resFreshPkgs.body, /,1290,3,available,10,,3,/);
+        assert.equal(batchCalls, 2, 'both feeds share the refreshed snapshot');
+      } finally { Date.now = realNow; }
 
       // Fallback check when readCsvBatch fails on cold cache
       handler._test.clearFeedCache();
