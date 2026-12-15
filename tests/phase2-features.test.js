@@ -292,3 +292,22 @@ test('Frontend technical debt Wave 3: valid 180x180 PNG apple-touch-icon, compli
     assert.match(html, /link rel="icon" type="image\/png" href="\/favicon\.png"/);
   }
 });
+
+test('Admin closeout polish: Rental Analytics top_package & cookie SSO, theme-color sync, and Operations Dashboard main landmark', () => {
+  const raJs = fs.readFileSync(path.join(ROOT, 'admin', 'rental-analytics.js'), 'utf8');
+  const raHtml = fs.readFileSync(path.join(ROOT, 'admin', 'rental-analytics.html'), 'utf8');
+  const adminHtml = fs.readFileSync(path.join(ROOT, 'admin', 'index.html'), 'utf8');
+  const themeJs = fs.readFileSync(path.join(ROOT, 'admin', 'admin-theme.js'), 'utf8');
+  const opsHtml = fs.readFileSync(path.join(ROOT, 'admin', 'operations-dashboard.html'), 'utf8');
+
+  assert.match(raJs, /credentials:'same-origin'/);
+  assert.match(raJs, /d\.top_package\|\|\(d\.package_mix\|\|\[\]\)\[0\]/);
+  assert.match(raJs, /phone_lens_bundle:'มือถือ \+ เลนส์'/);
+  assert.match(raHtml, /\/admin\/rental-analytics\.js\?v=2\.0\.2/);
+  assert.match(raHtml, /meta name="theme-color" content="#f5f8fc"/);
+  assert.match(adminHtml, /meta name="theme-color" content="#f5f8fc"/);
+  assert.match(themeJs, /querySelector\('meta\[name="theme-color"\]'\)/);
+  assert.match(opsHtml, /<main id="app" hidden>/);
+  assert.match(opsHtml, /link rel="icon" type="image\/png" href="\/favicon\.png"/);
+  assert.match(opsHtml, /meta name="theme-color" content="#0f1724" media="\(prefers-color-scheme: dark\)"/);
+});

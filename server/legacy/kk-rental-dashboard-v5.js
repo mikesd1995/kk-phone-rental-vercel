@@ -219,7 +219,7 @@ function aggregate(rows,{strictQuotes=false}={}){
     affiliation_coverage_rate:non.length?affKnown/non.length:0,
     affiliation_known_bookings:affKnown,
     affiliation_unknown_bookings:affUnknown
-  },peak_month:peak,top_event:topEvents[0]||null,top_affiliation:topAffiliation,monthly,top_events:topEvents,affiliation_mix:affiliationMix,package_mix:packageMix,status_mix:statusMix,range:{start:dates[0]||"",end:dates[dates.length-1]||""},definitions:[
+  },peak_month:peak,top_event:topEvents[0]||null,top_package:packageMix[0]||null,top_affiliation:topAffiliation,monthly,top_events:topEvents,affiliation_mix:affiliationMix,package_mix:packageMix,status_mix:statusMix,range:{start:dates[0]||"",end:dates[dates.length-1]||""},definitions:[
     "Rental Analytics เป็น READ ONLY: ไม่เขียนกลับ Booking / Event / Asset / Package / ราคา",
     "ค่าย/สังกัดใช้สังกัดของนักแสดงหรือศิลปินเป็นหลัก ไม่ใช่บริษัทผู้จัดงาน: GMMTV cast => GMMTV, Domundi talent => Domundi / Mandee, NCT => SM Entertainment เป็นต้น",
     "ลำดับข้อมูลสังกัด: explicit talent-affiliation field/note → _Artist_Registry (เมื่ออ่านได้) → conservative event-name mapping → Unknown. Event promoter/organizer ไม่ override สังกัดศิลปิน",

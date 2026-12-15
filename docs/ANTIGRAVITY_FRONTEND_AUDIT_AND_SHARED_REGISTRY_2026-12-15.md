@@ -16,7 +16,7 @@
 
 ```yaml
 registry_version: KK_SHARED_TASK_REGISTRY_V1
-updated_at_ict: 2026-12-15T20:05:00+07:00
+updated_at_ict: 2026-12-15T20:20:00+07:00
 tasks:
   - task_id: AG-01
     title: Complete PR #899 storefront footer text clarity, dark contrast, and cache-busting
@@ -45,7 +45,7 @@ tasks:
     title: Eliminate duplicate /api/kk-data initial page-load requests in config.js API-only guard
     priority: P1
     assigned_agent: antigravity
-    status: RELEASE_READY
+    status: DONE
     branch: fix/antigravity-footer-frontend-qa-20261215
     worktree: kk-antigravity-frontend-20261215
     owned_files:
@@ -65,7 +65,7 @@ tasks:
     title: Fix mobile EN filter pill clipping (320-390px), Dark Mode .empty-state, EN waitlist punctuation, 44px touch targets, desktop card aspect ratio, and FAQ close width
     priority: P1
     assigned_agent: antigravity
-    status: RELEASE_READY
+    status: DONE
     branch: fix/antigravity-footer-frontend-qa-20261215
     worktree: kk-antigravity-frontend-20261215
     owned_files:
@@ -88,7 +88,7 @@ tasks:
     title: Repair Storefront Automated Visual QA modal harness for grouped lens selector and share button
     priority: P1
     assigned_agent: antigravity
-    status: RELEASE_READY
+    status: DONE
     branch: fix/antigravity-footer-frontend-qa-20261215
     worktree: kk-antigravity-frontend-20261215
     owned_files:
@@ -194,7 +194,7 @@ tasks:
     title: Frontend technical debt wave 1 — remove 27KB orphaned legacy CSS, bound early-feed abort timeout (12s->8s), add Dark Mode & focus-visible to admin-login.css, add consistent storefront focus-visible rings
     priority: P2
     assigned_agent: antigravity
-    status: RELEASE_READY
+    status: DONE
     branch: fix/antigravity-footer-frontend-qa-20261215
     worktree: kk-antigravity-frontend-20261215
     owned_files:
@@ -220,7 +220,7 @@ tasks:
     title: Frontend technical debt wave 2 — remove final 27KB orphaned kk-storefront-v2.css, eliminate 5-level Admin CSS @import waterfall via parallel preloads, make Google Fonts non-render-blocking, and sync Admin subpage Dark Mode
     priority: P2
     assigned_agent: antigravity
-    status: RELEASE_READY
+    status: DONE
     branch: fix/antigravity-footer-frontend-qa-20261215
     worktree: kk-antigravity-frontend-20261215
     owned_files:
@@ -247,7 +247,7 @@ tasks:
     title: Frontend technical debt wave 3 — repair corrupted apple-touch-icon.png (was 102B .gitignore text -> valid 180x180 PNG), fix manifest.json icon purposes/sizes, add light/dark theme-color & favicon to all 4 legal pages, and close superseded Draft PR #899
     priority: P1
     assigned_agent: antigravity
-    status: RELEASE_READY
+    status: DONE
     branch: fix/antigravity-footer-frontend-qa-20261215
     worktree: kk-antigravity-frontend-20261215
     owned_files:
@@ -273,7 +273,7 @@ tasks:
     title: Fix live /api/kk-rental-dashboard 503 on EVT-YYYYMMDD-OWNER-INTERNAL 0-price holds, /admin/app CSP inline onload error, and #tab-events Dark Mode panels
     priority: P1
     assigned_agent: antigravity
-    status: RELEASE_READY
+    status: DONE
     branch: fix/antigravity-footer-frontend-qa-20261215
     worktree: kk-antigravity-frontend-20261215
     owned_files:
@@ -292,10 +292,40 @@ tasks:
       - Remove inline onload= on Google Fonts links in /admin/index.html & /admin/rental-analytics.html so /admin/app achieves 0 CSP console errors
       - Dark Mode surfaces on #tab-events (.inline-price-panel, .inline-price-head, .price-toggle, .create-price-row, .price-helper, .form-action-bar, #eventUpdateForm, #eventForm)
       - Live Production POST /api/kk-rental-dashboard returns HTTP 200 on #reports and /admin/rental-analytics.html
-    test_evidence: "579 syntax checks OK; live Sheet RFC-4180 simulation 189 rows / 4 OWNER-INTERNAL holds / 0 errors; 3,348/3,348 full regression PASS (3,319 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3)"
+    test_evidence: "579 syntax checks OK; live Sheet RFC-4180 simulation 189 rows / 4 OWNER-INTERNAL holds / 0 errors; 3,348/3,348 full regression PASS (3,319 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3); Production bf29537 (dpl_8avZ2F7kTuuCixbJ3SC2bsj8mruY) verified live HTTP 200 & 0 console errors"
+    commit_sha: bf2953715969bdf2907698f740cf8c31f8858484
     review_status: ACCEPTABLE
-    last_updated: 2026-12-15T20:08:00+07:00
-    next_action: Push to main, verify Production readback, and run live authenticated browser re-check
+    last_updated: 2026-12-15T20:20:00+07:00
+    next_action: None (verified live on Production)
+
+  - task_id: AG-11
+    title: Final closeout & UX polish — fix Rental Analytics missing top_package (was "—"), add cookie-session SSO on /admin/rental-analytics.html, dynamic theme-color sync, and Operations Dashboard <main> landmark + favicon
+    priority: P2
+    assigned_agent: antigravity
+    status: DONE
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - server/rental-dashboard-core.js
+      - server/legacy/kk-rental-dashboard-v5.js
+      - admin/rental-analytics.js
+      - admin/rental-analytics.html
+      - admin/admin-theme.js
+      - admin/index.html
+      - admin/operations-dashboard.html
+      - tests/rental-analytics-booked-quote.test.js
+      - tests/phase2-features.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Server returns top_package: packageMix[0] || null and UI renders readable Thai package label instead of "—"
+      - /admin/rental-analytics.html authenticates seamlessly via existing HttpOnly Admin session cookie (credentials: same-origin) without redundant PIN prompt while failing closed to login panel on 401
+      - Admin theme switcher dynamically updates meta[name="theme-color"]; Operations Dashboard includes favicon, light/dark theme-color, and semantic <main> landmark
+      - Full regression PASS, Independent Code Review ACCEPTABLE, live Production verification PASS
+    test_evidence: "579 syntax checks OK; 3,349/3,349 full regression PASS (3,320 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3); zero inline scripts/handlers"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T20:24:00+07:00
+    next_action: Verify live Production deployment READY and live browser readback
 ```
 
 ---

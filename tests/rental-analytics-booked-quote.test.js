@@ -134,6 +134,7 @@ test('owner internal zero-price stock holds pass strict quote check and stay exc
   assert.equal(result.metrics.active_bookings,1);
   assert.equal(result.metrics.future_revenue,890);
   assert.equal(result.metrics.forecast_revenue,890);
+  assert.deepEqual(result.top_package,{package_type:'phone_only',bookings:1});
  }
  // Blank price, paid cash (including comma-formatted string), or malformed cash on OWNER-INTERNAL still fails closed.
  assert.throws(()=>Quote.bookedPriceRows([hold],
