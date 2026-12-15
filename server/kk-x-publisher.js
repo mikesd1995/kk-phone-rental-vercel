@@ -4,6 +4,7 @@
 // Uses existing OAuth 2.0 env tokens (KK_X_CLIENT_ID / SECRET / USER_ACCESS_TOKEN / REFRESH_TOKEN).
 
 const XOAuth = require('./kk-x-oauth');
+const XTokenStore = require('./kk-x-token-store');
 const { formatShortDayMonth, normalizeDateKey } = require('./kk-bangkok-date-utils');
 
 const SITE_ORIGIN = 'https://kk-phone-rental.vercel.app';
@@ -11,52 +12,128 @@ const X_TWEETS_URL = 'https://api.x.com/2/tweets';
 const X_MEDIA_UPLOAD_URL = 'https://api.x.com/2/media/upload';
 const X_USERS_ME_URL = 'https://api.x.com/2/users/me';
 
-// Warm-instance access token cache (updated automatically after OAuth refresh).
+// Warm-instance access token cache (backed durably by encrypted Supabase public.kk_x_oauth_tokens).
 let cachedAccessToken = '';
 let cachedRefreshToken = '';
+let cachedExpiresAt = 0;
+let cachedScope = '';
+let cachedSource = '';
 
 function text(v) {
   return String(v == null ? '' : v).trim();
 }
 
-function activeTokens(env = process.env) {
-  const cfg = XOAuth.config(env);
-  if (!cfg) return null;
+async function resolveActiveTokens({ env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
+  const client = XOAuth.clientConfig(env);
+  if (!client) return null;
+
+  if (cachedAccessToken && cachedRefreshToken) {
+    return {
+      clientId: client.clientId,
+      clientSecret: client.clientSecret,
+      accessToken: cachedAccessToken,
+      refreshToken: cachedRefreshToken,
+      expiresAt: cachedExpiresAt,
+      scope: cachedScope,
+      source: cachedSource || 'memory'
+    };
+  }
+
+  // Prefer durable encrypted Supabase tokens so rotated refresh_tokens survive cold starts.
+  try {
+    const stored = await tokenStore.loadTokens({ env, fetchImpl });
+    if (stored && stored.accessToken && stored.refreshToken) {
+      cachedAccessToken = stored.accessToken;
+      cachedRefreshToken = stored.refreshToken;
+      cachedExpiresAt = Number(stored.expiresAt) || 0;
+      cachedScope = text(stored.scope);
+      cachedSource = 'supabase';
+      return {
+        clientId: client.clientId,
+        clientSecret: client.clientSecret,
+        accessToken: stored.accessToken,
+        refreshToken: stored.refreshToken,
+        expiresAt: cachedExpiresAt,
+        scope: cachedScope,
+        source: 'supabase'
+      };
+    }
+  } catch (_) {
+    // Fall back to Vercel env tokens if Supabase store is not configured or unreachable.
+  }
+
+  const envCfg = XOAuth.config(env);
+  if (!envCfg) return null;
   return {
-    clientId: cfg.clientId,
-    clientSecret: cfg.clientSecret,
-    accessToken: cachedAccessToken || cfg.accessToken,
-    refreshToken: cachedRefreshToken || cfg.refreshToken
+    clientId: envCfg.clientId,
+    clientSecret: envCfg.clientSecret,
+    accessToken: envCfg.accessToken,
+    refreshToken: envCfg.refreshToken,
+    expiresAt: 0,
+    scope: '',
+    source: 'env'
   };
 }
 
-async function callWithAutoRefresh(fn, { env = process.env, fetchImpl = fetch } = {}) {
-  const tokens = activeTokens(env);
+async function refreshAndPersistTokens(currentRefreshToken, { env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
+  const refreshed = await XOAuth.refreshAccessToken({
+    env,
+    fetchImpl,
+    refreshToken: currentRefreshToken
+  });
+  const expiresAt = Date.now() + Math.max(60, Number(refreshed.expiresIn) || 7200) * 1000;
+  cachedAccessToken = refreshed.accessToken;
+  cachedRefreshToken = refreshed.refreshToken;
+  cachedExpiresAt = expiresAt;
+  if (refreshed.scope) cachedScope = refreshed.scope;
+  cachedSource = 'supabase';
+
+  // Persist rotated single-use refresh_token immediately (encrypted at rest) so it never dies on cold start.
+  try {
+    await tokenStore.saveTokens({
+      accessToken: refreshed.accessToken,
+      refreshToken: refreshed.refreshToken,
+      expiresIn: refreshed.expiresIn,
+      scope: refreshed.scope
+    }, { env, fetchImpl });
+  } catch (err) {
+    console.warn('[kk-x-publisher] failed to persist rotated X token:', text(err && err.message));
+  }
+  return refreshed;
+}
+
+async function callWithAutoRefresh(fn, { env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
+  const tokens = await resolveActiveTokens({ env, fetchImpl, tokenStore });
   if (!tokens) {
     throw Object.assign(new Error('X OAuth credentials are not configured on Vercel'), { code: 'X_OAUTH_NOT_CONFIGURED' });
   }
-  let res = await fn(tokens.accessToken);
+  let accessToken = tokens.accessToken;
+  let refreshToken = tokens.refreshToken;
+
+  // Proactive refresh when encrypted DB token is within 2 minutes of expiry.
+  if (tokens.expiresAt && tokens.expiresAt <= Date.now() + 120 * 1000) {
+    const refreshed = await refreshAndPersistTokens(refreshToken, { env, fetchImpl, tokenStore });
+    accessToken = refreshed.accessToken;
+    refreshToken = refreshed.refreshToken;
+  }
+
+  let res = await fn(accessToken);
   if (res.status === 401) {
-    const refreshed = await XOAuth.refreshAccessToken({
-      env: Object.assign({}, env, { KK_X_REFRESH_TOKEN: tokens.refreshToken }),
-      fetchImpl
-    });
-    cachedAccessToken = refreshed.accessToken;
-    cachedRefreshToken = refreshed.refreshToken;
+    const refreshed = await refreshAndPersistTokens(refreshToken, { env, fetchImpl, tokenStore });
     res = await fn(refreshed.accessToken);
   }
   return res;
 }
 
-async function checkXAuthStatus({ env = process.env, fetchImpl = fetch } = {}) {
-  const tokens = activeTokens(env);
+async function checkXAuthStatus({ env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
+  const tokens = await resolveActiveTokens({ env, fetchImpl, tokenStore });
   if (!tokens) {
     return { ok: false, configured: false, code: 'X_OAUTH_NOT_CONFIGURED', error: 'ยังไม่ได้ตั้งค่า KK_X_* OAuth บน Vercel' };
   }
   try {
     const res = await callWithAutoRefresh(
       token => fetchImpl(X_USERS_ME_URL, { headers: { Authorization: `Bearer ${token}` } }),
-      { env, fetchImpl }
+      { env, fetchImpl, tokenStore }
     );
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -73,7 +150,9 @@ async function checkXAuthStatus({ env = process.env, fetchImpl = fetch } = {}) {
       configured: true,
       id: text(body.data && body.data.id),
       username: text(body.data && body.data.username),
-      name: text(body.data && body.data.name)
+      name: text(body.data && body.data.name),
+      scope: cachedScope || tokens.scope || '',
+      source: cachedSource || tokens.source || 'env'
     };
   } catch (err) {
     return {
@@ -85,7 +164,7 @@ async function checkXAuthStatus({ env = process.env, fetchImpl = fetch } = {}) {
   }
 }
 
-async function tryUploadMediaV2(pngBuffer, { env = process.env, fetchImpl = fetch } = {}) {
+async function tryUploadMediaV2(pngBuffer, { env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
   if (!Buffer.isBuffer(pngBuffer) || !pngBuffer.length) {
     return { ok: false, reason: 'NO_IMAGE_BUFFER' };
   }
@@ -100,7 +179,7 @@ async function tryUploadMediaV2(pngBuffer, { env = process.env, fetchImpl = fetc
         headers: { Authorization: `Bearer ${token}` },
         body: form
       });
-    }, { env, fetchImpl });
+    }, { env, fetchImpl, tokenStore });
     const body = await res.json().catch(() => ({}));
     const mediaId = text((body.data && body.data.id) || body.media_id_string || body.media_id);
     if (res.ok && mediaId) {
@@ -116,7 +195,7 @@ async function tryUploadMediaV2(pngBuffer, { env = process.env, fetchImpl = fetc
   }
 }
 
-async function publishToX({ caption, pngBuffer = null, env = process.env, fetchImpl = fetch } = {}) {
+async function publishToX({ caption, pngBuffer = null, env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
   const cleanCaption = text(caption);
   if (!cleanCaption) {
     throw Object.assign(new Error('Caption text is required'), { code: 'X_CAPTION_EMPTY' });
@@ -125,7 +204,7 @@ async function publishToX({ caption, pngBuffer = null, env = process.env, fetchI
   let mediaId = '';
   let mediaFallbackReason = '';
   if (pngBuffer && Buffer.isBuffer(pngBuffer) && pngBuffer.length) {
-    const uploaded = await tryUploadMediaV2(pngBuffer, { env, fetchImpl });
+    const uploaded = await tryUploadMediaV2(pngBuffer, { env, fetchImpl, tokenStore });
     if (uploaded.ok) {
       mediaId = uploaded.media_id;
     } else {
@@ -143,7 +222,7 @@ async function publishToX({ caption, pngBuffer = null, env = process.env, fetchI
       'Content-Type': 'application/json'
     },
     body: JSON.stringify(payload)
-  }), { env, fetchImpl });
+  }), { env, fetchImpl, tokenStore });
 
   const body = await res.json().catch(() => ({}));
   const postId = text(body.data && body.data.id);
@@ -483,6 +562,9 @@ function nextBangkokPrimeSlot(now = new Date()) {
 function _clearTokenCache() {
   cachedAccessToken = '';
   cachedRefreshToken = '';
+  cachedExpiresAt = 0;
+  cachedScope = '';
+  cachedSource = '';
 }
 
 module.exports = {

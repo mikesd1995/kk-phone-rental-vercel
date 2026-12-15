@@ -11,6 +11,8 @@ const GrowthBot = require('../server/kk-telegram-growth-bot');
 const PromoCard = require('../server/kk-promo-card-renderer');
 const GrowthStore = require('../server/kk-growth-store');
 const XOAuth = require('../server/kk-x-oauth');
+const XTokenStore = require('../server/kk-x-token-store');
+const XPublisher = require('../server/kk-x-publisher');
 const AlertHub = require('../server/kk-agent-alert-hub');
 const UltraDeepOIDC = require('../server/kk-github-oidc');
 const { formatDateDisplay } = require('../server/kk-bangkok-date-utils');
@@ -29,6 +31,21 @@ function json(res, status, body) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.end(JSON.stringify(body));
+}
+
+function htmlPage(res, status, title, bodyHtml) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  res.end(`<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#070d1b;color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;padding:24px}.card{max-width:480px;width:100%;background:#0f172a;border:1px solid #334155;border-radius:18px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.45)}h1{margin:0 0 12px;font-size:22px}p{margin:8px 0;line-height:1.6;color:#cbd5e1}code{background:#1e293b;padding:2px 6px;border-radius:6px;color:#93c5fd;font-size:13px}.ok{color:#4ade80}.bad{color:#f87171}</style></head><body><div class="card">${bodyHtml}</div></body></html>`);
+}
+
+function escHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function bearerToken(req) {
@@ -84,8 +101,132 @@ module.exports = async function handler(req, res) {
         body.supabase_queue_status = Number(err && err.status) || 0;
         body.supabase_queue_error_code = text(err && err.code) || 'QUEUE_PROBE_FAILED';
       }
+      try {
+        const xStored = await XTokenStore.loadTokens({ env });
+        body.x_durable_tokens_stored = Boolean(xStored && xStored.refreshToken);
+        if (xStored && xStored.xUsername) body.x_username = xStored.xUsername;
+      } catch (_) {
+        body.x_durable_tokens_stored = false;
+      }
     }
     return json(res, 200, body);
+  }
+
+  // 1b) Owner-signed 1-click X OAuth 2.0 PKCE start (?mode=x_auth&exp=...&sig=...)
+  if (req.method === 'GET' && mode === 'x_auth') {
+    const exp = parsedUrl.searchParams.get('exp');
+    const sig = parsedUrl.searchParams.get('sig');
+    if (!XTokenStore.verifyOwnerAuthSignature({ exp, sig, env })) {
+      return htmlPage(
+        res,
+        403,
+        'ลิงก์หมดอายุ — KK Phone Rental',
+        '<h1 class="bad">⛔ ลิงก์เชื่อมต่อ X ไม่ถูกต้องหรือหมดอายุ</h1><p>กรุณาพิมพ์คำสั่ง <code>/xauth</code> ใน Telegram Bot เพื่อขอลิงก์ใหม่ (มีอายุ 15 นาที) ครับ</p>'
+      );
+    }
+    try {
+      const pkce = await XTokenStore.createPkceSession({ env });
+      const authUrl = XTokenStore.buildXAuthorizeUrl({
+        state: pkce.state,
+        codeChallenge: pkce.codeChallenge,
+        env
+      });
+      res.statusCode = 302;
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.setHeader('Location', authUrl);
+      return res.end();
+    } catch (err) {
+      console.error('[kk-telegram-growth:x_auth]', err && err.message ? err.message : 'failed');
+      return htmlPage(
+        res,
+        500,
+        'เกิดข้อผิดพลาด — KK Phone Rental',
+        `<h1 class="bad">❌ เริ่มเชื่อมต่อ X ไม่สำเร็จ</h1><p>${escHtml(text(err && err.message).slice(0, 180))}</p>`
+      );
+    }
+  }
+
+  // 1c) X OAuth 2.0 PKCE Callback (/api/kk-x-callback -> ?mode=x_callback)
+  if (req.method === 'GET' && mode === 'x_callback') {
+    const oauthErr = text(parsedUrl.searchParams.get('error'));
+    if (oauthErr) {
+      return htmlPage(
+        res,
+        400,
+        'ยกเลิกการเชื่อมต่อ X — KK Phone Rental',
+        `<h1 class="bad">⚠️ การอนุญาต X ถูกยกเลิก</h1><p>สาเหตุ: <code>${escHtml(oauthErr)}</code></p><p>กลับไปพิมพ์ <code>/xauth</code> ใน Telegram เพื่อลองใหม่ได้ทุกเมื่อครับ</p>`
+      );
+    }
+    const state = text(parsedUrl.searchParams.get('state'));
+    const code = text(parsedUrl.searchParams.get('code'));
+    if (!state || !code) {
+      return htmlPage(
+        res,
+        400,
+        'ข้อมูลไม่ครบ — KK Phone Rental',
+        '<h1 class="bad">⚠️ ข้อมูล Callback ไม่ครบถ้วน</h1><p>กรุณาเริ่มใหม่จากคำสั่ง <code>/xauth</code> ใน Telegram ครับ</p>'
+      );
+    }
+    try {
+      const codeVerifier = await XTokenStore.consumePkceSession(state, { env });
+      const exchanged = await XTokenStore.exchangeCodeForTokens({ code, codeVerifier, env });
+
+      // Identify authenticated @username via /2/users/me
+      let xUserId = '';
+      let xUsername = '';
+      try {
+        const meRes = await fetch('https://api.x.com/2/users/me', {
+          headers: { Authorization: `Bearer ${exchanged.accessToken}` }
+        });
+        const meJson = await meRes.json().catch(() => ({}));
+        if (meRes.ok && meJson.data) {
+          xUserId = text(meJson.data.id);
+          xUsername = text(meJson.data.username);
+        }
+      } catch (_) {}
+
+      await XTokenStore.saveTokens({
+        accessToken: exchanged.accessToken,
+        refreshToken: exchanged.refreshToken,
+        expiresIn: exchanged.expiresIn,
+        scope: exchanged.scope,
+        xUserId,
+        xUsername
+      }, { env });
+      XPublisher._clearTokenCache();
+
+      // Best-effort instant confirmation in Owner Telegram
+      const ownerChatId = GrowthBot.resolveOwnerChatId(env);
+      if (ownerChatId && GrowthBot.resolveBotToken(env)) {
+        try {
+          const tg = GrowthBot.makeTelegramClient({ env });
+          await tg.sendMessage(
+            ownerChatId,
+            [
+              '✅ เชื่อมต่อบัญชี X สำเร็จและเข้ารหัสเก็บในฐานข้อมูลเรียบร้อย!',
+              xUsername ? `บัญชี: @${xUsername}` : '',
+              `สิทธิ์: ${exchanged.scope || 'tweet.write + media.write + offline.access'}`,
+              'ระบบจะหมุนและบันทึก Refresh Token ใหม่อัตโนมัติทุกครั้ง ไม่หมดอายุซ้ำแล้วครับ กด /promo หรือปุ่มโพสต์ลง X ได้เลย!'
+            ].filter(Boolean).join('\n')
+          );
+        } catch (_) {}
+      }
+
+      return htmlPage(
+        res,
+        200,
+        'เชื่อมต่อ X สำเร็จ — KK Phone Rental',
+        `<h1 class="ok">✅ เชื่อมต่อบัญชี X ${xUsername ? `(@${escHtml(xUsername)})` : ''} สำเร็จแล้ว!</h1><p>ระบบเข้ารหัสและบันทึก Token ถาวรเรียบร้อย (จะหมุน Refresh Token ให้อัตโนมัติทุกครั้ง)</p><p>สิทธิ์ที่ได้รับ: <code>${escHtml(exchanged.scope || 'authorized')}</code></p><p>ปิดหน้านี้แล้วกลับไปกดโพสต์ลง X ใน Telegram ได้ทันทีครับ</p>`
+      );
+    } catch (err) {
+      console.error('[kk-telegram-growth:x_callback]', err && err.message ? err.message : 'failed');
+      return htmlPage(
+        res,
+        400,
+        'เชื่อมต่อ X ไม่สำเร็จ — KK Phone Rental',
+        `<h1 class="bad">❌ เชื่อมต่อ X ไม่สำเร็จ</h1><p>${escHtml(text(err && err.message).slice(0, 220))}</p><p>กรุณาตรวจว่าใน X Developer Portal เพิ่ม Callback URI <code>${escHtml(XTokenStore.CALLBACK_URL)}</code> แล้ว และลองพิมพ์ <code>/xauth</code> ใน Telegram อีกครั้งครับ</p>`
+      );
+    }
   }
 
   // 2) Public Promo Card PNG renderer for any visible event

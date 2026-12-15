@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const AlertHub = require('./kk-agent-alert-hub');
 const PromoCard = require('./kk-promo-card-renderer');
 const XPublisher = require('./kk-x-publisher');
+const XTokenStore = require('./kk-x-token-store');
 const GrowthStore = require('./kk-growth-store');
 const CorePrivacy = require('./core-sheet-private-reader');
 const EventVisibilityGuard = require('./event-visibility-owner-guard');
@@ -227,6 +228,17 @@ function makeTelegramClient({ env = process.env, fetchImpl = fetch } = {}) {
     editMessageCaption,
     editMessageReplyMarkup,
     answerCallbackQuery
+  };
+}
+
+function xAuthKeyboard(env = process.env, now = new Date()) {
+  const url = XTokenStore.buildOwnerAuthStartUrl({ env, now, ttlSeconds: 900 });
+  if (!url) return menuKeyboard();
+  return {
+    inline_keyboard: [
+      [{ text: '🔗 เชื่อมต่อบัญชี X (@KK_PhoneRental) ใหม่', url }],
+      [{ text: '📡 เช็กสถานะ X อีกครั้ง', callback_data: 'menu:xstatus' }]
+    ]
   };
 }
 
@@ -1468,9 +1480,9 @@ async function handleTelegramUpdate(update, options = {}) {
     if (data === 'menu:xstatus') {
       const st = await checkXFn({ env, fetchImpl });
       const msg = st.ok
-        ? `✅ X OAuth Token ปกติพร้อมโพสต์!\nบัญชี: @${st.username} (${st.name})`
-        : `⚠️ X OAuth Token ยังไม่พร้อม: ${st.code}\nรายละเอียด: ${st.error}`;
-      await tg.sendMessage(chatId, msg, menuKeyboard());
+        ? `✅ X OAuth Token ปกติพร้อมโพสต์!\nบัญชี: @${st.username} (${st.name})${st.source ? `\nแหล่งเก็บ: ${st.source}` : ''}${st.scope ? `\nสิทธิ์: ${st.scope}` : ''}`
+        : `⚠️ X OAuth Token ยังไม่พร้อม: ${st.code}\nรายละเอียด: ${st.error}\n\nกดปุ่มด้านล่างเพื่อเชื่อมต่อบัญชี X ใหม่ (1 คลิก):`;
+      await tg.sendMessage(chatId, msg, st.ok ? menuKeyboard() : xAuthKeyboard(env, now));
       return { ok: true, action: 'menu:xstatus', x_ok: st.ok };
     }
 
@@ -1706,7 +1718,12 @@ async function handleTelegramUpdate(update, options = {}) {
             lifecycle_state: 'FAILED'
           })
         });
-        await tg.sendMessage(chatId, `❌ โพสต์ลง X ไม่สำเร็จ: ${errMsg.slice(0, 220)}`, menuKeyboard());
+        const isOAuthErr = /oauth|refresh|401|unauthorized|token/i.test(errMsg);
+        await tg.sendMessage(
+          chatId,
+          `❌ โพสต์ลง X ไม่สำเร็จ: ${errMsg.slice(0, 220)}${isOAuthErr ? '\n\nกดปุ่มด้านล่างเพื่อต่ออายุ X Token ใหม่ใน 1 คลิก แล้วกดโพสต์ซ้ำได้เลยครับ:' : ''}`,
+          isOAuthErr ? xAuthKeyboard(env, now) : menuKeyboard()
+        );
         return { ok: false, action: 'p:post_failed', error: errMsg };
       }
     }
@@ -2133,12 +2150,31 @@ async function handleTelegramUpdate(update, options = {}) {
     }
     return { ok: true, action: 'cmd:scans', count: pending.length };
   }
+  if (cmd === '/xauth') {
+    const authUrl = XTokenStore.buildOwnerAuthStartUrl({ env, now, ttlSeconds: 900 });
+    if (!authUrl) {
+      await tg.sendMessage(chatId, '⚠️ ยังไม่ได้ตั้งค่า KK_X_CLIENT_SECRET หรือ KK_OWNER_TELEGRAM_CHAT_ID บน Vercel ครับ', menuKeyboard());
+      return { ok: false, action: 'cmd:xauth_unconfigured' };
+    }
+    await tg.sendMessage(
+      chatId,
+      [
+        '🔗 เชื่อมต่อบัญชี X (@KK_PhoneRental) ใหม่',
+        '1) กดปุ่มด้านล่างแล้วกด "Authorize app" ในหน้า X',
+        '2) ระบบจะเข้ารหัสและเก็บ Token ถาวรในฐานข้อมูล + หมุน Refresh Token อัตโนมัติทุกครั้ง (ไม่หมดอายุซ้ำ)',
+        `3) ลิงก์นี้ใช้ได้เฉพาะคุณและหมดอายุใน 15 นาที`,
+        `Callback URI: ${XTokenStore.CALLBACK_URL}`
+      ].join('\n'),
+      xAuthKeyboard(env, now)
+    );
+    return { ok: true, action: 'cmd:xauth' };
+  }
   if (cmd === '/xstatus') {
     const st = await checkXFn({ env, fetchImpl });
     const reply = st.ok
-      ? `✅ X OAuth Token ปกติพร้อมโพสต์!\nบัญชี: @${st.username} (${st.name})`
-      : `⚠️ X OAuth Token ยังไม่พร้อม: ${st.code}\nรายละเอียด: ${st.error}`;
-    await tg.sendMessage(chatId, reply, menuKeyboard());
+      ? `✅ X OAuth Token ปกติพร้อมโพสต์!\nบัญชี: @${st.username} (${st.name})${st.source ? `\nแหล่งเก็บ: ${st.source}` : ''}${st.scope ? `\nสิทธิ์: ${st.scope}` : ''}`
+      : `⚠️ X OAuth Token ยังไม่พร้อม: ${st.code}\nรายละเอียด: ${st.error}\n\nกดปุ่มด้านล่างเพื่อเชื่อมต่อบัญชี X ใหม่ (1 คลิก):`;
+    await tg.sendMessage(chatId, reply, st.ok ? menuKeyboard() : xAuthKeyboard(env, now));
     return { ok: true, action: 'cmd:xstatus', x_ok: st.ok };
   }
   if (cmd === '/queue' || cmd === '/approvals' || nlIntent === 'queue') {
@@ -2168,6 +2204,7 @@ async function handleTelegramUpdate(update, options = {}) {
       '• /bookings — ตรวจคิวเสี่ยงและสถานะงานใกล้ถึง (ปิดบัง PII)',
       '• /inventory — สรุปเครื่อง/เลนส์ว่าง 14 วัน & Drive 30 วัน',
       '• /xstatus — เช็กสถานะการเชื่อมต่อ X API',
+      '• /xauth — ขอลิงก์ 1 คลิกเชื่อมต่อบัญชี X (@KK_PhoneRental) ใหม่',
       '• /pause | /resume — หยุดฉุกเฉิน / เปิดทำงานต่อ',
       '• Reply รูปตัวอย่าง / การ์ดราคา — แก้แคปชันหรือราคาเองก่อนกดยืนยัน'
     ].join('\n');
