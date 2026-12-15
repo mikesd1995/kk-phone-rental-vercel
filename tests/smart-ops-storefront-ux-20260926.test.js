@@ -118,8 +118,8 @@ test('LINE journeys keep internal attribution out of customer-facing copy',()=>{
   assert.match(storeJs,/search_inquiry_click/);
 });
 
-test('analytics remains opt-in until a real Measurement ID is supplied',()=>{
+test('analytics configures a valid non-placeholder GA4 Measurement ID',()=>{
   const config=fs.readFileSync(path.join(root,'config.js'),'utf8');
-  assert.match(config,/ga4Id:\s*"G-XXXXXXXXXX"/);
-  assert.doesNotMatch(config,/^\s*ga4Id:\s*"G-[A-Z0-9]+"\s*,?/m);
+  assert.match(config,/^\s*ga4Id:\s*"G-ZYRHVW1RSB"\s*,?/m);
+  assert.doesNotMatch(config,/^\s*ga4Id:\s*"G-XXXXXXXXXX"/m);
 });

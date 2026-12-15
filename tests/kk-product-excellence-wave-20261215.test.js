@@ -292,10 +292,15 @@ test('AG-20 LINE OA Rich Menu schema/PNG spec + negative guards, Customer Auth p
   assert.equal(schema.size.height, 1686);
   assert.ok(schema.chatBarText.length >= 1 && schema.chatBarText.length <= 14);
   assert.equal(schema.areas.length, 4);
-  assert.equal(schema.areas[0].action.uri, 'https://kk-phone-rental.vercel.app/?login=1');
-  assert.equal(schema.areas[1].action.text, 'ติดต่อแอดมิน');
-  assert.equal(schema.areas[2].action.text, 'คำถามที่พบบ่อย');
-  assert.equal(schema.areas[3].action.uri, 'https://x.com/hashtag/%E0%B8%A3%E0%B8%B5%E0%B8%A7%E0%B8%B4%E0%B8%A7kkphone?src=hashtag_click');
+  // v3 A+BCD layout: Zone A full-width top banner (Review on X) + B/C/D bottom 3 tiles
+  assert.deepEqual(schema.areas[0].bounds, { x: 0, y: 0, width: 2500, height: 843 });
+  assert.equal(schema.areas[0].action.uri, 'https://x.com/hashtag/%E0%B8%A3%E0%B8%B5%E0%B8%A7%E0%B8%B4%E0%B8%A7kkphone?src=hashtag_click');
+  assert.deepEqual(schema.areas[1].bounds, { x: 0, y: 843, width: 833, height: 843 });
+  assert.equal(schema.areas[1].action.uri, 'https://kk-phone-rental.vercel.app/?login=1');
+  assert.deepEqual(schema.areas[2].bounds, { x: 833, y: 843, width: 834, height: 843 });
+  assert.equal(schema.areas[2].action.text, 'ติดต่อแอดมิน');
+  assert.deepEqual(schema.areas[3].bounds, { x: 1667, y: 843, width: 833, height: 843 });
+  assert.equal(schema.areas[3].action.text, 'คำถามที่พบบ่อย');
   assert.equal(richMenu.isAllowedRichMenuUri('https://x.com/hashtag/other'), false);
   assert.equal(richMenu.isAllowedRichMenuUri('https://x.com/evil'), false);
   assert.equal(richMenu.isAllowedRichMenuUri('https://x.com/hashtag/%E0%B8%A3%E0%B8%B5%E0%B8%A7%E0%B8%B4%E0%B8%A7kkphone?evil=1'), false);
@@ -308,28 +313,62 @@ test('AG-20 LINE OA Rich Menu schema/PNG spec + negative guards, Customer Auth p
   assert.throws(() => richMenu.validateSchema({ ...schema, areas: [{ bounds: { x: 0, y: 0, width: 100, height: 100 }, action: { type: 'uri', label: 'Evil', uri: 'https://evil.example.com/' } }] }), /allowlist/);
   assert.throws(() => richMenu.validateSchema({ ...schema, areas: [{ bounds: { x: '0', y: 0, width: 100, height: 100 }, action: { type: 'message', label: 'Bad', text: 'hi' } }] }), /bounds/);
 
-  // Negative applyRichMenu guards: missing token + partial failure triggers DELETE cleanup
-  await assert.rejects(() => richMenu.applyRichMenu({ token: '', schema, pngBuffer: Buffer.from('ok') }), /LINE_CHANNEL_ACCESS_TOKEN/);
+  // Negative applyRichMenu guards: missing token, corrupt buffer, mismatched/unsupported contentType, >1MB, + partial failure DELETE cleanup
+  await assert.rejects(() => richMenu.applyRichMenu({ token: '', schema, imageBuffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x00, 0x00]) }), /LINE_CHANNEL_ACCESS_TOKEN/);
+  await assert.rejects(() => richMenu.applyRichMenu({ token: 'tok_test', schema, imageBuffer: Buffer.from('not-an-image-buffer') }), /valid PNG or JPEG/);
+  await assert.rejects(() => richMenu.applyRichMenu({ token: 'tok_test', schema, imageBuffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x00, 0x00]), contentType: 'image/png' }), /mismatch/);
+  await assert.rejects(() => richMenu.applyRichMenu({ token: 'tok_test', schema, imageBuffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x00, 0x00]), contentType: 'image/webp' }), /mismatch/);
+  await assert.rejects(() => richMenu.applyRichMenu({ token: 'tok_test', schema, imageBuffer: Buffer.alloc(richMenu.MAX_LINE_BYTES + 1, 0xff) }), /exceeds 1 MB/);
   const calls = [];
+  let uploadedContentType = '';
   await assert.rejects(() => richMenu.applyRichMenu({
     token: 'tok_test',
     schema,
-    pngBuffer: Buffer.from('png'),
+    imageBuffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x00, 0x00]),
     fetchImpl: async (url, opts) => {
       calls.push(`${opts && opts.method || 'GET'} ${url}`);
       if (url.endsWith('/v2/bot/richmenu')) return { ok: true, status: 200, json: async () => ({ richMenuId: 'richmenu-orphan-1' }) };
-      if (url.includes('/content')) return { ok: false, status: 500, json: async () => ({}) };
+      if (url.includes('/content')) {
+        uploadedContentType = opts && opts.headers && opts.headers['Content-Type'];
+        return { ok: false, status: 500, json: async () => ({}) };
+      }
       return { ok: true, status: 200, json: async () => ({}) };
     }
   }), /richmenu-orphan-1 \(cleanup=true\)/);
+  assert.equal(uploadedContentType, 'image/jpeg');
   assert.ok(calls.some(c => c.startsWith('DELETE https://api.line.me/v2/bot/richmenu/richmenu-orphan-1')));
 
-  const pngPath = path.join(ROOT, 'ops', 'line-richmenu', 'kk-richmenu-v2.png');
-  const buf = fs.readFileSync(pngPath);
-  assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
-  assert.equal(buf.readUInt32BE(16), 2500);
-  assert.equal(buf.readUInt32BE(20), 1686);
-  assert.ok(buf.length <= richMenu.MAX_LINE_BYTES);
+  // JPEG/PNG inspectImageBuffer edge cases + variantPaths checks
+  assert.throws(() => richMenu.inspectImageBuffer(Buffer.from('tiny')), /too short/);
+  assert.throws(() => richMenu.inspectImageBuffer(Buffer.alloc(32, 0x41)), /Unsupported/);
+  assert.throws(() => richMenu.inspectImageBuffer(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xd9]), Buffer.alloc(24)])), /SOF/);
+  // Truncated SOF segment (segLen=2 < 8) must fail closed instead of reading past segment boundary
+  const badSof = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x02, 0x08, 0x06, 0x96, 0x09, 0xc4]), Buffer.alloc(16)]);
+  assert.throws(() => richMenu.inspectImageBuffer(badSof), /SOF/);
+  // Standalone markers (TEM 0x01, RST0 0xD0) + progressive SOF2 (0xC2) must parse cleanly
+  const validProgJpg = Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff, 0x01, 0xff, 0xd0, 0xff, 0xc2, 0x00, 0x0b, 0x08, 0x06, 0x96, 0x09, 0xc4, 0x01, 0x01, 0x11, 0x00, 0xff, 0xd9]),
+    Buffer.alloc(8)
+  ]);
+  const progMeta = richMenu.inspectImageBuffer(validProgJpg);
+  assert.equal(progMeta.contentType, 'image/jpeg');
+  assert.equal(progMeta.width, 2500);
+  assert.equal(progMeta.height, 1686);
+  assert.equal(richMenu.variantPaths().variant, 'kk-richmenu-v3');
+  assert.equal(richMenu.variantPaths('kk-richmenu-v1').variant, 'kk-richmenu-v1');
+  assert.equal(richMenu.variantPaths('kk-richmenu-v2').variant, 'kk-richmenu-v2');
+
+  const v3Path = path.join(ROOT, 'ops', 'line-richmenu', 'kk-richmenu-v3.jpg');
+  const v3Buf = fs.readFileSync(v3Path);
+  const v3Meta = richMenu.inspectImageBuffer(v3Buf);
+  assert.equal(v3Meta.contentType, 'image/jpeg');
+  assert.equal(v3Meta.width, 2500);
+  assert.equal(v3Meta.height, 1686);
+  assert.ok(v3Meta.bytes <= richMenu.MAX_LINE_BYTES);
+
+  // Active GA4 Measurement ID in config.js
+  const cfgSrc = fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8');
+  assert.match(cfgSrc, /ga4Id:\s*"G-ZYRHVW1RSB"/);
 
   // Customer Auth preflight positive + negative parity checks
   const validEnv = {

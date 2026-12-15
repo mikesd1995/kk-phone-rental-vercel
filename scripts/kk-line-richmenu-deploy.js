@@ -2,9 +2,9 @@
 'use strict';
 
 // Safe LINE OA Rich Menu renderer & deployer for KK Phone Rental (@827blnmo).
-// Default mode is --dry-run (renders PNG + validates schema, ZERO external API calls).
+// Default mode is --dry-run (validates schema + image asset, ZERO external API calls).
 // Pass --list to inspect existing Rich Menus (no disk write), or --apply to create/upload/set default.
-// Pass --v1 to use legacy 3-tile half menu; default is v2 (4-tile brand-matched 2500x1686 menu).
+// Pass --v1 or --v2 to use earlier vector variants; default is v3 (brand-matched A+BCD 2500x1686 JPEG).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,7 +12,7 @@ const { Resvg } = require('@resvg/resvg-js');
 
 const ROOT = path.resolve(__dirname, '..');
 const RICHMENU_DIR = path.join(ROOT, 'ops', 'line-richmenu');
-const DEFAULT_VARIANT = 'kk-richmenu-v2';
+const DEFAULT_VARIANT = 'kk-richmenu-v3';
 
 const MAX_LINE_BYTES = 1024 * 1024; // LINE Messaging API Rich Menu image limit: 1 MB
 const ALLOWED_HEIGHTS = new Set([843, 1686]);
@@ -24,13 +24,75 @@ const ALLOWED_URI_RULES = [
 ];
 
 function variantPaths(variant = DEFAULT_VARIANT) {
-  const safe = variant === 'kk-richmenu-v1' ? 'kk-richmenu-v1' : DEFAULT_VARIANT;
+  const safe = variant === 'kk-richmenu-v1'
+    ? 'kk-richmenu-v1'
+    : (variant === 'kk-richmenu-v2' ? 'kk-richmenu-v2' : DEFAULT_VARIANT);
+  const isJpeg = safe === 'kk-richmenu-v3';
   return {
     variant: safe,
     schemaPath: path.join(RICHMENU_DIR, `${safe}.json`),
-    svgPath: path.join(RICHMENU_DIR, `${safe}.svg`),
-    pngPath: path.join(RICHMENU_DIR, `${safe}.png`)
+    svgPath: isJpeg ? '' : path.join(RICHMENU_DIR, `${safe}.svg`),
+    imagePath: path.join(RICHMENU_DIR, `${safe}.${isJpeg ? 'jpg' : 'png'}`),
+    pngPath: path.join(RICHMENU_DIR, `${safe}.png`),
+    contentType: isJpeg ? 'image/jpeg' : 'image/png'
   };
+}
+
+function detectImageContentType(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 8) return '';
+  if (buf.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'image/png';
+  if (buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg';
+  return '';
+}
+
+function inspectImageBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 24) {
+    throw new Error('Rich Menu image buffer invalid or too short');
+  }
+  const detected = detectImageContentType(buf);
+  // PNG: 89 50 4E 47 0D 0A 1A 0A, IHDR chunk at bytes 12..15, width/height at offsets 16 and 20
+  if (detected === 'image/png') {
+    if (buf.subarray(12, 16).toString('ascii') !== 'IHDR') {
+      throw new Error('PNG missing IHDR header chunk');
+    }
+    return {
+      contentType: 'image/png',
+      width: buf.readUInt32BE(16),
+      height: buf.readUInt32BE(20),
+      bytes: buf.length
+    };
+  }
+  // JPEG: FF D8 ... SOF0/SOF1/SOF2 marker (FF C0..C2)
+  if (detected === 'image/jpeg') {
+    let offset = 2;
+    while (offset < buf.length) {
+      if (buf[offset] !== 0xff) {
+        offset += 1;
+        continue;
+      }
+      while (offset < buf.length && buf[offset] === 0xff) offset += 1;
+      if (offset >= buf.length) break;
+      const marker = buf[offset];
+      offset += 1;
+      if (marker === 0xd9 || marker === 0xda) break; // EOI or SOS
+      // Standalone zero-length markers (stuffed 0x00, TEM 0x01, SOI 0xD8, RST0..RST7 0xD0..0xD7)
+      if (marker === 0x00 || marker === 0x01 || marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7)) {
+        continue;
+      }
+      if (offset + 2 > buf.length) break;
+      const segLen = buf.readUInt16BE(offset);
+      if (segLen < 2 || offset + segLen > buf.length) break;
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        if (segLen < 8 || offset + 7 > buf.length) break;
+        const height = buf.readUInt16BE(offset + 3);
+        const width = buf.readUInt16BE(offset + 5);
+        return { contentType: 'image/jpeg', width, height, bytes: buf.length };
+      }
+      offset += segLen;
+    }
+    throw new Error('Could not parse JPEG SOF dimensions');
+  }
+  throw new Error('Unsupported Rich Menu image format (must be PNG or JPEG)');
 }
 
 function isAllowedRichMenuUri(uri) {
@@ -74,11 +136,17 @@ function validateSchema(schema) {
     if (label.length < 1 || label.length > 20) {
       throw new Error(`Rich Menu action.label exceeds LINE 20-char limit (${label.length})`);
     }
-    if (a.type === 'message' && !String(a.text || '').trim()) {
-      throw new Error('Rich Menu message action requires non-empty text');
+    if (a.type === 'message') {
+      const msgText = String(a.text || '').trim();
+      if (!msgText || msgText.length > 300) {
+        throw new Error('Rich Menu message action requires 1..300 char text');
+      }
     }
-    if (a.type === 'uri' && !isAllowedRichMenuUri(a.uri)) {
-      throw new Error(`Rich Menu URI not in allowlist: ${a.uri}`);
+    if (a.type === 'uri') {
+      const uriStr = String(a.uri || '');
+      if (uriStr.length > 1000 || !isAllowedRichMenuUri(uriStr)) {
+        throw new Error(`Rich Menu URI not in allowlist: ${a.uri}`);
+      }
     }
   }
   return schema;
@@ -107,6 +175,22 @@ function renderRichMenuPng({ svgPath = variantPaths().svgPath, pngPath = variant
   return { pngPath, width: rendered.width, height: rendered.height, bytes: pngBuffer.length };
 }
 
+function prepareRichMenuImage(paths = variantPaths(), expectedHeight) {
+  if (paths.svgPath && fs.existsSync(paths.svgPath)) {
+    const rendered = renderRichMenuPng({ svgPath: paths.svgPath, pngPath: paths.imagePath, expectedHeight });
+    return { imagePath: rendered.pngPath, contentType: 'image/png', width: rendered.width, height: rendered.height, bytes: rendered.bytes };
+  }
+  const buf = fs.readFileSync(paths.imagePath);
+  const meta = inspectImageBuffer(buf);
+  if (meta.width !== 2500 || !ALLOWED_HEIGHTS.has(meta.height) || (expectedHeight && meta.height !== expectedHeight)) {
+    throw new Error(`Rich Menu image dimensions mismatch: ${meta.width}x${meta.height}`);
+  }
+  if (meta.bytes > MAX_LINE_BYTES) {
+    throw new Error(`Rich Menu image exceeds LINE 1 MB limit (${meta.bytes} bytes)`);
+  }
+  return { imagePath: paths.imagePath, ...meta };
+}
+
 async function listRichMenus(token, fetchImpl = fetch) {
   const res = await fetchImpl('https://api.line.me/v2/bot/richmenu/list', {
     headers: { Authorization: `Bearer ${token}` }
@@ -128,12 +212,21 @@ async function cleanupOrphanRichMenu(richMenuId, token, fetchImpl) {
   }
 }
 
-async function applyRichMenu({ token, schema, pngBuffer, fetchImpl = fetch }) {
+async function applyRichMenu({ token, schema, imageBuffer, pngBuffer, contentType, fetchImpl = fetch }) {
   if (!token) throw new Error('LINE_CHANNEL_ACCESS_TOKEN is required for --apply');
   validateSchema(schema);
-  if (!pngBuffer || !pngBuffer.length || pngBuffer.length > MAX_LINE_BYTES) {
-    throw new Error('Rich Menu PNG buffer missing or exceeds 1 MB');
+  const bodyBuffer = imageBuffer || pngBuffer;
+  if (!Buffer.isBuffer(bodyBuffer) || !bodyBuffer.length || bodyBuffer.length > MAX_LINE_BYTES) {
+    throw new Error('Rich Menu image buffer missing or exceeds 1 MB');
   }
+  const detectedType = detectImageContentType(bodyBuffer);
+  if (!detectedType) {
+    throw new Error('Rich Menu image buffer must be valid PNG or JPEG');
+  }
+  if (contentType && contentType !== detectedType) {
+    throw new Error(`Rich Menu Content-Type mismatch: expected ${detectedType}, got ${contentType}`);
+  }
+  const resolvedType = detectedType;
   const createRes = await fetchImpl('https://api.line.me/v2/bot/richmenu', {
     method: 'POST',
     headers: {
@@ -152,9 +245,9 @@ async function applyRichMenu({ token, schema, pngBuffer, fetchImpl = fetch }) {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
-      'Content-Type': 'image/png'
+      'Content-Type': resolvedType
     },
-    body: pngBuffer
+    body: bodyBuffer
   });
   if (!uploadRes.ok) {
     const cleaned = await cleanupOrphanRichMenu(richMenuId, token, fetchImpl);
@@ -170,12 +263,13 @@ async function applyRichMenu({ token, schema, pngBuffer, fetchImpl = fetch }) {
     throw new Error(`LINE set default richmenu failed (${defaultRes.status}) for ${richMenuId} (cleanup=${cleaned})`);
   }
 
-  return { richMenuId, status: 'APPLIED_DEFAULT' };
+  return { richMenuId, contentType: resolvedType, status: 'APPLIED_DEFAULT' };
 }
 
 async function main() {
   const args = new Set(process.argv.slice(2));
-  const paths = variantPaths(args.has('--v1') ? 'kk-richmenu-v1' : DEFAULT_VARIANT);
+  const variant = args.has('--v1') ? 'kk-richmenu-v1' : (args.has('--v2') ? 'kk-richmenu-v2' : DEFAULT_VARIANT);
+  const paths = variantPaths(variant);
 
   if (args.has('--list')) {
     const token = String(process.env.LINE_CHANNEL_ACCESS_TOKEN || '').trim();
@@ -186,12 +280,12 @@ async function main() {
   }
 
   const schema = loadSchema(paths.schemaPath);
-  const rendered = renderRichMenuPng({ svgPath: paths.svgPath, pngPath: paths.pngPath, expectedHeight: schema.size.height });
+  const rendered = prepareRichMenuImage(paths, schema.size.height);
 
   if (args.has('--apply')) {
     const token = String(process.env.LINE_CHANNEL_ACCESS_TOKEN || '').trim();
-    const pngBuffer = fs.readFileSync(rendered.pngPath);
-    const applied = await applyRichMenu({ token, schema, pngBuffer });
+    const imageBuffer = fs.readFileSync(rendered.imagePath);
+    const applied = await applyRichMenu({ token, schema, imageBuffer, contentType: rendered.contentType });
     console.log(JSON.stringify({ mode: 'apply', variant: paths.variant, ...rendered, ...applied }, null, 2));
     return;
   }
@@ -201,9 +295,9 @@ async function main() {
     variant: paths.variant,
     schema_name: schema.name,
     chat_bar_text: schema.chatBarText,
-    areas: schema.areas.map(a => ({ label: a.action.label, type: a.action.type, target: a.action.uri || a.action.text })),
+    areas: schema.areas.map(a => ({ label: a.action.label, type: a.action.type, bounds: a.bounds, target: a.action.uri || a.action.text })),
     rendered,
-    next_step: `Run with LINE_CHANNEL_ACCESS_TOKEN=... node scripts/kk-line-richmenu-deploy.js --apply OR upload ops/line-richmenu/${paths.variant}.png in manager.line.biz`
+    next_step: `Run with LINE_CHANNEL_ACCESS_TOKEN=... node scripts/kk-line-richmenu-deploy.js --apply OR upload ${path.relative(ROOT, rendered.imagePath)} in manager.line.biz`
   }, null, 2));
 }
 
@@ -216,10 +310,13 @@ if (require.main === module) {
 
 module.exports = {
   variantPaths,
+  detectImageContentType,
+  inspectImageBuffer,
   isAllowedRichMenuUri,
   validateSchema,
   loadSchema,
   renderRichMenuPng,
+  prepareRichMenuImage,
   listRichMenus,
   applyRichMenu,
   MAX_LINE_BYTES

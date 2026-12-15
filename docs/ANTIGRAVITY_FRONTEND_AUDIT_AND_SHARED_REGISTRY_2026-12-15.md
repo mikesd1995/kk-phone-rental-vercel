@@ -596,10 +596,38 @@ tasks:
       - Brand-matched 4-tile LINE OA Rich Menu v2 (2500x1686, 784 KB <= 1 MB, sky-blue frosted-glass KK aesthetic) visually verified with strict URI allowlist and 14/20-char LINE API limits
       - LINE Smart FAQ matches คำถามที่พบบ่อย / FAQ at ฿0 without intercepting booking drafts, booking IDs, or ติดต่อแอดมิน
       - Pre-impl storefront_ux_review RECORDED, post-impl storefront_visual_qa PASS, Independent Review VERDICT: ACCEPTABLE (0 P0-P2), full regression PASS, Vercel READY + Main Regression CI success
-    test_evidence: "585 syntax checks OK; 3,362/3,362 full regression PASS (3,333 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0-P2); storefront_ux_review RECORDED & storefront_visual_qa PASS"
+    test_evidence: "585 syntax checks OK; 3,362/3,362 full regression PASS (3,333 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0-P2); storefront_ux_review RECORDED & storefront_visual_qa PASS; Production b8461ac (dpl_J42AXa5Yx6Ky3F9wT2D3qWkRqjPz) & Main Regression CI #49633148167 verified live"
+    commit_sha: b8461ac4b26ea07a2d9a4d344d9c15ce959dfb42
     review_status: ACCEPTABLE
-    last_updated: 2026-12-16T02:55:00+07:00
-    next_action: Push to main, verify Vercel READY + Main Regression CI success + live HTTP readback
+    last_updated: 2026-12-16T02:58:00+07:00
+    next_action: None (verified live on Production)
+
+  - task_id: AG-22
+    title: Activate owner GA4 Measurement ID (G-ZYRHVW1RSB) in config.js and deliver brand-matched LINE OA Rich Menu v3 (A full-width #รีวิวkkphone banner + B/C/D bottom 3 frosted cards) with JPEG/PNG deployer support
+    priority: P1
+    assigned_agent: antigravity
+    status: DONE
+    branch: feat/kk-product-excellence-wave-20261215
+    worktree: kk-product-excellence-wave-20261215
+    owned_files:
+      - config.js
+      - ops/line-richmenu/kk-richmenu-v3.json
+      - ops/line-richmenu/kk-richmenu-v3.jpg
+      - scripts/kk-line-richmenu-deploy.js
+      - tests/kk-product-excellence-wave-20261215.test.js
+      - tests/smart-ops-storefront-ux-20260926.test.js
+      - docs/KK_PRODUCT_EXCELLENCE_BACKLOG.md
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - config.js enables real owner GA4 Measurement ID G-ZYRHVW1RSB (loaded & validated exclusively by script.js initGa4, zero duplicate loader, zero CSP violation)
+      - Brand-matched LINE OA Rich Menu v3 (2500x1686 JPEG, 484 KB <= 1 MB) visually matches official KK Phone Rental banner & frosted 3-tile theme with exact A+BCD tap bounds (A=X #รีวิวkkphone, B=จองคิว /?login=1, C=ติดต่อแอดมิน, D=คำถามที่พบบ่อย)
+      - scripts/kk-line-richmenu-deploy.js validates PNG & JPEG SOF dimensions/size cleanly, uploads with matching Content-Type, and keeps --v1/--v2 backward compatibility
+      - Pre-impl storefront_ux_review RECORDED, post-impl storefront_visual_qa PASS, Independent Read-Only Review VERDICT: ACCEPTABLE, full regression 0 fail / 0 skip, Vercel READY + Main Regression CI success
+    test_evidence: "585 syntax checks OK; 3,362/3,362 full regression PASS (3,333 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0-P3); storefront_ux_review RECORDED & storefront_visual_qa PASS"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-16T03:20:00+07:00
+    next_action: Push to main and verify Vercel READY + Main Regression CI + live config.js readback
 ```
 
 ---

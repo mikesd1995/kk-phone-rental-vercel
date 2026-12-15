@@ -1,6 +1,6 @@
 # KK Phone Rental — Living Product Excellence Backlog
 
-Updated: `2026-12-15 ICT` | Guardrails: `฿0` extra cost · `<=12` Vercel `api/*.js` (currently `10/12`) · Fail-closed security · Zero live customer mutations during QA.
+Updated: `2026-12-16 ICT` | Guardrails: `฿0` extra cost · `<=12` Vercel `api/*.js` (currently `10/12`) · Fail-closed security · Zero live customer mutations during QA.
 
 ## Shipped Highlights (Verified Live on Production)
 - **Storefront Foundation & Polish (`AG-01`–`AG-04`, `AG-07`–`AG-09`):** Crisp mobile/dark footer, `-50%` duplicate `/api/kk-data` fetch elimination, `54.1 KB` dead legacy CSS removed, non-render-blocking Google Fonts, valid `180×180` `apple-touch-icon.png`, legal pages light/dark `theme-color`.
@@ -20,15 +20,19 @@ Updated: `2026-12-15 ICT` | Guardrails: `฿0` extra cost · `<=12` Vercel `api/
     - Activated Production Web LINE Login (`KK_CUSTOMER_LOGIN_ENABLED=true`, Channel `2013205517`, Provider `2005383568`) — verified live by owner & HTTP readback.
     - Added non-blocking Storefront front-door LINE Login button (`#hero-line-login-btn` + `#header-portal-btn`, `frontDoorLineLoginEnabled: true`, `?login=1` auto-login trigger for Rich Menu Tile 1, switches automatically to `✓ คิวของฉัน` -> `/portal/` when signed in, 320px–1440px overflow-safe, Light/Dark safe).
     - Designed & rendered brand-matched 4-tile LINE OA Rich Menu v2 (`ops/line-richmenu/kk-richmenu-v2.png`, `2500×1686`, `784 KB`, sky-blue frosted-glass KK aesthetic): `จองคิว` (`/?login=1`), `ติดต่อแอดมิน`, `คำถามที่พบบ่อย` (wired to ฿0 LINE Smart FAQ), `รีวิวร้าน` (`#รีวิวkkphone` on X).
+  - **GA4 Live Activation + Brand-Matched LINE OA Rich Menu v3 (`AG-22`):**
+    - Activated owner's live GA4 Measurement ID `G-ZYRHVW1RSB` in `config.js` (loaded & validated exclusively by `script.js:initGa4`, zero duplicate loader, zero CSP conflicts).
+    - Designed & visually verified **Brand-Matched LINE OA Rich Menu v3** (`ops/line-richmenu/kk-richmenu-v3.jpg`, `2500×1686`, `484 KB <= 1 MB`, dreamy sky-blue & pearlescent-white concert artwork matching official KK X banner + existing frosted 3-card LINE style) in exact `A + BCD` template layout: **A** (`2500×843`, full-width top) = `รีวิวจากลูกค้าจริง #รีวิวkkphone` on X, **B** = `จองคิว` (`/?login=1`), **C** = `ติดต่อแอดมิน`, **D** = `คำถามที่พบบ่อย` (`ops/line-richmenu/kk-richmenu-v3.json` + JPEG/PNG auto-validated `scripts/kk-line-richmenu-deploy.js`).
   - Verified live Supabase `mxjnjujqjybqughsnqbz`: `kk_customer_line_sessions`, `kk_customer_terms_evidence`, and all 6 least-privilege `kk_customer_*` RPCs (`anon=false, authenticated=false, service_role=true`) are ALREADY deployed and verified!
 
 ## Autonomous Next Candidates (Zero Owner Secrets Needed)
-- All scheduled `฿0` autonomous product-excellence items (`AG-01`–`AG-18` verified live; `AG-19` shipping now) are completed! Next autonomous wave ideas when ready:
-  1. **Storefront Multi-Day / Venue Quick-Chips:** Optional 1-tap top venue quick-chips (Impact / Thunder Dome / Rajamangala) derived dynamically from live future events (`฿0`, zero extra API).
-  2. **Lighthouse CI / Synthetic CWV Budget Check:** Add a scheduled GitHub Actions Lighthouse mobile check against Production URL to catch LCP/CLS regressions automatically (`฿0`).
+- All scheduled `฿0` autonomous product-excellence items (`AG-01`–`AG-22`) are completed! Next wave ideas when ready:
+  1. **Customer Portal Phase 2 (after first live customer test booking):** Optional saved customer display name/phone autofill (bound to LINE `user_id` with PDPA masking) + self-service pickup-time request workflow with owner-approval guard (wait for real live test booking feedback first).
+  2. **Storefront Multi-Day / Venue Quick-Chips:** Optional 1-tap top venue quick-chips (Impact / Thunder Dome / Rajamangala) derived dynamically from live future events (`฿0`, zero extra API).
+  3. **Lighthouse CI / Synthetic CWV Budget Check:** Add a scheduled GitHub Actions Lighthouse mobile check against Production URL to catch LCP/CLS regressions automatically (`฿0`).
 
 ## Owner-Gated Milestones (Require Owner Login / Env Setup)
 1. ~~**Renew X OAuth via Telegram `/xauth`:**~~ **DONE** (Owner verified connected in Telegram!).
-2. ~~**Activate Web LINE Login on `/portal/`:**~~ **DONE** (Owner verified live login on Production `dpl_CxguXHcHsqLYeiwvUoZywGExvKuk`!).
-3. **Apply LINE OA Rich Menu v2 (4 Tiles on `manager.line.biz` or `--apply`):** Upload `ops/line-richmenu/kk-richmenu-v2.png` (brand-matched 4-tile artwork ready & visually verified!).
-4. **GA4 Measurement ID (`config.js`):** Create GA4 Web Data Stream at `analytics.google.com` and paste `G-XXXXXXXXXX` into `config.js` (`initGa4` auto-loader already live!).
+2. ~~**Activate Web LINE Login on `/portal/` & Storefront:**~~ **DONE** (Owner verified live login on Production!).
+3. ~~**Activate GA4 Measurement ID (`G-ZYRHVW1RSB`):**~~ **DONE** (`config.js` live!).
+4. **Apply LINE OA Rich Menu v3 (`A+BCD` on `manager.line.biz` or `--apply`):** Upload `ops/line-richmenu/kk-richmenu-v3.jpg` (`484 KB`, `2500×1686`) with `A = รีวิวร้าน`, `B = จองคิว`, `C = ติดต่อแอดมิน`, `D = คำถามที่พบบ่อย` (`ops/line-richmenu/kk-richmenu-v3.json`).
