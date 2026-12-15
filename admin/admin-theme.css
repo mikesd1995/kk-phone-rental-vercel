@@ -67,14 +67,20 @@
 :root[data-admin-theme="dark"] :is(#statsGrid,#actionStats,#todayStats) .stat,
 :root[data-admin-theme="dark"] :is(#systemGuardGrid,#eventControlStats,#pricingKpis) .stat,
 :root[data-admin-theme="dark"] :is(#pricingKpis,.price-kpis)>div,
-:root[data-admin-theme="dark"] :is(.event-control-stat,.event-control-selection,.event-control-summary,.event-control-sticky-actions,.form-section,.advanced-pricing-details,.pricing-hero,label.check,label.pro-check),
+:root[data-admin-theme="dark"] :is(.event-control-stat,.event-control-selection,.event-control-summary,.event-control-sticky-actions,.form-section,.advanced-pricing-details,.pricing-hero,label.check,label.pro-check,.inline-price-panel,.inline-price-head,.price-toggle,.create-price-row,.price-helper,.form-action-bar,#eventUpdateForm,#eventForm),
 :root[data-admin-theme="dark"] :is(.rental-analytics-kpis,.rental-analytics-snapshot)>div,
 :root[data-admin-theme="dark"] :is(.rental-analytics-hero,.rental-analytics-quality .insight-item,.snapshot-detail-body){
   background:var(--kk-admin-panel)!important;color:var(--kk-admin-text)!important;
   border-color:var(--kk-admin-line)!important;box-shadow:none!important;
 }
-:root[data-admin-theme="dark"] :is(.event-control-selection,.event-control-summary,.event-control-sticky-actions,.form-section,.advanced-pricing-details,label.check,label.pro-check){
+:root[data-admin-theme="dark"] :is(.event-control-selection,.event-control-summary,.event-control-sticky-actions,.form-section,.advanced-pricing-details,.inline-price-panel,.inline-price-head,.price-helper,label.check,label.pro-check){
   background:var(--kk-admin-soft)!important;
+}
+:root[data-admin-theme="dark"] .price-helper{
+  color:var(--kk-admin-muted)!important;
+}
+:root[data-admin-theme="dark"] :is(.inline-price-panel strong,.inline-price-head strong,.price-toggle strong,#eventUpdateForm h2,#eventUpdateForm .form-title h2){
+  color:var(--kk-admin-text)!important;
 }
 :root[data-admin-theme="dark"] :is(#statsGrid,#actionStats,#todayStats,#systemGuardGrid,#eventControlStats,#pricingKpis) .stat strong,
 :root[data-admin-theme="dark"] :is(#pricingKpis,.price-kpis)>div strong,

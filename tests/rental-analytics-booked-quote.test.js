@@ -117,3 +117,45 @@ test('same booking ID on different events stays valid; excluded duplicate status
   assert.equal(totals.forecast_revenue,1380);
  }
 });
+test('owner internal zero-price stock holds pass strict quote check and stay excluded from KPIs',()=>{
+ const hold=booking('BK-20261212-002','EVT-20261212-OWNER-INTERNAL','confirmed','phone_lens_bundle',0);
+ const paid=booking('BK-20261212-010','EVT-20261212-CONCERT','confirmed','phone_only',0);
+ const verified=Quote.bookedPriceRows([hold,paid],
+  master(
+   row('BK-20261212-002','EVT-20261212-OWNER-INTERNAL','confirmed','phone_lens_bundle','0'),
+   row('BK-20261212-010','EVT-20261212-CONCERT','confirmed','phone_only','890')
+  ),parseCsv);
+ assert.equal(verified[0].owner_internal_hold,true);
+ assert.equal(verified[0].package_price,0);
+ assert.equal(verified[1].package_price,890);
+ for(const aggregate of [Core.aggregate,Private.aggregate]){
+  const result=aggregate(verified,{strictQuotes:true});
+  assert.equal(result.metrics.reportable_bookings,1);
+  assert.equal(result.metrics.active_bookings,1);
+  assert.equal(result.metrics.future_revenue,890);
+  assert.equal(result.metrics.forecast_revenue,890);
+ }
+ // Blank price, paid cash (including comma-formatted string), or malformed cash on OWNER-INTERNAL still fails closed.
+ assert.throws(()=>Quote.bookedPriceRows([hold],
+  master(row('BK-20261212-002','EVT-20261212-OWNER-INTERNAL','confirmed','phone_lens_bundle','')),parseCsv),
+  e=>e.code==='MISSING_QUOTE');
+ for(const paidAmt of [500,'1,000','oops']){
+  assert.throws(()=>Quote.bookedPriceRows([{...hold,amount_received:paidAmt}],
+   master(row('BK-20261212-002','EVT-20261212-OWNER-INTERNAL','confirmed','phone_lens_bundle','0')),parseCsv),
+   e=>e.code==='MISSING_QUOTE');
+ }
+ // Completed zero-cash OWNER-INTERNAL hold is also excluded from customer/booking KPIs.
+ const completedHold=booking('BK-20261212-003','EVT-20261212-OWNER-INTERNAL','completed','phone_only',0);
+ const completedVerified=Quote.bookedPriceRows([completedHold,paid],
+  master(row('BK-20261212-010','EVT-20261212-CONCERT','confirmed','phone_only','890')),parseCsv);
+ assert.equal(completedVerified[0].owner_internal_hold,true);
+ for(const aggregate of [Core.aggregate,Private.aggregate]){
+  const result=aggregate(completedVerified,{strictQuotes:true});
+  assert.equal(result.metrics.completed_bookings,0);
+  assert.equal(result.metrics.reportable_bookings,1);
+ }
+ // Regular customer booking with explicit 0 still fails closed.
+ assert.throws(()=>Quote.bookedPriceRows([paid],
+  master(row('BK-20261212-010','EVT-20261212-CONCERT','confirmed','phone_only','0')),parseCsv),
+  e=>e.code==='MISSING_QUOTE');
+});

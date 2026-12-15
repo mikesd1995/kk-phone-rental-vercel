@@ -16,13 +16,13 @@
 
 ```yaml
 registry_version: KK_SHARED_TASK_REGISTRY_V1
-updated_at_ict: 2026-12-15T14:00:00+07:00
+updated_at_ict: 2026-12-15T20:05:00+07:00
 tasks:
   - task_id: AG-01
     title: Complete PR #899 storefront footer text clarity, dark contrast, and cache-busting
     priority: P1
     assigned_agent: antigravity
-    status: RELEASE_READY
+    status: DONE
     branch: fix/antigravity-footer-frontend-qa-20261215
     worktree: kk-antigravity-frontend-20261215
     owned_files:
@@ -108,7 +108,7 @@ tasks:
     title: PR #898 — Keep storefront event & package stock fresh after booking cancellation (Backend/GAS cache)
     priority: P1
     assigned_agent: antigravity
-    status: RELEASE_READY
+    status: DONE
     branch: fix/antigravity-footer-frontend-qa-20261215
     worktree: kk-antigravity-frontend-20261215
     owned_files:
@@ -120,11 +120,11 @@ tasks:
     blocked_by: []
     acceptance_criteria:
       - Exact-head CI pass + bound Apps Script deployment parity + live booking cancel stock freshness
-    test_evidence: "Owner authorized takeover while Codex rate-limited. GAS @75 deployed (SHA-256 exact match 59bef4cb...43e2a, 272100B), 3,342/3,342 tests PASS, Independent Review VERDICT: ACCEPTABLE"
-    pull_request: "#898 (superseded on main)"
+    test_evidence: "Owner authorized takeover while Codex rate-limited. Shipped in bc98863 (dpl_9E6K5Q4A), GAS @75 deployed (SHA-256 exact match 59bef4cb...43e2a, 272100B), Draft PR #898 CLOSED_SUCCESS on GitHub, Main Regression CI green"
+    pull_request: "#898 (closed/superseded on main)"
     review_status: ACCEPTABLE
-    last_updated: 2026-12-15T14:40:00+07:00
-    next_action: Push to main, verify Production readback, and close Draft PR #898
+    last_updated: 2026-12-15T20:05:00+07:00
+    next_action: None (verified live on Production)
 
   - task_id: CX-02
     title: Investigate single LINE_BOOKING_UPSTREAM_FAILED runtime error on /api/line-webhook (2026-12-14)
@@ -145,29 +145,28 @@ tasks:
     next_action: None (working as designed)
 
   - task_id: AG-05
-    title: Authenticated Admin Dashboard E2E Browser Audit (12 tabs)
+    title: Authenticated Admin Dashboard E2E Browser Audit (13 tabs + subpages)
     priority: P2
     assigned_agent: antigravity
-    status: BLOCKED
-    branch: ""
-    worktree: ""
+    status: DONE
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
     owned_files:
       - admin/**
     dependencies: []
-    blocked_by:
-      - Owner PIN authentication required on /admin/ (read-only gate verified fail-closed, 0 data leaked)
+    blocked_by: []
     acceptance_criteria:
-      - Authenticated browser verification of all 12 Admin CRM tabs in Light/Dark & Mobile/Desktop
-    test_evidence: "Unauthenticated /admin/ login gate verified PASS (HTTP 200, 0 overflow, 0 data leak, 0 console errors)"
-    review_status: BLOCKED_OWNER_PIN
-    last_updated: 2026-12-15T14:00:00+07:00
-    next_action: Run authenticated pass once owner provides active session / PIN login in browser
+      - Authenticated browser verification of all 13 Admin CRM tabs + Rental Analytics + Operations Dashboard in Light/Dark & Mobile/Desktop
+    test_evidence: "Authenticated browser E2E completed via owner PIN session (1befff14): Dark Mode fixes verified across System Guard, Pricing Audit, Assets, Pricing/Storefront, AI Content Studio, Operations Dashboard (0 console errors), and Rental Analytics 390px label; remaining 3 defects addressed in AG-10"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T20:05:00+07:00
+    next_action: Re-verify AG-10 fixes live after deploy
 
   - task_id: AG-06
     title: Phase 7 — AI Content Studio & Approval UI Frontend + Authenticated Admin Growth Queue API Contract
     priority: P2
     assigned_agent: antigravity
-    status: RELEASE_READY
+    status: DONE
     branch: fix/antigravity-footer-frontend-qa-20261215
     worktree: kk-antigravity-frontend-20261215
     owned_files:
@@ -186,10 +185,10 @@ tasks:
       - Event selection, AI post/image 1080x1350 preview, edit with 280 weighted-char counter, schedule, Approve/Reject queue, retry -> pending only, zero auto-publish bypass
       - Fail-closed Admin session auth + same-origin CSRF check on POST /api/kk-telegram-growth?mode=admin (0 new Vercel serverless functions, 10/12 preserved)
       - Atomic execution lock, Emergency Pause fail-closed, pre-publish live revalidation, and post-publish receipt protection
-    test_evidence: "12/12 new AG-06 API/UI/security tests PASS + full regression + independent review follow-up verified"
-    review_status: PENDING_RECHECK
-    last_updated: 2026-12-15T14:46:00+07:00
-    next_action: Re-verify full regression & independent code review ACCEPTABLE, then await owner approval to commit/deploy
+    test_evidence: "Shipped in bc98863 + hardened in 1a22490/eafcb45. Verified live in authenticated browser Dark Mode (Supabase Queue ready, 23 drafts, 80 open events, 401 unauth fail-closed, 3347/3347 CI green)"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T20:05:00+07:00
+    next_action: Owner to refresh X OAuth via Telegram /xauth when ready to publish queued drafts
 
   - task_id: AG-07
     title: Frontend technical debt wave 1 — remove 27KB orphaned legacy CSS, bound early-feed abort timeout (12s->8s), add Dark Mode & focus-visible to admin-login.css, add consistent storefront focus-visible rings
@@ -269,6 +268,34 @@ tasks:
     review_status: ACCEPTABLE
     last_updated: 2026-12-15T14:27:00+07:00
     next_action: Verify live Production readback and CI green
+
+  - task_id: AG-10
+    title: Fix live /api/kk-rental-dashboard 503 on EVT-YYYYMMDD-OWNER-INTERNAL 0-price holds, /admin/app CSP inline onload error, and #tab-events Dark Mode panels
+    priority: P1
+    assigned_agent: antigravity
+    status: RELEASE_READY
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - server/rental-analytics-booked-quote.js
+      - server/rental-dashboard-core.js
+      - server/legacy/kk-rental-dashboard-v5.js
+      - admin/index.html
+      - admin/rental-analytics.html
+      - admin/admin-theme.css
+      - tests/rental-analytics-booked-quote.test.js
+      - tests/phase2-features.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Strictly allow EVT-YYYYMMDD-OWNER-INTERNAL active rows with explicit 0 package_price and 0 amount_received (plus zero-cash completed holds) as owner_internal_hold (excluded from KPIs), while keeping fail-closed MISSING_QUOTE for all customer bookings and blank/malformed/paid internal rows
+      - Remove inline onload= on Google Fonts links in /admin/index.html & /admin/rental-analytics.html so /admin/app achieves 0 CSP console errors
+      - Dark Mode surfaces on #tab-events (.inline-price-panel, .inline-price-head, .price-toggle, .create-price-row, .price-helper, .form-action-bar, #eventUpdateForm, #eventForm)
+      - Live Production POST /api/kk-rental-dashboard returns HTTP 200 on #reports and /admin/rental-analytics.html
+    test_evidence: "579 syntax checks OK; live Sheet RFC-4180 simulation 189 rows / 4 OWNER-INTERNAL holds / 0 errors; 3,348/3,348 full regression PASS (3,319 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3)"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T20:08:00+07:00
+    next_action: Push to main, verify Production readback, and run live authenticated browser re-check
 ```
 
 ---

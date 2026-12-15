@@ -162,7 +162,7 @@ function aggregate(rows,{strictQuotes=false}={}){
   // participate in customer/booking/revenue metrics. cancelled, no_show, blank
   // and unknown statuses stay visible in status_mix but never inflate KPIs.
   const reportableSet=new Set(["completed",...activeSet]);
-  const non=clean.filter(r=>reportableSet.has(r.status));
+  const non=clean.filter(r=>reportableSet.has(r.status)&&r.owner_internal_hold!==true);
   const customers={},months={},events={},packages={},statuses={},affiliations={};
   let actualRevenue=0,futureRevenue=0,completed=0,active=0,affKnown=0,affUnknown=0;
   for(const r of non){
