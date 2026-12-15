@@ -1530,6 +1530,7 @@ function renderConcerts(concerts){
   if(firstPoster&&!PRELOADED_IMAGES[firstPoster]){
     PRELOADED_IMAGES[firstPoster]=true;
     var lnk=document.createElement("link"); lnk.rel="preload"; lnk.as="image"; lnk.href=firstPoster;
+    if("fetchPriority" in lnk) lnk.fetchPriority="high";
     document.head.appendChild(lnk);
   }
 
@@ -1598,6 +1599,7 @@ function renderConcerts(concerts){
     var imgUrl=c.img?String(c.img).trim():"";
     if(imgUrl){
       var img=document.createElement("img"); img.alt=eventArtworkAlt(c.name,temporaryBrandArtwork,currentLang);
+      img.width=400; img.height=500;
       // Keep the first viewport worth of posters eager. Remaining cards stay lazy.
       // Timeout failover handles Safari/iOS requests that remain pending without onerror.
       img.loading=idx<6?"eager":"lazy"; img.decoding="async";

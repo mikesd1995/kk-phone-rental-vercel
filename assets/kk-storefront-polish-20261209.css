@@ -1756,3 +1756,12 @@ html[data-theme="dark"] .kk-soon-chip.active{
   }
 }
 
+/* 13n. CWV Off-Screen Card Rendering Optimization (Eager above-fold 1-6, auto below-fold 7+) */
+html .poster-grid .concert-card:nth-child(-n+6){
+  content-visibility:visible;
+}
+html .poster-grid .concert-card:nth-child(n+7){
+  content-visibility:auto;
+  contain-intrinsic-size:auto 340px;
+}
+

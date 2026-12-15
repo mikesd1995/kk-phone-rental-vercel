@@ -501,9 +501,38 @@ tasks:
       - /portal/ shortens Thai Booking ID placeholder to prevent 390px truncation and keeps inline command code chip single-line (white-space: nowrap)
       - Admin CRM #today adds 1-click zero-quota "คัดลอกเช็กลิสต์" (#todayCopyChecklistBtn) for Today/Tomorrow/Month modes with zero inline .style. CSP sinks and preserves #todayPrintBtn
       - Pre-impl storefront_ux_review RECORDED, post-impl storefront_visual_qa PASS, Independent Review VERDICT: ACCEPTABLE (0 P0/P1/P2), full regression PASS, live Production browser verification PASS
-    test_evidence: "583 syntax checks OK; 3,357/3,357 full regression PASS (3,328 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0/P1/P2); storefront_ux_review RECORDED & storefront_visual_qa PASS"
+    test_evidence: "583 syntax checks OK; 3,357/3,357 full regression PASS (3,328 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0/P1/P2); storefront_ux_review RECORDED & storefront_visual_qa PASS; Production 00c0d32 (dpl_EmcsHthcUxLMVkPjt7bFLr7uur76) verified live: Main Regression CI success, 0 runtime/console/CSP errors, 0px overflow"
+    commit_sha: 00c0d329cf12334e7273819dcf26f54d63bba171
     review_status: ACCEPTABLE
-    last_updated: 2026-12-15T22:15:00+07:00
+    last_updated: 2026-12-15T22:20:00+07:00
+    next_action: None (verified live on Production)
+
+  - task_id: AG-19
+    title: Storefront cold-cache early-feed timeout tuning (15000ms), Core Web Vitals optimizations (hero SVG preload, first-poster fetchPriority=high, 400x500 poster dimensions, content-visibility:auto), and Admin CRM #bookingsTable + #bookingEditForm 1-click zero-quota booking summary & pickup reminder copy
+    priority: P2
+    assigned_agent: antigravity
+    status: DONE
+    branch: feat/kk-product-excellence-wave-20261215
+    worktree: kk-product-excellence-wave-20261215
+    owned_files:
+      - index.html
+      - script.js
+      - assets/kk-storefront-polish-20261209.css
+      - admin/index.html
+      - admin/admin.js
+      - tests/phase2-features.test.js
+      - tests/kk-product-excellence-wave-20261215.test.js
+      - docs/KK_PRODUCT_EXCELLENCE_BACKLOG.md
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Early-feed AbortController bounded timeout aligned to 15000ms (matching script.js:fetchSheetCsv) to prevent premature GAS cold-cache aborts
+      - Hero SVG preloaded with fetchpriority=high, first-poster preload sets fetchPriority=high, poster <img> sets explicit 400x500 dimensions (0 CLS), cards 1-6 visible and off-screen cards (7+) use content-visibility:auto
+      - Admin CRM #bookingsTable exposes 1-click "สรุปคิว" & "นัดรับ" buttons beside "ดูประวัติ", and #bookingEditForm exposes "Copy สรุปคิว" (#editCopySummaryBtn) reading real amount_received / bookingQuotedPrice(b) with zero inline .style. / innerHTML CSP sinks
+      - Pre-impl storefront_ux_review RECORDED, post-impl storefront_visual_qa PASS, Independent Review VERDICT: ACCEPTABLE, full regression PASS, live Production browser verification PASS
+    test_evidence: "583 syntax checks OK; 3,359/3,359 full regression PASS (3,330 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0-P3); storefront_ux_review RECORDED & storefront_visual_qa PASS"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T22:30:00+07:00
     next_action: Push to main, verify Vercel READY + GitHub Actions success + live Production browser readback
 ```
 

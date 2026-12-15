@@ -19,8 +19,8 @@ test('AG-17 Storefront Next-14d quick-filter sits outside sticky shell, fixes 39
   const headingIdx = html.indexOf('class="v3-events-heading"');
   assert.ok(shellIdx > 0 && quickIdx > shellIdx && headingIdx > quickIdx, 'quick-filter row must sit between browse-controls-shell and events heading');
   assert.match(html, /id="soon-filter-btn"[^>]*aria-pressed="false"/);
-  assert.match(html, /kk-storefront-polish-20261209\.css\?v=20261215-ag18/);
-  assert.match(html, /script\.js\?v=first-visit-terms-20261111-phase2-ux-pro-20261215-ag17/);
+  assert.match(html, /kk-storefront-polish-20261209\.css\?v=20261215-ag19/);
+  assert.match(html, /script\.js\?v=first-visit-terms-20261111-phase2-ux-pro-20261215-ag19/);
 
   // Script supports ?soon=1, ?filter=soon, composable filtering, clearBrowseFilters reset, and TH/EN labels
   assert.match(scriptSrc, /var soonOnly = REQUESTED_SOON==="1" \|\| REQUESTED_SOON==="true" \|\| REQUESTED_FILTER==="soon";/);
@@ -167,4 +167,78 @@ test('AG-17 Admin CRM #today 1-click zero-quota venue handover checklist formats
   // Vercel Hobby <= 12 API functions invariant preserved
   const apiFiles = fs.readdirSync(path.join(ROOT, 'api')).filter(f => f.endsWith('.js'));
   assert.ok(apiFiles.length <= 12, `api/*.js limit exceeded: ${apiFiles.length}`);
+});
+
+test('AG-19 Storefront cold-cache early-feed timeout (15000ms) and CWV optimizations (hero preload, poster width/height, fetchPriority, content-visibility)', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const scriptSrc = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+  const polishCss = fs.readFileSync(path.join(ROOT, 'assets', 'kk-storefront-polish-20261209.css'), 'utf8');
+
+  assert.match(html, /<link rel="preload" as="image" href="\/assets\/kk-hero-reference-20261016\.svg" fetchpriority="high">/);
+  assert.match(html, /setTimeout\(function\(\)\{c\.abort\(\);\},15000\)/);
+  assert.match(scriptSrc, /if\("fetchPriority" in lnk\) lnk\.fetchPriority="high";/);
+  assert.match(scriptSrc, /img\.width=400; img\.height=500;/);
+  assert.match(polishCss, /html \.poster-grid \.concert-card:nth-child\(-n\+6\)\{[\s\S]*?content-visibility:visible;/);
+  assert.match(polishCss, /html \.poster-grid \.concert-card:nth-child\(n\+7\)\{[\s\S]*?content-visibility:auto;[\s\S]*?contain-intrinsic-size:auto 340px;/);
+});
+
+test('AG-19 Admin CRM #bookingsTable and #bookingEditForm 1-click zero-quota booking quick-copy helpers', () => {
+  const adminHtml = fs.readFileSync(path.join(ROOT, 'admin', 'index.html'), 'utf8');
+  const adminJs = fs.readFileSync(path.join(ROOT, 'admin', 'admin.js'), 'utf8');
+
+  assert.match(adminHtml, /id="editCopySummaryBtn"[^>]*>Copy สรุปคิว<\/button>/);
+  assert.match(adminJs, /data-copy-booking-summary="\$\{esc\(r\.row_number\)\}"/);
+  assert.match(adminJs, /data-copy-line="pickup" data-lang="th" data-row="\$\{esc\(r\.row_number\)\}"/);
+
+  const fnMatch = adminJs.match(/function buildBookingQuickSummary\(b\)\{[\s\S]*?\n    \}/);
+  assert.ok(fnMatch, 'buildBookingQuickSummary must exist in admin/admin.js');
+  assert.doesNotMatch(fnMatch[0], /\.style\.|innerHTML/, 'must be CSP-safe with no inline style or innerHTML');
+
+  const ctx = {
+    fmtDate: (v) => String(v || ''),
+    fmtPickupTime: (v) => String(v || ''),
+    toNum: (v) => Number(v || 0) || 0,
+    money: (n) => Number(n || 0).toLocaleString('en-US'),
+    bookingQuotedPrice: (b) => (b && b.package_type === 'phone_lens_bundle' ? 790 : 0),
+    bookingLifecycleLabel: (st) => ({ confirmed: 'ยืนยันคิวแล้ว' }[st] || st)
+  };
+  vm.runInNewContext(`${fnMatch[0]}\nthis.build = buildBookingQuickSummary;`, ctx);
+
+  // Real Admin booking shape using amount_received
+  const paidSummary = ctx.build({
+    booking_id: 'BK-20261220-001',
+    event_name: 'SUPER SHOW 10',
+    event_date: '2026-12-20',
+    pickup_time: '15:00',
+    customer_name: 'Nong Ploy',
+    package_display: 'Vivo X500 Pro Max + 200mm',
+    package_type: 'phone_lens_bundle',
+    phone_model_display: 'Vivo X500 Pro Max',
+    lens_model_display: 'ZEISS 200mm',
+    amount_received: 750,
+    booking_status: 'confirmed',
+    payment_status: 'paid',
+    note: 'รับหน้าประตู 2'
+  });
+
+  assert.match(paidSummary, /สรุปคิวจอง KK Phone Rental \(BK-20261220-001\)/);
+  assert.match(paidSummary, /SUPER SHOW 10/);
+  assert.match(paidSummary, /2026-12-20 · เวลารับ: 15:00/);
+  assert.match(paidSummary, /Vivo X500 Pro Max \+ ZEISS 200mm/);
+  assert.match(paidSummary, /750฿ · สถานะ: ยืนยันคิวแล้ว \/ ชำระแล้ว/);
+  assert.match(paidSummary, /รับหน้าประตู 2/);
+
+  // Unpaid booking falls back to bookingQuotedPrice(b)
+  const unpaidSummary = ctx.build({
+    booking_id: 'BK-20261220-002',
+    event_name: 'SUPER SHOW 10',
+    event_date: '2026-12-20',
+    customer_name: 'Mint',
+    package_type: 'phone_lens_bundle',
+    amount_received: '',
+    booking_status: 'confirmed',
+    payment_status: 'unpaid'
+  });
+  assert.match(unpaidSummary, /790฿ · สถานะ: ยืนยันคิวแล้ว \/ รอชำระ \(unpaid\)/);
+  assert.equal(ctx.build(null), '');
 });

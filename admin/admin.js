@@ -2973,7 +2973,7 @@
       {label:"Lens",render:r=>esc(r.lens_model_display || r.lens_asset_id || "-")},
       {label:"สถานะ",render:r=>{ const st=String(r.booking_status||'').toLowerCase(); const cls=['cancelled','no_show'].includes(st)?'bad':(['returned','uploaded','completed'].includes(st)?'ok':'warn'); return `<span class="pill ${cls}">${esc(bookingLifecycleLabel(r.booking_status))}</span>`; }},
       {label:"วันที่บันทึก",render:r=>esc(fmtDate(r.created_at))},
-      {label:"CRM",render:r=>`<button class="mini-btn" type="button" data-customer-key="${esc(bookingCustomerKey(r))}">ดูประวัติ</button>`}
+      {label:"CRM",render:r=>`<div class="inline-actions"><button class="mini-btn" type="button" data-copy-booking-summary="${esc(r.row_number)}">สรุปคิว</button><button class="mini-btn" type="button" data-copy-line="pickup" data-lang="th" data-row="${esc(r.row_number)}">นัดรับ</button><button class="mini-btn" type="button" data-customer-key="${esc(bookingCustomerKey(r))}">ดูประวัติ</button></div>`}
     ], bookingRows.slice(0,state.bookingLimit));
 
     const todayKey=String(d.today_key || KKSnapshotHealth.bangkokDay() || "").slice(0,10);
@@ -3626,6 +3626,23 @@
         openBookingEdit(editBtn.getAttribute("data-edit-booking-row"));
         return;
       }
+      const copyBookingSummaryBtn=ev.target.closest("[data-copy-booking-summary]");
+      if(copyBookingSummaryBtn){
+        ev.preventDefault(); ev.stopPropagation();
+        const b=findBookingByRow(copyBookingSummaryBtn.getAttribute("data-copy-booking-summary"));
+        if(!b) return showNotice("ไม่พบ booking สำหรับคัดลอกสรุปคิว", "bad");
+        const summary=buildBookingQuickSummary(b);
+        try{
+          if(navigator.clipboard && navigator.clipboard.writeText){
+            await navigator.clipboard.writeText(summary);
+            showNotice(`คัดลอกสรุปคิว ${b.booking_id || b.customer_name || ""} แล้ว (฿0)`);
+            return;
+          }
+        }catch(_){}
+        try{ window.prompt("คัดลอกสรุปคิวจอง", summary); }catch(_){}
+        showNotice("เปิดหน้าต่างคัดลอกสรุปคิวแล้ว");
+        return;
+      }
       const copyBtn=ev.target.closest("[data-copy-line]");
       if(copyBtn){
         ev.preventDefault(); ev.stopPropagation();
@@ -3783,6 +3800,51 @@
       try{ await navigator.clipboard.writeText(msg); showNotice(`Copy Checklist ส่งมอบ (${lang.toUpperCase()}) แล้ว`); }
       catch(_){ showNotice(msg, "warn"); }
     };
+    function buildBookingQuickSummary(b){
+      if(!b || typeof b!=="object") return "";
+      const id=String(b.booking_id || "").trim();
+      const evName=String(b.event_name || b.event_id || "-").trim();
+      const dateText=fmtDate(b.event_date) || "-";
+      const pickup=fmtPickupTime(b.pickup_time) || "รอระบุเวลา";
+      const customer=String(b.customer_name || "-").trim();
+      const pkg=String(b.package_display || b.package_type || "-").trim();
+      const phone=String(b.phone_model_display || b.phone_asset_id || "").trim();
+      const lens=String(b.lens_model_display || b.lens_asset_id || "").trim();
+      const assetLine=[phone,lens].filter(Boolean).join(" + ") || "รอจัดเครื่อง";
+      const receivedVal=toNum(b.amount_received || b.actual_paid);
+      const quotedVal=typeof bookingQuotedPrice==="function" ? toNum(bookingQuotedPrice(b)) : toNum(b.quoted_price || b.price);
+      const priceVal=receivedVal>0 ? receivedVal : quotedVal;
+      const priceText=priceVal>0 ? (money(priceVal)+"฿") : "ตามแพ็กเกจ";
+      const statusText=bookingLifecycleLabel(b.booking_status || "") || String(b.booking_status || "-");
+      const payText=String(b.payment_status || "").toLowerCase()==="paid" ? "ชำระแล้ว" : `รอชำระ (${b.payment_status || "unpaid"})`;
+      const note=String(b.note || "").replace(/\s+/g," ").trim().slice(0,120);
+      return [
+        `📋 สรุปคิวจอง KK Phone Rental${id ? " ("+id+")" : ""}`,
+        `🎤 งาน: ${evName}`,
+        `📅 วันที่: ${dateText} · เวลารับ: ${pickup}`,
+        `👤 ลูกค้า: ${customer}`,
+        `📱 แพ็กเกจ/อุปกรณ์: ${pkg} (${assetLine})`,
+        `💰 ยอดเช่า: ${priceText} · สถานะ: ${statusText} / ${payText}`,
+        note ? `📝 หมายเหตุ: ${note}` : ""
+      ].filter(Boolean).join("\n");
+    }
+    const copySummaryEditBtn=$("#editCopySummaryBtn");
+    if(copySummaryEditBtn) copySummaryEditBtn.addEventListener("click", async()=>{
+      const form=$("#bookingEditForm");
+      const rowNum=form && form.elements.row_number ? form.elements.row_number.value : "";
+      const b=findBookingByRow(rowNum);
+      if(!b) return showNotice("กรุณาเลือก Booking ก่อนคัดลอกสรุปคิว", "warn");
+      const summary=buildBookingQuickSummary(b);
+      try{
+        if(navigator.clipboard && navigator.clipboard.writeText){
+          await navigator.clipboard.writeText(summary);
+          showNotice(`คัดลอกสรุปคิว ${b.booking_id || b.customer_name || ""} แล้ว (฿0)`);
+          return;
+        }
+      }catch(_){}
+      try{ window.prompt("คัดลอกสรุปคิวจอง", summary); }catch(_){}
+      showNotice("เปิดหน้าต่างคัดลอกสรุปคิวแล้ว");
+    });
     const copyHandoverThBtn=$("#editCopyHandoverThBtn");
     if(copyHandoverThBtn) copyHandoverThBtn.addEventListener("click", ()=>copyHandover("th"));
     const copyHandoverEnBtn=$("#editCopyHandoverEnBtn");

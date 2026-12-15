@@ -238,7 +238,7 @@ test('Frontend technical debt cleanup: dead legacy CSS removed, early-feed timeo
   const adminLoginCss = fs.readFileSync(path.join(ROOT, 'admin-login.css'), 'utf8');
   const polishCss = fs.readFileSync(path.join(ROOT, 'assets', 'kk-storefront-polish-20261209.css'), 'utf8');
 
-  assert.match(html, /setTimeout\(function\(\)\{c\.abort\(\);\},8000\)/);
+  assert.match(html, /setTimeout\(function\(\)\{c\.abort\(\);\},15000\)/);
   assert.match(adminLoginCss, /@media\(prefers-color-scheme:dark\)/);
   assert.match(adminLoginCss, /button:focus-visible/);
   assert.match(polishCss, /html \.concert-card:focus-visible/);
