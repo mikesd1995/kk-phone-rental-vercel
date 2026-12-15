@@ -1,0 +1,63 @@
+{
+  "size": {
+    "width": 2500,
+    "height": 1686
+  },
+  "selected": true,
+  "name": "KK Phone Rental Brand Rich Menu v2 (4 Tiles)",
+  "chatBarText": "เมนู KK Rental",
+  "areas": [
+    {
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1250,
+        "height": 843
+      },
+      "action": {
+        "type": "uri",
+        "label": "จองคิว (LINE Login)",
+        "uri": "https://kk-phone-rental.vercel.app/?login=1"
+      }
+    },
+    {
+      "bounds": {
+        "x": 1250,
+        "y": 0,
+        "width": 1250,
+        "height": 843
+      },
+      "action": {
+        "type": "message",
+        "label": "ติดต่อแอดมิน",
+        "text": "ติดต่อแอดมิน"
+      }
+    },
+    {
+      "bounds": {
+        "x": 0,
+        "y": 843,
+        "width": 1250,
+        "height": 843
+      },
+      "action": {
+        "type": "message",
+        "label": "คำถามที่พบบ่อย",
+        "text": "คำถามที่พบบ่อย"
+      }
+    },
+    {
+      "bounds": {
+        "x": 1250,
+        "y": 843,
+        "width": 1250,
+        "height": 843
+      },
+      "action": {
+        "type": "uri",
+        "label": "รีวิวร้าน #รีวิวkk",
+        "uri": "https://x.com/hashtag/%E0%B8%A3%E0%B8%B5%E0%B8%A7%E0%B8%B4%E0%B8%A7kkphone?src=hashtag_click"
+      }
+    }
+  ]
+}

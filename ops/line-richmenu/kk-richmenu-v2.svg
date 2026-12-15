@@ -1,0 +1,204 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2500" height="1686" viewBox="0 0 2500 1686">
+  <defs>
+    <!-- Airy KK Phone Rental sky-blue & snow-white concert aura -->
+    <linearGradient id="skyBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#c6e8ff"/>
+      <stop offset="35%" stop-color="#e5f4ff"/>
+      <stop offset="70%" stop-color="#cdeaff"/>
+      <stop offset="100%" stop-color="#9ad0ff"/>
+    </linearGradient>
+    <radialGradient id="topGlow" cx="50%" cy="8%" r="65%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#e0f2fe" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="frostedTile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.94"/>
+      <stop offset="58%" stop-color="#f2f9ff" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#dff1ff" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="frostedTilePrimary" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="55%" stop-color="#edf7ff" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#d4ecff" stop-opacity="0.97"/>
+    </linearGradient>
+    <linearGradient id="kkBlueGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#1d7af3"/>
+      <stop offset="100%" stop-color="#0b46b8"/>
+    </linearGradient>
+    <linearGradient id="iconGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#60c8ff"/>
+      <stop offset="55%" stop-color="#2684ff"/>
+      <stop offset="100%" stop-color="#1255cf"/>
+    </linearGradient>
+    <linearGradient id="pillBlue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1e80ff"/>
+      <stop offset="100%" stop-color="#0d5bd9"/>
+    </linearGradient>
+    <linearGradient id="crowdFade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4da3ff" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#2563eb" stop-opacity="0.34"/>
+    </linearGradient>
+    <radialGradient id="orbHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="68%" stop-color="#eef7ff" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#bae0ff" stop-opacity="0.4"/>
+    </radialGradient>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#1e40af" flood-opacity="0.11"/>
+    </filter>
+    <filter id="orbShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#2563eb" flood-opacity="0.16"/>
+    </filter>
+    <clipPath id="clipTile">
+      <rect width="1182" height="778" rx="54"/>
+    </clipPath>
+    <!-- Reusable 4-point KK sparkle -->
+    <g id="sparkleBlue">
+      <path d="M0,-28 C4,-8 8,-4 28,0 C8,4 4,8 0,28 C-4,8 -8,4 -28,0 C-8,-4 -4,-8 0,-28 Z" fill="url(#kkBlueGrad)"/>
+    </g>
+    <g id="sparkleWhite">
+      <path d="M0,-22 C3,-6 6,-3 22,0 C6,3 3,6 0,22 C-3,6 -6,3 -22,0 C-6,-3 -3,-6 0,-22 Z" fill="#ffffff" fill-opacity="0.95"/>
+    </g>
+  </defs>
+
+  <!-- Base bright sky-blue concert canvas -->
+  <rect width="2500" height="1686" fill="url(#skyBg)"/>
+  <rect width="2500" height="1686" fill="url(#topGlow)"/>
+
+  <!-- Subtle diagonal stage light beams -->
+  <polygon points="320,0 780,0 1320,1686 760,1686" fill="#ffffff" fill-opacity="0.18"/>
+  <polygon points="1720,0 2180,0 1660,1686 1160,1686" fill="#ffffff" fill-opacity="0.18"/>
+
+  <!-- Soft concert crowd silhouette ribbon along bottom of canvas -->
+  <path d="M0,1686 L0,1600 Q65,1565 110,1610 Q165,1550 235,1602 Q290,1558 360,1608 Q440,1540 520,1598 Q600,1550 690,1605 Q770,1545 860,1602 Q950,1558 1040,1606 Q1130,1542 1220,1600 Q1310,1552 1405,1606 Q1495,1544 1590,1600 Q1685,1556 1780,1606 Q1870,1542 1965,1598 Q2060,1552 2155,1606 Q2250,1544 2345,1600 Q2425,1562 2500,1598 L2500,1686 Z" fill="url(#crowdFade)"/>
+
+  <!-- ==================== TILE 1: จองคิว (Top-Left) ==================== -->
+  <g transform="translate(44, 44)" filter="url(#cardShadow)">
+    <rect width="1182" height="778" rx="54" fill="url(#frostedTilePrimary)" stroke="#ffffff" stroke-width="5"/>
+    <rect x="3" y="3" width="1176" height="772" rx="51" fill="none" stroke="#93c5fd" stroke-opacity="0.55" stroke-width="2.5"/>
+    <!-- Inner subtle concert silhouette & light glow -->
+    <g clip-path="url(#clipTile)">
+      <ellipse cx="591" cy="110" rx="460" ry="180" fill="#bae6fd" fill-opacity="0.28"/>
+      <path d="M0,778 L0,715 Q95,680 185,722 Q290,670 390,718 Q505,672 615,720 Q730,668 840,718 Q955,678 1065,722 Q1130,695 1182,712 L1182,778 Z" fill="#60a5fa" fill-opacity="0.16"/>
+    </g>
+
+    <!-- Signature KK Brand Mark (Top-Left, matching owner's logo!) -->
+    <g transform="translate(52, 46)">
+      <rect x="0" y="6" width="22" height="78" rx="11" fill="url(#kkBlueGrad)"/>
+      <path d="M28,45 L62,11 C67,6 75,6 80,11 C85,16 85,24 80,29 L56,45 L80,65 C85,70 85,78 80,83 C75,88 67,88 62,83 L28,49 Z" fill="url(#kkBlueGrad)"/>
+      <path d="M84,45 L118,11 C123,6 131,6 136,11 C141,16 141,24 136,29 L112,45 L136,65 C141,70 141,78 136,83 C131,88 123,88 118,83 L84,49 Z" fill="url(#kkBlueGrad)"/>
+      <use href="#sparkleBlue" transform="translate(148, 8) scale(0.55)"/>
+      <text x="2" y="114" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="22" font-weight="700" fill="#0b2559" letter-spacing="0.5">KK Phone Rental</text>
+    </g>
+
+    <!-- Top-Right LINE Login badge pill -->
+    <rect x="816" y="48" width="316" height="58" rx="29" fill="url(#pillBlue)"/>
+    <text x="974" y="87" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="28" font-weight="700" fill="#ffffff">LINE LOGIN · จองไว</text>
+
+    <!-- Glowing White Icon Orb -->
+    <g transform="translate(591, 290)" filter="url(#orbShadow)">
+      <circle r="136" fill="url(#orbHalo)" stroke="#ffffff" stroke-width="6"/>
+      <!-- Calendar + Check Icon (solid stroke on horizontal/vertical lines avoids zero-bbox SVG gradient issue) -->
+      <rect x="-66" y="-48" width="132" height="114" rx="22" fill="#f0f8ff" stroke="url(#iconGrad)" stroke-width="11"/>
+      <rect x="-66" y="-48" width="132" height="34" rx="16" fill="url(#iconGrad)"/>
+      <rect x="-66" y="-26" width="132" height="14" fill="url(#iconGrad)"/>
+      <rect x="-40" y="-70" width="12" height="32" rx="6" fill="#1d7af3"/>
+      <rect x="28" y="-70" width="12" height="32" rx="6" fill="#1d7af3"/>
+      <polyline points="-26,22 -6,42 32,2" fill="none" stroke="url(#iconGrad)" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Sparkles -->
+    <use href="#sparkleBlue" transform="translate(760, 178) scale(0.58)"/>
+    <use href="#sparkleWhite" transform="translate(418, 224) scale(0.75)"/>
+
+    <!-- Title & Subtitle -->
+    <text x="591" y="544" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="88" font-weight="700" fill="#071b3f">จองคิว</text>
+    <text x="591" y="618" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="40" font-weight="400" fill="#254c80">เช็กคิวว่าง · เลือกรุ่น · ล็อกอิน LINE</text>
+  </g>
+
+  <!-- ==================== TILE 2: ติดต่อแอดมิน (Top-Right) ==================== -->
+  <g transform="translate(1274, 44)" filter="url(#cardShadow)">
+    <rect width="1182" height="778" rx="54" fill="url(#frostedTile)" stroke="#ffffff" stroke-width="5"/>
+    <rect x="3" y="3" width="1176" height="772" rx="51" fill="none" stroke="#93c5fd" stroke-opacity="0.55" stroke-width="2.5"/>
+    <g clip-path="url(#clipTile)">
+      <ellipse cx="591" cy="110" rx="460" ry="180" fill="#bae6fd" fill-opacity="0.24"/>
+      <path d="M0,778 L0,715 Q95,680 185,722 Q290,670 390,718 Q505,672 615,720 Q730,668 840,718 Q955,678 1065,722 Q1130,695 1182,712 L1182,778 Z" fill="#60a5fa" fill-opacity="0.14"/>
+    </g>
+
+    <!-- Glowing White Icon Orb -->
+    <g transform="translate(591, 290)" filter="url(#orbShadow)">
+      <circle r="136" fill="url(#orbHalo)" stroke="#ffffff" stroke-width="6"/>
+      <!-- Dual Chat Bubbles Icon (matching owner's current style!) -->
+      <path d="M-70,-38 C-70,-62 -48,-76 -18,-76 L26,-76 C56,-76 74,-58 74,-34 C74,-10 56,8 26,8 L-26,8 L-58,28 L-52,4 C-64,-5 -70,-20 -70,-38 Z" fill="url(#iconGrad)"/>
+      <circle cx="-30" cy="-34" r="9" fill="#ffffff"/>
+      <circle cx="2" cy="-34" r="9" fill="#ffffff"/>
+      <circle cx="34" cy="-34" r="9" fill="#ffffff"/>
+      <path d="M-6,18 C-6,0 10,-10 34,-10 L58,-10 C80,-10 92,4 92,22 C92,38 82,48 70,54 L76,72 L48,58 L34,58 C10,58 -6,42 -6,18 Z" fill="#e0f2fe" stroke="#1d7af3" stroke-width="7"/>
+      <circle cx="26" cy="24" r="6" fill="#1d7af3"/>
+      <circle cx="46" cy="24" r="6" fill="#1d7af3"/>
+      <circle cx="66" cy="24" r="6" fill="#1d7af3"/>
+    </g>
+
+    <use href="#sparkleBlue" transform="translate(758, 184) scale(0.5)"/>
+    <use href="#sparkleWhite" transform="translate(422, 206) scale(0.7)"/>
+
+    <text x="591" y="544" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="88" font-weight="700" fill="#071b3f">ติดต่อแอดมิน</text>
+    <text x="591" y="618" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="40" font-weight="400" fill="#254c80">สอบถามคิว · ปรึกษาทีมงานโดยตรง</text>
+  </g>
+
+  <!-- ==================== TILE 3: คำถามที่พบบ่อย (Bottom-Left) ==================== -->
+  <g transform="translate(44, 864)" filter="url(#cardShadow)">
+    <rect width="1182" height="778" rx="54" fill="url(#frostedTile)" stroke="#ffffff" stroke-width="5"/>
+    <rect x="3" y="3" width="1176" height="772" rx="51" fill="none" stroke="#93c5fd" stroke-opacity="0.55" stroke-width="2.5"/>
+    <g clip-path="url(#clipTile)">
+      <ellipse cx="591" cy="110" rx="460" ry="180" fill="#bae6fd" fill-opacity="0.24"/>
+      <path d="M0,778 L0,715 Q95,680 185,722 Q290,670 390,718 Q505,672 615,720 Q730,668 840,718 Q955,678 1065,722 Q1130,695 1182,712 L1182,778 Z" fill="#60a5fa" fill-opacity="0.14"/>
+    </g>
+
+    <!-- Glowing White Icon Orb -->
+    <g transform="translate(591, 290)" filter="url(#orbShadow)">
+      <circle r="136" fill="url(#orbHalo)" stroke="#ffffff" stroke-width="6"/>
+      <!-- Question Mark Badge Icon (matching owner's current style!) -->
+      <circle cx="0" cy="0" r="80" fill="url(#iconGrad)"/>
+      <path d="M-24,-24 C-24,-46 -6,-56 10,-56 C28,-56 42,-44 42,-26 C42,-12 32,-4 18,4 C8,10 4,16 4,26" fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round"/>
+      <circle cx="4" cy="48" r="9.5" fill="#ffffff"/>
+    </g>
+
+    <use href="#sparkleBlue" transform="translate(426, 184) scale(0.52)"/>
+    <use href="#sparkleWhite" transform="translate(764, 220) scale(0.72)"/>
+
+    <text x="591" y="544" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="88" font-weight="700" fill="#071b3f">คำถามที่พบบ่อย</text>
+    <text x="591" y="618" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="40" font-weight="400" fill="#254c80">วิธีเช่า · มัดจำ · รับ–คืน · Google Drive</text>
+  </g>
+
+  <!-- ==================== TILE 4: รีวิวร้าน (Bottom-Right) ==================== -->
+  <g transform="translate(1274, 864)" filter="url(#cardShadow)">
+    <rect width="1182" height="778" rx="54" fill="url(#frostedTile)" stroke="#ffffff" stroke-width="5"/>
+    <rect x="3" y="3" width="1176" height="772" rx="51" fill="none" stroke="#93c5fd" stroke-opacity="0.55" stroke-width="2.5"/>
+    <g clip-path="url(#clipTile)">
+      <ellipse cx="591" cy="110" rx="460" ry="180" fill="#bae6fd" fill-opacity="0.28"/>
+      <path d="M0,778 L0,715 Q95,680 185,722 Q290,670 390,718 Q505,672 615,720 Q730,668 840,718 Q955,678 1065,722 Q1130,695 1182,712 L1182,778 Z" fill="#60a5fa" fill-opacity="0.16"/>
+    </g>
+
+    <!-- Hashtag pill badge top-right -->
+    <rect x="826" y="48" width="302" height="58" rx="29" fill="#e0f2fe" stroke="#60a5fa" stroke-width="2.5"/>
+    <text x="977" y="87" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="29" font-weight="700" fill="#0d4db8">#รีวิวkkphone ↗</text>
+
+    <!-- Glowing White Icon Orb -->
+    <g transform="translate(591, 290)" filter="url(#orbShadow)">
+      <circle r="136" fill="url(#orbHalo)" stroke="#ffffff" stroke-width="6"/>
+      <!-- 5-Point Review Star + Sparkle -->
+      <polygon points="0,-78 23,-26 80,-20 36,18 49,74 0,44 -49,74 -36,18 -80,-20 -23,-26" fill="url(#iconGrad)" stroke="#1255cf" stroke-width="4" stroke-linejoin="round"/>
+      <circle cx="0" cy="-2" r="22" fill="#ffffff" fill-opacity="0.22"/>
+    </g>
+
+    <use href="#sparkleBlue" transform="translate(766, 178) scale(0.62)"/>
+    <use href="#sparkleBlue" transform="translate(424, 372) scale(0.45)"/>
+    <use href="#sparkleWhite" transform="translate(432, 198) scale(0.75)"/>
+
+    <text x="591" y="544" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="88" font-weight="700" fill="#071b3f">รีวิวร้าน</text>
+    <text x="591" y="618" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="40" font-weight="400" fill="#254c80">ภาพและรีวิวจริงจากลูกค้าบน X</text>
+  </g>
+</svg>

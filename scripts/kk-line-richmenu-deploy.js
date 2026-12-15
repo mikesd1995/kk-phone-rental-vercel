@@ -4,6 +4,7 @@
 // Safe LINE OA Rich Menu renderer & deployer for KK Phone Rental (@827blnmo).
 // Default mode is --dry-run (renders PNG + validates schema, ZERO external API calls).
 // Pass --list to inspect existing Rich Menus (no disk write), or --apply to create/upload/set default.
+// Pass --v1 to use legacy 3-tile half menu; default is v2 (4-tile brand-matched 2500x1686 menu).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,17 +12,37 @@ const { Resvg } = require('@resvg/resvg-js');
 
 const ROOT = path.resolve(__dirname, '..');
 const RICHMENU_DIR = path.join(ROOT, 'ops', 'line-richmenu');
-const SCHEMA_PATH = path.join(RICHMENU_DIR, 'kk-richmenu-v1.json');
-const SVG_PATH = path.join(RICHMENU_DIR, 'kk-richmenu-v1.svg');
-const PNG_PATH = path.join(RICHMENU_DIR, 'kk-richmenu-v1.png');
+const DEFAULT_VARIANT = 'kk-richmenu-v2';
 
 const MAX_LINE_BYTES = 1024 * 1024; // LINE Messaging API Rich Menu image limit: 1 MB
-const ALLOWED_ORIGIN_HOST = 'kk-phone-rental.vercel.app';
+const ALLOWED_HEIGHTS = new Set([843, 1686]);
+const ALLOWED_URI_RULES = [
+  (u) => u.protocol === 'https:' && u.host === 'kk-phone-rental.vercel.app' && !u.username && !u.password && !u.hash,
+  (u) => u.protocol === 'https:' && u.host === 'x.com' && !u.username && !u.password && !u.hash &&
+    u.pathname === '/hashtag/%E0%B8%A3%E0%B8%B5%E0%B8%A7%E0%B8%B4%E0%B8%A7kkphone' &&
+    (!u.search || u.search === '?src=hashtag_click')
+];
+
+function variantPaths(variant = DEFAULT_VARIANT) {
+  const safe = variant === 'kk-richmenu-v1' ? 'kk-richmenu-v1' : DEFAULT_VARIANT;
+  return {
+    variant: safe,
+    schemaPath: path.join(RICHMENU_DIR, `${safe}.json`),
+    svgPath: path.join(RICHMENU_DIR, `${safe}.svg`),
+    pngPath: path.join(RICHMENU_DIR, `${safe}.png`)
+  };
+}
+
+function isAllowedRichMenuUri(uri) {
+  let parsed;
+  try { parsed = new URL(String(uri || '')); } catch (_) { return false; }
+  return ALLOWED_URI_RULES.some((check) => check(parsed));
+}
 
 function validateSchema(schema) {
   if (!schema || typeof schema !== 'object') throw new Error('Rich Menu schema must be an object');
-  if (!schema.size || schema.size.width !== 2500 || schema.size.height !== 843) {
-    throw new Error('Rich Menu schema must be 2500x843');
+  if (!schema.size || schema.size.width !== 2500 || !ALLOWED_HEIGHTS.has(schema.size.height)) {
+    throw new Error('Rich Menu schema must be 2500x843 or 2500x1686');
   }
   if (typeof schema.selected !== 'boolean') {
     throw new Error('Rich Menu selected must be boolean');
@@ -43,7 +64,7 @@ function validateSchema(schema) {
         !Number.isInteger(b.width) || !Number.isInteger(b.height) ||
         b.width <= 0 || b.height <= 0 || b.x < 0 || b.y < 0 ||
         b.x + b.width > schema.size.width || b.y + b.height > schema.size.height) {
-      throw new Error('Rich Menu area bounds invalid or out of 2500x843 canvas');
+      throw new Error('Rich Menu area bounds invalid or out of canvas');
     }
     const a = area && area.action;
     if (!a || !['uri', 'message', 'postback'].includes(a.type)) {
@@ -56,24 +77,18 @@ function validateSchema(schema) {
     if (a.type === 'message' && !String(a.text || '').trim()) {
       throw new Error('Rich Menu message action requires non-empty text');
     }
-    if (a.type === 'uri') {
-      let parsed;
-      try { parsed = new URL(String(a.uri || '')); } catch (_) {
-        throw new Error(`Rich Menu URI invalid: ${a.uri}`);
-      }
-      if (parsed.protocol !== 'https:' || parsed.host !== ALLOWED_ORIGIN_HOST || parsed.username || parsed.password) {
-        throw new Error(`Rich Menu URI must target https://${ALLOWED_ORIGIN_HOST}/: ${a.uri}`);
-      }
+    if (a.type === 'uri' && !isAllowedRichMenuUri(a.uri)) {
+      throw new Error(`Rich Menu URI not in allowlist: ${a.uri}`);
     }
   }
   return schema;
 }
 
-function loadSchema(schemaPath = SCHEMA_PATH) {
+function loadSchema(schemaPath = variantPaths().schemaPath) {
   return validateSchema(JSON.parse(fs.readFileSync(schemaPath, 'utf8')));
 }
 
-function renderRichMenuPng({ svgPath = SVG_PATH, pngPath = PNG_PATH } = {}) {
+function renderRichMenuPng({ svgPath = variantPaths().svgPath, pngPath = variantPaths().pngPath, expectedHeight } = {}) {
   const svg = fs.readFileSync(svgPath, 'utf8');
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: 2500 },
@@ -81,7 +96,8 @@ function renderRichMenuPng({ svgPath = SVG_PATH, pngPath = PNG_PATH } = {}) {
   });
   const rendered = resvg.render();
   const pngBuffer = rendered.asPng();
-  if (rendered.width !== 2500 || rendered.height !== 843) {
+  if (rendered.width !== 2500 || !ALLOWED_HEIGHTS.has(rendered.height) ||
+      (expectedHeight && rendered.height !== expectedHeight)) {
     throw new Error(`Rendered dimensions mismatch: ${rendered.width}x${rendered.height}`);
   }
   if (pngBuffer.length > MAX_LINE_BYTES) {
@@ -159,6 +175,7 @@ async function applyRichMenu({ token, schema, pngBuffer, fetchImpl = fetch }) {
 
 async function main() {
   const args = new Set(process.argv.slice(2));
+  const paths = variantPaths(args.has('--v1') ? 'kk-richmenu-v1' : DEFAULT_VARIANT);
 
   if (args.has('--list')) {
     const token = String(process.env.LINE_CHANNEL_ACCESS_TOKEN || '').trim();
@@ -168,24 +185,25 @@ async function main() {
     return;
   }
 
-  const schema = loadSchema();
-  const rendered = renderRichMenuPng();
+  const schema = loadSchema(paths.schemaPath);
+  const rendered = renderRichMenuPng({ svgPath: paths.svgPath, pngPath: paths.pngPath, expectedHeight: schema.size.height });
 
   if (args.has('--apply')) {
     const token = String(process.env.LINE_CHANNEL_ACCESS_TOKEN || '').trim();
     const pngBuffer = fs.readFileSync(rendered.pngPath);
     const applied = await applyRichMenu({ token, schema, pngBuffer });
-    console.log(JSON.stringify({ mode: 'apply', ...rendered, ...applied }, null, 2));
+    console.log(JSON.stringify({ mode: 'apply', variant: paths.variant, ...rendered, ...applied }, null, 2));
     return;
   }
 
   console.log(JSON.stringify({
     mode: 'dry-run',
+    variant: paths.variant,
     schema_name: schema.name,
     chat_bar_text: schema.chatBarText,
     areas: schema.areas.map(a => ({ label: a.action.label, type: a.action.type, target: a.action.uri || a.action.text })),
     rendered,
-    next_step: 'Run with LINE_CHANNEL_ACCESS_TOKEN=... node scripts/kk-line-richmenu-deploy.js --apply OR upload ops/line-richmenu/kk-richmenu-v1.png in manager.line.biz'
+    next_step: `Run with LINE_CHANNEL_ACCESS_TOKEN=... node scripts/kk-line-richmenu-deploy.js --apply OR upload ops/line-richmenu/${paths.variant}.png in manager.line.biz`
   }, null, 2));
 }
 
@@ -197,6 +215,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  variantPaths,
+  isAllowedRichMenuUri,
   validateSchema,
   loadSchema,
   renderRichMenuPng,

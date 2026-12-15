@@ -19,8 +19,8 @@ test('AG-17 Storefront Next-14d quick-filter sits outside sticky shell, fixes 39
   const headingIdx = html.indexOf('class="v3-events-heading"');
   assert.ok(shellIdx > 0 && quickIdx > shellIdx && headingIdx > quickIdx, 'quick-filter row must sit between browse-controls-shell and events heading');
   assert.match(html, /id="soon-filter-btn"[^>]*aria-pressed="false"/);
-  assert.match(html, /kk-storefront-polish-20261209\.css\?v=20261215-ag19/);
-  assert.match(html, /script\.js\?v=first-visit-terms-20261111-phase2-ux-pro-20261215-ag20/);
+  assert.match(html, /kk-storefront-polish-20261209\.css\?v=20261216-ag21/);
+  assert.match(html, /script\.js\?v=first-visit-terms-20261111-phase2-ux-pro-20261216-ag21/);
 
   // Script supports ?soon=1, ?filter=soon, composable filtering, clearBrowseFilters reset, and TH/EN labels
   assert.match(scriptSrc, /var soonOnly = REQUESTED_SOON==="1" \|\| REQUESTED_SOON==="true" \|\| REQUESTED_FILTER==="soon";/);
@@ -289,19 +289,23 @@ test('AG-20 LINE OA Rich Menu schema/PNG spec + negative guards, Customer Auth p
 
   const schema = richMenu.loadSchema();
   assert.equal(schema.size.width, 2500);
-  assert.equal(schema.size.height, 843);
+  assert.equal(schema.size.height, 1686);
   assert.ok(schema.chatBarText.length >= 1 && schema.chatBarText.length <= 14);
-  assert.equal(schema.areas.length, 3);
-  assert.equal(schema.areas[0].action.uri, 'https://kk-phone-rental.vercel.app/');
-  assert.equal(schema.areas[1].action.text, 'เช็คสถานะ');
-  assert.equal(schema.areas[2].action.uri, 'https://kk-phone-rental.vercel.app/portal/');
+  assert.equal(schema.areas.length, 4);
+  assert.equal(schema.areas[0].action.uri, 'https://kk-phone-rental.vercel.app/?login=1');
+  assert.equal(schema.areas[1].action.text, 'ติดต่อแอดมิน');
+  assert.equal(schema.areas[2].action.text, 'คำถามที่พบบ่อย');
+  assert.equal(schema.areas[3].action.uri, 'https://x.com/hashtag/%E0%B8%A3%E0%B8%B5%E0%B8%A7%E0%B8%B4%E0%B8%A7kkphone?src=hashtag_click');
+  assert.equal(richMenu.isAllowedRichMenuUri('https://x.com/hashtag/other'), false);
+  assert.equal(richMenu.isAllowedRichMenuUri('https://x.com/evil'), false);
+  assert.equal(richMenu.isAllowedRichMenuUri('https://x.com/hashtag/%E0%B8%A3%E0%B8%B5%E0%B8%A7%E0%B8%B4%E0%B8%A7kkphone?evil=1'), false);
   for (const area of schema.areas) {
     assert.ok(area.action.label.length >= 1 && area.action.label.length <= 20);
   }
 
   // Negative schema guards: >14 chatBarText, bad URI host, non-integer bounds
   assert.throws(() => richMenu.validateSchema({ ...schema, chatBarText: '123456789012345' }), /14-char/);
-  assert.throws(() => richMenu.validateSchema({ ...schema, areas: [{ bounds: { x: 0, y: 0, width: 100, height: 100 }, action: { type: 'uri', label: 'Evil', uri: 'https://evil.example.com/' } }] }), /target https:\/\//);
+  assert.throws(() => richMenu.validateSchema({ ...schema, areas: [{ bounds: { x: 0, y: 0, width: 100, height: 100 }, action: { type: 'uri', label: 'Evil', uri: 'https://evil.example.com/' } }] }), /allowlist/);
   assert.throws(() => richMenu.validateSchema({ ...schema, areas: [{ bounds: { x: '0', y: 0, width: 100, height: 100 }, action: { type: 'message', label: 'Bad', text: 'hi' } }] }), /bounds/);
 
   // Negative applyRichMenu guards: missing token + partial failure triggers DELETE cleanup
@@ -320,11 +324,11 @@ test('AG-20 LINE OA Rich Menu schema/PNG spec + negative guards, Customer Auth p
   }), /richmenu-orphan-1 \(cleanup=true\)/);
   assert.ok(calls.some(c => c.startsWith('DELETE https://api.line.me/v2/bot/richmenu/richmenu-orphan-1')));
 
-  const pngPath = path.join(ROOT, 'ops', 'line-richmenu', 'kk-richmenu-v1.png');
+  const pngPath = path.join(ROOT, 'ops', 'line-richmenu', 'kk-richmenu-v2.png');
   const buf = fs.readFileSync(pngPath);
   assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.equal(buf.readUInt32BE(16), 2500);
-  assert.equal(buf.readUInt32BE(20), 843);
+  assert.equal(buf.readUInt32BE(20), 1686);
   assert.ok(buf.length <= richMenu.MAX_LINE_BYTES);
 
   // Customer Auth preflight positive + negative parity checks
@@ -359,4 +363,30 @@ test('AG-20 LINE OA Rich Menu schema/PNG spec + negative guards, Customer Auth p
     env: { KK_X_CLIENT_ID: 'cid123', KK_X_OAUTH_SCOPES: 'tweet.read tweet.write users.read offline.access' }
   }));
   assert.equal(customUrl.searchParams.get('scope'), 'tweet.read tweet.write users.read offline.access');
+});
+
+test('AG-21 Front-door Storefront LINE Login button, non-blocking frontDoorLineLoginEnabled, ?login=1 auto-start, and LINE Smart FAQ trigger', () => {
+  const cfg = fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8');
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const scriptSrc = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+  const polishCss = fs.readFileSync(path.join(ROOT, 'assets', 'kk-storefront-polish-20261209.css'), 'utf8');
+  const faq = require(path.join(ROOT, 'server', 'line-booking-faq.js'));
+
+  assert.match(cfg, /customerLoginEnabled:\s*false/);
+  assert.match(cfg, /frontDoorLineLoginEnabled:\s*true/);
+  assert.match(html, /id="hero-line-login-btn" href="\/api\/kk-customer-auth\?action=start"/);
+  assert.match(scriptSrc, /function syncFrontDoorLineLogin\(\)/);
+  assert.match(scriptSrc, /function renderFrontDoorLineLogin\(\)/);
+  assert.match(scriptSrc, /REQUESTED_AUTO_LOGIN/);
+  assert.match(polishCss, /html \.v3-hero-actions \.v3-line-login\{[\s\S]*?box-sizing:border-box!important;[\s\S]*?min-height:44px!important;/);
+  assert.match(polishCss, /html\[data-theme="dark"\] \.v3-header \.header-portal-btn\.is-line-login:hover\{[\s\S]*?background:#05b34c!important;/);
+
+  const faqMatch = faq.matchFaqQuery('คำถามที่พบบ่อย');
+  assert.ok(faqMatch && faqMatch.topicId === 'howto' && faqMatch.lang === 'th');
+  const faqEn = faq.matchFaqQuery('FAQ');
+  assert.ok(faqEn && faqEn.topicId === 'howto' && faqEn.lang === 'en');
+  // Negative guards: never intercept booking drafts, booking IDs, or admin handoff
+  assert.equal(faq.matchFaqQuery('ติดต่อแอดมิน'), null);
+  assert.equal(faq.matchFaqQuery('BK-20261217-003'), null);
+  assert.equal(faq.matchFaqQuery('สนใจเช่ามือถือ งาน: Concert'), null);
 });

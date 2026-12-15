@@ -4,9 +4,10 @@
 window.KK_CONFIG = {
   appVersion:    "v16.7.0_CRM_PRO_PHASE3_9_5_4_BOOKING_STOCK_RESERVATION_FIX",
   expectedAdminApiVersion: "v16.6.2_LINE_AUDITED",
-  // Public opt-in only. Enable on a separately approved isolated carrier after
-  // its LINE Login, callback, session/consent and server flags are verified.
+  // Keep mandatory pre-browse Terms gate browser-only so casual browsing & Preview never hard-lock;
+  // expose non-blocking front-door LINE Login CTA directly on Storefront via frontDoorLineLoginEnabled.
   customerLoginEnabled: false,
+  frontDoorLineLoginEnabled: true,
   siteUrl:       "https://kk-phone-rental.vercel.app/",
 
   webSheetName:  "08_Web_Ready",

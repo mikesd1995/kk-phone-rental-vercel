@@ -563,10 +563,43 @@ tasks:
       - Customer Auth preflight mirrors api/kk-customer-auth.js & server/kk-customer-auth-store.js 1:1 with zero secret printing; non-secret KK_LINE_LOGIN_CALLBACK_URL & KK_CUSTOMER_AUTH_MIGRATION_VERIFIED=true pre-staged in Vercel while login remains default-OFF
       - X OAuth2 supports optional KK_X_OAUTH_SCOPES override preserving DEFAULT_SCOPES & PKCE S256
       - Independent Code Review VERDICT: ACCEPTABLE (0 P0/P1/P2), full regression PASS, Vercel READY + Main Regression CI success
-    test_evidence: "585 syntax checks OK; 3,361/3,361 full regression PASS (3,332 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0/P1/P2)"
+    test_evidence: "585 syntax checks OK; 3,361/3,361 full regression PASS (3,332 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0/P1/P2); Production 8d75156 (dpl_5wkjN6xbh66CGWNUzsmBDhzxVqXH) & Customer LINE Login activation (dpl_CxguXHcHsqLYeiwvUoZywGExvKuk) verified live"
+    commit_sha: 8d7515686f60f9bbfeaf1332e1fc943ad29dbb62
     review_status: ACCEPTABLE
-    last_updated: 2026-12-16T01:23:00+07:00
-    next_action: Push to main, verify Vercel READY + Main Regression CI success, and provide owner activation instructions for X Developer Callback URI, LINE Login Channel 3 values, Rich Menu apply, and GA4 ID
+    last_updated: 2026-12-16T02:35:00+07:00
+    next_action: None (verified live on Production)
+
+  - task_id: AG-21
+    title: Front-door Storefront LINE Login CTA (non-blocking frontDoorLineLoginEnabled + ?login=1 auto-start), brand-matched 4-tile LINE OA Rich Menu v2 (2500x1686 PNG) with #รีวิวkkphone, and ฿0 LINE Smart FAQ trigger for คำถามที่พบบ่อย
+    priority: P1
+    assigned_agent: antigravity
+    status: DONE
+    branch: feat/kk-product-excellence-wave-20261215
+    worktree: kk-product-excellence-wave-20261215
+    owned_files:
+      - config.js
+      - index.html
+      - script.js
+      - assets/kk-storefront-polish-20261209.css
+      - server/line-booking-faq.js
+      - ops/line-richmenu/kk-richmenu-v2.json
+      - ops/line-richmenu/kk-richmenu-v2.svg
+      - ops/line-richmenu/kk-richmenu-v2.png
+      - scripts/kk-line-richmenu-deploy.js
+      - tests/kk-product-excellence-wave-20261215.test.js
+      - docs/KK_PRODUCT_EXCELLENCE_BACKLOG.md
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Storefront displays prominent non-blocking LINE Login CTA (#hero-line-login-btn & #header-portal-btn) on mobile & desktop without locking casual browsing or Preview/localhost; switches automatically to ✓ คิวของฉัน -> /portal/ when signed in
+      - ?login=1 (from Rich Menu Tile 1) auto-redirects guest users to /api/kk-customer-auth?action=start while stripping ?login=1 to prevent back-button loops
+      - Brand-matched 4-tile LINE OA Rich Menu v2 (2500x1686, 784 KB <= 1 MB, sky-blue frosted-glass KK aesthetic) visually verified with strict URI allowlist and 14/20-char LINE API limits
+      - LINE Smart FAQ matches คำถามที่พบบ่อย / FAQ at ฿0 without intercepting booking drafts, booking IDs, or ติดต่อแอดมิน
+      - Pre-impl storefront_ux_review RECORDED, post-impl storefront_visual_qa PASS, Independent Review VERDICT: ACCEPTABLE (0 P0-P2), full regression PASS, Vercel READY + Main Regression CI success
+    test_evidence: "585 syntax checks OK; 3,362/3,362 full regression PASS (3,333 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0-P2); storefront_ux_review RECORDED & storefront_visual_qa PASS"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-16T02:55:00+07:00
+    next_action: Push to main, verify Vercel READY + Main Regression CI success + live HTTP readback
 ```
 
 ---

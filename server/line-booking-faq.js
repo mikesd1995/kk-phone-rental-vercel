@@ -67,8 +67,8 @@ const FAQ_TOPICS = [
   },
   {
     id: 'howto',
-    th: /(?:เช่ายังไง|จองยังไง|วิธีเช่า|วิธีจอง|ขั้นตอนการเช่า|ขั้นตอนการจอง)/u,
-    en: /\b(?:how\s+to\s+rent|how\s+to\s+book|booking\s+steps|how\s+does\s+it\s+work)\b/i,
+    th: /(?:เช่ายังไง|จองยังไง|วิธีเช่า|วิธีจอง|ขั้นตอนการเช่า|ขั้นตอนการจอง|คำถามที่พบบ่อย|คำถามยอดฮิต|ถามตอบ)/u,
+    en: /\b(?:how\s+to\s+rent|how\s+to\s+book|booking\s+steps|how\s+does\s+it\s+work|faq|frequently\s+asked)\b/i,
     replyTh: '📱 วิธีเช่ามือถือกับ KK Phone Rental (3 ขั้นตอนง่ายๆ)\n1. เปิดหน้าเว็บเลือกงานคอนเสิร์ต/แฟนมีทที่ต้องการ\n2. เลือกรุ่นมือถือ/แพ็กเกจเลนส์ แล้วกด “จองเลย” เพื่อส่งข้อความจองใน LINE นี้\n3. รอร้านยืนยันคิว แล้วนัดรับ-คืนและชำระเงินที่หน้างานได้เลยค่ะ\n\nเลือกงานและเช็กคิวว่าง:\n' + STOREFRONT_TH,
     replyEn: '📱 How to Rent (3 Easy Steps)\n1. Open our storefront and pick your concert or fan meeting.\n2. Choose your phone/lens package and tap “Book now” to send your request here on LINE.\n3. Wait for confirmation, then pick up, pay, and return right at the venue.\n\nBrowse events & availability:\n' + STOREFRONT_EN
   },

@@ -470,6 +470,7 @@ function applyPublicLegalLanguage(){
     var node=document.querySelector(entry[0]);
     if(node)node.textContent=entry[1];
   });
+  if(typeof renderFrontDoorLineLogin==="function") renderFrontDoorLineLogin();
   var termsRoute=isEn?"/en/terms/":"/terms/";
   var privacyRoute=isEn?"/en/privacy/":"/privacy/";
   var terms=document.getElementById("kk-footer-terms-link");
@@ -2181,8 +2182,95 @@ function clearBrowseFilters(){
 window.addEventListener("error",function(e){track("client_error",{surface:"storefront",message:String(e&&e.message||"unknown").slice(0,120)});});
 window.addEventListener("unhandledrejection",function(e){track("client_error",{surface:"storefront",message:String(e&&e.reason&&e.reason.message||e&&e.reason||"promise").slice(0,120)});});
 
+var frontDoorLoginFlag = Boolean(APP && (APP.frontDoorLineLoginEnabled === true || APP.customerLoginEnabled === true));
+var frontDoorAuthState = frontDoorLoginFlag ? "guest" : "fallback";
+var REQUESTED_AUTO_LOGIN = String(URL_PARAMS.get("login") || "").trim().toLowerCase() === "1";
+function renderFrontDoorLineLogin(){
+  var isEn = currentLang === "en";
+  var heroBtn = document.getElementById("hero-line-login-btn");
+  var headerBtn = document.getElementById("header-portal-btn");
+  if(frontDoorAuthState === "authenticated"){
+    if(heroBtn){
+      heroBtn.href = "/portal/";
+      heroBtn.textContent = isEn ? "✓ My Bookings" : "✓ คิวของฉัน";
+      heroBtn.classList.add("is-signed-in");
+      heroBtn.classList.remove("is-line-login");
+    }
+    if(headerBtn){
+      headerBtn.href = "/portal/";
+      headerBtn.textContent = isEn ? "✓ My Bookings" : "✓ คิวของฉัน";
+      headerBtn.classList.add("is-signed-in");
+      headerBtn.classList.remove("is-line-login");
+    }
+    return;
+  }
+  if(frontDoorAuthState === "guest"){
+    if(heroBtn){
+      heroBtn.href = "/api/kk-customer-auth?action=start";
+      heroBtn.textContent = isEn ? "LINE Login" : "เข้าสู่ระบบ LINE";
+      heroBtn.classList.add("is-line-login");
+      heroBtn.classList.remove("is-signed-in");
+    }
+    if(headerBtn){
+      headerBtn.href = "/api/kk-customer-auth?action=start";
+      headerBtn.textContent = isEn ? "LINE Login" : "เข้าสู่ระบบ LINE";
+      headerBtn.classList.add("is-line-login");
+      headerBtn.classList.remove("is-signed-in");
+    }
+    return;
+  }
+  if(heroBtn){
+    heroBtn.href = "/portal/";
+    heroBtn.textContent = isEn ? "My Bookings" : "เช็กคิว";
+    heroBtn.classList.remove("is-line-login","is-signed-in");
+  }
+  if(headerBtn){
+    headerBtn.href = "/portal/";
+    headerBtn.textContent = isEn ? "My Bookings" : "เช็กคิว";
+    headerBtn.classList.remove("is-line-login","is-signed-in");
+  }
+}
+function clearAutoLoginParam(){
+  try{
+    var u = new URL(window.location.href);
+    if(u.searchParams.has("login")){
+      u.searchParams.delete("login");
+      window.history.replaceState(null,"",u.toString());
+    }
+  }catch(_){}
+}
+function syncFrontDoorLineLogin(){
+  if(!frontDoorLoginFlag){
+    frontDoorAuthState = "fallback";
+    renderFrontDoorLineLogin();
+    return;
+  }
+  renderFrontDoorLineLogin();
+  if(typeof window === "undefined" || typeof window.fetch !== "function") return;
+  window.fetch("/api/kk-customer-auth?action=session", {
+    method: "GET", credentials: "same-origin", cache: "no-store",
+    headers: { Accept: "application/json" }
+  }).then(function(r){
+    if(!r.ok) throw new Error("AUTH_DISABLED");
+    return r.json();
+  }).then(function(data){
+    frontDoorAuthState = (data && data.authenticated === true) ? "authenticated" : "guest";
+    renderFrontDoorLineLogin();
+    if(REQUESTED_AUTO_LOGIN){
+      clearAutoLoginParam();
+      if(frontDoorAuthState === "guest"){
+        window.location.assign("/api/kk-customer-auth?action=start");
+      }
+    }
+  }).catch(function(){
+    frontDoorAuthState = "fallback";
+    renderFrontDoorLineLogin();
+  });
+}
+
 document.addEventListener("DOMContentLoaded",function(){
   initGa4(APP);
+  syncFrontDoorLineLogin();
   bindThemeToggle();
   bindLanguageSwitch();
   applyStaticLanguage();
