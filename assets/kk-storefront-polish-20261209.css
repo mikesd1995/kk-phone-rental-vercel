@@ -50,6 +50,9 @@ html[data-theme="dark"] .status-filter-bar .month-select{
   html .status-filter-bar{
     grid-template-columns:minmax(108px,32fr) 22fr 20fr 26fr!important;
   }
+  html[lang="en"] .status-filter-bar{
+    grid-template-columns:minmax(126px,36fr) 19fr 23fr 22fr!important;
+  }
   html .status-filter-bar .month-select{
     padding:0 26px 0 11px!important;
     background-position:right 9px center!important;
@@ -1067,9 +1070,10 @@ html .faq-overlay .modal-close{
     min-height:44px!important;
   }
 }
-@media(max-width:359px){
+@media(max-width:480px){
   html .kk-modal-quick-customer{
     grid-template-columns:1fr!important;
+    gap:7px!important;
   }
 }
 
@@ -1210,24 +1214,26 @@ html[data-theme="dark"] .v3-header .theme-toggle:hover{
   }
 }
 
-/* 13d. Compact Frosted Sticky Search & Filter Toolbar (Desktop + Mobile) */
+/* 13d. Compact Frosted Sticky Search & Filter Toolbar (Desktop + Mobile, flush top — zero peek gap) */
 html .browse-controls-shell{
   position:sticky!important;
-  top:10px!important;
+  top:0!important;
   z-index:35!important;
-  padding:8px 10px!important;
+  padding:10px 12px!important;
   margin:0 0 24px!important;
-  border-radius:20px!important;
+  border-radius:0 0 20px 20px!important;
   border:1px solid rgba(15,23,42,.08)!important;
-  background:rgba(255,255,255,.88)!important;
+  border-top:0!important;
+  background:rgba(255,255,255,.92)!important;
   backdrop-filter:blur(16px) saturate(140%)!important;
   -webkit-backdrop-filter:blur(16px) saturate(140%)!important;
   box-shadow:0 12px 32px -12px rgba(15,23,42,.12),0 2px 6px rgba(15,23,42,.04)!important;
 }
 html[data-theme="dark"] .browse-controls-shell{
   border-color:rgba(148,163,184,.16)!important;
-  background:rgba(9,22,40,.86)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 16px 36px -12px rgba(2,6,23,.68)!important;
+  border-top-color:transparent!important;
+  background:rgba(9,22,40,.92)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 16px 36px -12px rgba(2,6,23,.72)!important;
 }
 @media(min-width:701px){
   html .browse-controls-shell{
@@ -1345,36 +1351,69 @@ html[data-theme="dark"] .browse-controls-shell{
   }
 }
 
-/* 13f. Dark Mode Poster Frame & Status Badges (No stark white bars/pills) */
+/* 13f. Dark & Light Mode Poster Frame & High-Contrast Status Badges (No stark white bars/washed pills) */
+html .poster-img-wrap.poster-has-image::before{
+  filter:blur(22px) saturate(1.05) brightness(.88)!important;
+  opacity:.72!important;
+}
+html .status-badge{
+  background:rgba(255,255,255,.94)!important;
+  color:#0f172a!important;
+  -webkit-text-fill-color:#0f172a!important;
+  border:1px solid rgba(15,23,42,.10)!important;
+  box-shadow:0 6px 16px rgba(15,23,42,.14)!important;
+}
+html .status-badge.soon,
+html .status-badge.today{
+  background:#1677ff!important;
+  color:#ffffff!important;
+  -webkit-text-fill-color:#ffffff!important;
+  border:1px solid rgba(255,255,255,.28)!important;
+  box-shadow:0 6px 18px rgba(22,119,255,.36)!important;
+}
+html .status-badge.full{
+  background:#be123c!important;
+  color:#ffffff!important;
+  -webkit-text-fill-color:#ffffff!important;
+  border:1px solid rgba(255,255,255,.22)!important;
+}
 html[data-theme="dark"] .poster-img-wrap{
   background:#071324!important;
 }
 html[data-theme="dark"] .poster-img-wrap.poster-has-image{
   background:#071324!important;
 }
+html[data-theme="dark"] .poster-img-wrap.poster-has-image::before{
+  filter:blur(24px) saturate(1.15) brightness(.24)!important;
+  opacity:.86!important;
+}
 html[data-theme="dark"] .poster-img-wrap.poster-has-image::after{
-  background:linear-gradient(180deg,rgba(6,17,31,.26) 0%,rgba(6,17,31,.10) 45%,rgba(6,17,31,.42) 100%)!important;
+  background:linear-gradient(180deg,rgba(6,17,31,.42) 0%,rgba(6,17,31,.26) 50%,rgba(6,17,31,.62) 100%)!important;
 }
 html[data-theme="dark"] .poster-placeholder{
   background:linear-gradient(180deg,#0f223b 0%,#091628 100%)!important;
   color:#8fa3bc!important;
 }
 html[data-theme="dark"] .status-badge{
-  background:rgba(9,22,40,.84)!important;
-  color:#f1f5f9!important;
-  border:1px solid rgba(255,255,255,.16)!important;
-  box-shadow:0 6px 16px rgba(2,6,23,.45)!important;
+  background:rgba(9,22,40,.94)!important;
+  color:#f8fafc!important;
+  -webkit-text-fill-color:#f8fafc!important;
+  border:1px solid rgba(255,255,255,.20)!important;
+  box-shadow:0 6px 18px rgba(2,6,23,.55)!important;
 }
 html[data-theme="dark"] .status-badge.full{
-  background:rgba(190,24,60,.88)!important;
-  color:#fff1f2!important;
-  border-color:rgba(253,164,175,.28)!important;
+  background:#be123c!important;
+  color:#ffffff!important;
+  -webkit-text-fill-color:#ffffff!important;
+  border-color:rgba(253,164,175,.32)!important;
 }
 html[data-theme="dark"] .status-badge.soon,
 html[data-theme="dark"] .status-badge.today{
-  background:rgba(22,119,255,.88)!important;
+  background:#1677ff!important;
   color:#ffffff!important;
-  border-color:rgba(147,197,253,.35)!important;
+  -webkit-text-fill-color:#ffffff!important;
+  border-color:rgba(147,197,253,.40)!important;
+  box-shadow:0 6px 18px rgba(22,119,255,.42)!important;
 }
 
 /* 13g. Waitlist Event Cards: Remove Redundant Duplicate Line & Orphan Word */
