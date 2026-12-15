@@ -164,24 +164,32 @@ tasks:
     next_action: Run authenticated pass once owner provides active session / PIN login in browser
 
   - task_id: AG-06
-    title: Phase 7 — AI Content Studio & Approval UI Frontend
+    title: Phase 7 — AI Content Studio & Approval UI Frontend + Authenticated Admin Growth Queue API Contract
     priority: P2
     assigned_agent: antigravity
-    status: BLOCKED
-    branch: ""
-    worktree: ""
+    status: RELEASE_READY
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
     owned_files:
-      - admin/**
-    dependencies:
-      - CX-01
-    blocked_by:
-      - Requires finalized authenticated Admin API contract with Codex for listing/approving/editing/retrying Supabase kk_growth_queue items (currently operated via Telegram Command Center)
+      - server/kk-growth-admin-studio.js
+      - api/kk-telegram-growth.js
+      - server/admin-session.js
+      - admin/session-bridge.js
+      - admin/index.html
+      - admin/growth-studio.css
+      - admin/growth-studio.js
+      - tests/kk-growth-admin-studio.test.js
+      - tests/kk-growth-admin-studio-ui.test.js
+    dependencies: []
+    blocked_by: []
     acceptance_criteria:
-      - Event selection, AI post/image preview, edit, Approve/Reject queue, schedule, retry, zero auto-publish bypass
-    test_evidence: "Verified /api/kk-telegram-growth?mode=health ok:true (all 4 integrations configured); no admin web approval UI contract exposed yet"
-    review_status: NOT_STARTED
-    last_updated: 2026-12-15T14:00:00+07:00
-    next_action: Align Admin Growth Studio API contract with Codex after CX-01 closes
+      - Event selection, AI post/image 1080x1350 preview, edit with 280 weighted-char counter, schedule, Approve/Reject queue, retry -> pending only, zero auto-publish bypass
+      - Fail-closed Admin session auth + same-origin CSRF check on POST /api/kk-telegram-growth?mode=admin (0 new Vercel serverless functions, 10/12 preserved)
+      - Atomic execution lock, Emergency Pause fail-closed, pre-publish live revalidation, and post-publish receipt protection
+    test_evidence: "12/12 new AG-06 API/UI/security tests PASS + full regression + independent review follow-up verified"
+    review_status: PENDING_RECHECK
+    last_updated: 2026-12-15T14:46:00+07:00
+    next_action: Re-verify full regression & independent code review ACCEPTABLE, then await owner approval to commit/deploy
 
   - task_id: AG-07
     title: Frontend technical debt wave 1 — remove 27KB orphaned legacy CSS, bound early-feed abort timeout (12s->8s), add Dark Mode & focus-visible to admin-login.css, add consistent storefront focus-visible rings

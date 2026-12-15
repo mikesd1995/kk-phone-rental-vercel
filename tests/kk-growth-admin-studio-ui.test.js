@@ -93,6 +93,7 @@ function createStudioDom(fetchImpl) {
     document,
     fetch: fetchImpl,
     sessionStorage: { getItem: () => '__SESSION__' },
+    URL,
     Intl,
     Date,
     Number,
@@ -127,8 +128,10 @@ test('AG-06 Admin HTML integrates Growth Studio tab cleanly while preserving CSP
   const studioSlice = html.slice(startIdx, endIdx);
   assert.doesNotMatch(studioSlice, /\son[a-z]+\s*=/i, 'Zero inline event handlers allowed in Growth Studio HTML');
   assert.doesNotMatch(studioSlice, /<script/i, 'Zero inline script tags allowed in Growth Studio HTML');
-  // Verify dark mode tokens and 44px touch targets in CSS
+  // Verify dark mode tokens, [hidden] override, and 44px touch targets in CSS
   assert.match(css, /:root\[data-admin-theme="dark"\]/);
+  assert.match(css, /#tab-growth-studio \[hidden\]/);
+  assert.match(css, /#growthApproveDialog \.btn/);
   assert.match(css, /min-height:\s*44px/);
   // Verify AdminSecurity resolves new static files cleanly inside ADMIN_ROOT
   assert.ok(AdminSecurity._test.resolveAdminFile('growth-studio.js'));
@@ -252,4 +255,49 @@ test('AG-06 UI enforces two-step explicit approval dialog (zero auto-publish byp
   assert.equal(pubCalls[0].body.confirm_publish, true);
   assert.equal(pubCalls[0].body.id, sampleItem.id);
   assert.equal(map.get('growthPublishedLink').href, 'https://x.com/KK_PhoneRental/status/987654321');
+});
+
+test('AG-06 UI client-side XSS URL guard rejects javascript: links and unsaved lang/template disables approve', async () => {
+  const sampleItem = {
+    id: '22222222-2222-4222-8222-222222222222',
+    kind: 'promo_x',
+    status: 'pending',
+    event_id: 'EVT-20270214-XSS',
+    event_name: 'XSS GUARD SHOW',
+    event_date: '2027-02-14',
+    lang: 'th',
+    template_style: 'canva',
+    caption_text: 'ปลอดภัย 100%',
+    x_post_url: 'javascript:alert(1)',
+    card_preview_url: 'javascript:alert(2)',
+    can_edit: true,
+    can_schedule: true,
+    can_approve_publish: true,
+    can_reject: true,
+    can_retry: false,
+    audit_trail: []
+  };
+  const { sandbox, map } = createStudioDom(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ok: true,
+      status: { supabase_configured: true, supabase_reachable: true, paused: false },
+      counts: { total: 1, pending: 1 },
+      queue: [sampleItem],
+      events: []
+    })
+  }));
+
+  await sandbox.window.KKGrowthStudio.reload();
+  assert.equal(map.get('growthPublishedLinkWrap').hidden, true);
+  assert.equal(map.get('growthPublishedLink').getAttribute('href'), null);
+  assert.equal(map.get('growthCardPreviewImg').hidden, true);
+  assert.equal(map.get('growthCardFullLink').hidden, true);
+
+  // Changing language dropdown without saving must disable Approve
+  assert.equal(map.get('growthApproveBtn').disabled, false);
+  map.get('growthEditLang').value = 'en';
+  map.get('growthEditLang').dispatch('change');
+  assert.equal(map.get('growthApproveBtn').disabled, true);
 });

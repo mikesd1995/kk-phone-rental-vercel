@@ -67,6 +67,22 @@ function buildCardPreviewUrl(item) {
   return `/api/kk-telegram-growth?mode=card&event_id=${encodeURIComponent(eventId)}&lang=${lang}&template=${tpl}`;
 }
 
+function safeXPostUrl(value) {
+  const raw = text(value);
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'x.com' && host !== 'www.x.com' && host !== 'twitter.com' && host !== 'www.twitter.com') {
+      return null;
+    }
+    return parsed.toString();
+  } catch (_) {
+    return null;
+  }
+}
+
 function sanitizeQueueItem(row, nowMs = Date.now()) {
   if (!row || typeof row !== 'object') return null;
   const meta = (row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta)) ? row.meta : {};
@@ -106,7 +122,7 @@ function sanitizeQueueItem(row, nowMs = Date.now()) {
     x_char_limit: X_WEIGHTED_CHAR_LIMIT,
     scheduled_for: text(row.scheduled_for) || null,
     x_post_id: text(row.x_post_id) || null,
-    x_post_url: text(row.x_post_url) || null,
+    x_post_url: safeXPostUrl(row.x_post_url),
     published_event_id: text(row.published_event_id) || null,
     error_message: text(row.error_message) || null,
     created_at: text(row.created_at) || null,
@@ -292,6 +308,9 @@ async function handleAdminAction(payload = {}, options = {}) {
         statusObj.pause_updated_at = pauseState.updated_at;
         statusObj.pause_uncertain = Boolean(pauseState.uncertain);
       } catch (err) {
+        statusObj.paused = true;
+        statusObj.pause_uncertain = true;
+        statusObj.pause_reason = 'QUEUE_READ_FAILED';
         queueError = {
           code: text(err && err.code) || 'QUEUE_READ_FAILED',
           message: text(err && err.message).slice(0, 180)
@@ -680,11 +699,13 @@ async function handleAdminAction(payload = {}, options = {}) {
       });
     }
 
+    let pub;
+    let captionToPost = captionToCheck;
     try {
       const isCalendar = Boolean(existing.meta && existing.meta.card_type === 'weekly_calendar');
       const liveCand = recheck.live || null;
       const freshCalEvents = recheck.calendar_events || (existing.meta && existing.meta.calendar_events) || [];
-      const captionToPost = (isCalendar && Array.isArray(recheck.calendar_events) && recheck.calendar_events.length && !(existing.meta && existing.meta.owner_custom_caption === true))
+      captionToPost = (isCalendar && Array.isArray(recheck.calendar_events) && recheck.calendar_events.length && !(existing.meta && existing.meta.owner_custom_caption === true))
         ? XPublisher.buildWeeklyCalendarCaption(freshCalEvents, { lang: safeLang(existing.lang), variantIndex: safeVariant(existing.variant_index) })
         : captionToCheck;
 
@@ -709,45 +730,77 @@ async function handleAdminAction(payload = {}, options = {}) {
             fetchImpl
           });
 
-      const pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl });
-      const saved = await store.updateById(existing.id, {
-        status: 'published',
-        caption_text: captionToPost,
-        x_post_id: pub.post_id,
-        x_post_url: pub.post_url,
-        error_message: null,
-        meta: withMetaPatch(claimed.meta, 'ADMIN_STUDIO_X_PUBLISHED_VERIFIED', {
-          executing_lock: null,
-          lifecycle_state: 'COMPLETED',
-          media_attached: Boolean(pub.media_attached),
-          conflict_code: null,
-          conflict_reason: null
-        }, { actor: 'admin_web_studio', post_id: pub.post_id })
-      });
-
-      return okResult({
-        action,
-        post_id: pub.post_id,
-        post_url: pub.post_url,
-        media_attached: Boolean(pub.media_attached),
-        item: sanitizeQueueItem(saved || existing, nowMs)
-      });
+      pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl });
     } catch (err) {
       const errMsg = text(err && err.message).slice(0, 240);
       const isOAuthErr = /oauth|refresh|401|unauthorized|token/i.test(errMsg);
-      const saved = await store.updateById(existing.id, {
-        status: 'failed',
-        error_message: errMsg,
-        meta: withMetaPatch(claimed.meta, 'ADMIN_STUDIO_X_PUBLISH_FAILED', {
-          executing_lock: null,
-          lifecycle_state: 'FAILED'
-        }, { actor: 'admin_web_studio' })
-      });
+      let saved = null;
+      try {
+        saved = await store.updateById(existing.id, {
+          status: 'failed',
+          error_message: errMsg,
+          meta: withMetaPatch(claimed.meta, 'ADMIN_STUDIO_X_PUBLISH_FAILED', {
+            executing_lock: null,
+            lifecycle_state: 'FAILED'
+          }, { actor: 'admin_web_studio' })
+        });
+      } catch (_) {
+        // Best-effort status update only; fail closed without losing original error.
+      }
       return errResult(502, 'X_PUBLISH_FAILED', `โพสต์ลง X ไม่สำเร็จ: ${errMsg}`, {
         x_reauth_needed: isOAuthErr,
         item: sanitizeQueueItem(saved || existing, nowMs)
       });
     }
+
+    // X API already accepted the post. NEVER downgrade to 'failed' or unlock for blind retry if DB write fails.
+    const persistPatch = {
+      status: 'published',
+      caption_text: captionToPost,
+      x_post_id: pub.post_id,
+      x_post_url: safeXPostUrl(pub.post_url),
+      error_message: null,
+      meta: withMetaPatch(claimed.meta, 'ADMIN_STUDIO_X_PUBLISHED_VERIFIED', {
+        executing_lock: null,
+        lifecycle_state: 'COMPLETED',
+        media_attached: Boolean(pub.media_attached),
+        conflict_code: null,
+        conflict_reason: null
+      }, { actor: 'admin_web_studio', post_id: pub.post_id })
+    };
+
+    let saved = null;
+    let persistErr = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        saved = await store.updateById(existing.id, persistPatch);
+        persistErr = null;
+        break;
+      } catch (e) {
+        persistErr = e;
+      }
+    }
+    if (persistErr) {
+      return errResult(
+        500,
+        'PUBLISH_PERSIST_FAILED',
+        `โพสต์ลง X สำเร็จแล้ว (${pub.post_id}) แต่บันทึกสถานะลงฐานข้อมูลไม่สำเร็จ กรุณาอย่ากดโพสต์ซ้ำ`,
+        {
+          published_on_x: true,
+          post_id: pub.post_id,
+          post_url: safeXPostUrl(pub.post_url),
+          media_attached: Boolean(pub.media_attached)
+        }
+      );
+    }
+
+    return okResult({
+      action,
+      post_id: pub.post_id,
+      post_url: safeXPostUrl(pub.post_url),
+      media_attached: Boolean(pub.media_attached),
+      item: sanitizeQueueItem(saved || existing, nowMs)
+    });
   }
 
   // 7) Reject / Skip Item
@@ -805,5 +858,6 @@ module.exports = {
   sanitizeQueueItem,
   summarizeCounts,
   buildCardPreviewUrl,
+  safeXPostUrl,
   isItemActivelyLocked
 };

@@ -281,7 +281,7 @@ module.exports = async function handler(req, res) {
   // 2b) Authenticated Admin AI Content Studio & Approval UI API (?mode=admin)
   if (mode === 'admin') {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
-    if (AdminSecurity._test && typeof AdminSecurity._test.sameOrigin === 'function' && !AdminSecurity._test.sameOrigin(req)) {
+    if (typeof AdminSecurity.sameOrigin === 'function' && !AdminSecurity.sameOrigin(req)) {
       return json(res, 403, { ok: false, error_code: 'FORBIDDEN_ORIGIN', error: 'Cross-origin request rejected' });
     }
     if (!AdminSecurity.authorizeApi(req, res)) return;

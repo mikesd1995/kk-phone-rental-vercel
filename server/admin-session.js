@@ -463,6 +463,7 @@ module.exports={
   gateMode,
   handleGate,
   authorizeApi,
+  sameOrigin,
   hasValidSession,
   hasValidLegacyPin,
   markAuthorizedRequest,

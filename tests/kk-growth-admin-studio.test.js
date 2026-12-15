@@ -522,3 +522,64 @@ test('AG-06 studioApprovePublish records failed status & x_reauth_needed on X OA
   assert.equal(failRes.body.item.status, 'failed');
   assert.equal(failRes.body.item.is_locked, false);
 });
+
+test('AG-06 P1/P2 hardening: strips non-HTTPS x_post_url, fails closed on queue read error, and never downgrades live X post on DB persist failure', async () => {
+  // 1) Unsafe x_post_url schemes/hosts are sanitized to null
+  assert.equal(Studio.safeXPostUrl('javascript:alert(1)'), null);
+  assert.equal(Studio.safeXPostUrl('data:text/html,<h1>x</h1>'), null);
+  assert.equal(Studio.safeXPostUrl('https://evil.example/status/1'), null);
+  assert.equal(Studio.safeXPostUrl('http://x.com/KK_PhoneRental/status/1'), null);
+  assert.equal(Studio.safeXPostUrl('https://x.com/KK_PhoneRental/status/12345'), 'https://x.com/KK_PhoneRental/status/12345');
+
+  // 2) studioBootstrap fails closed on pause when listQueue throws
+  const brokenStore = makeMemoryStore();
+  brokenStore.listQueue = async () => { throw new Error('Supabase down'); };
+  const bootErr = await Studio.handleAdminAction(
+    { action: 'studioBootstrap', include_events: false },
+    { store: brokenStore }
+  );
+  assert.equal(bootErr.httpStatus, 200);
+  assert.equal(bootErr.body.status.supabase_reachable, false);
+  assert.equal(bootErr.body.status.paused, true);
+  assert.equal(bootErr.body.status.pause_uncertain, true);
+
+  // 3) Post-publish DB persist error returns PUBLISH_PERSIST_FAILED and NEVER downgrades row to failed
+  const id = crypto.randomUUID();
+  const store = makeMemoryStore([{
+    id,
+    kind: 'promo_x',
+    status: 'pending',
+    dedup_key: 'promo:EVT-20270214-TEST-CONCERT-BKK:2026-12-15',
+    event_id: 'EVT-20270214-TEST-CONCERT-BKK',
+    event_name: 'TEST CONCERT BANGKOK 2027',
+    event_date: '2027-02-14',
+    venue: 'IMPACT ARENA',
+    min_price: 990,
+    lang: 'th',
+    variant_index: 0,
+    caption_text: 'พร้อมซูมชัดทุกโซน'
+  }]);
+  let updateCalls = 0;
+  store.updateById = async () => {
+    updateCalls += 1;
+    throw new Error('Supabase transient 503');
+  };
+  const persistFail = await Studio.handleAdminAction(
+    { action: 'studioApprovePublish', id, confirm_publish: true },
+    {
+      store,
+      revalidateFn: async () => ({ ok: true }),
+      renderPngFn: async () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      publishXFn: async () => ({ post_id: '555666777', post_url: 'https://x.com/KK_PhoneRental/status/555666777', media_attached: true })
+    }
+  );
+  assert.equal(persistFail.httpStatus, 500);
+  assert.equal(persistFail.body.error_code, 'PUBLISH_PERSIST_FAILED');
+  assert.equal(persistFail.body.published_on_x, true);
+  assert.equal(persistFail.body.post_id, '555666777');
+  assert.equal(updateCalls, 2); // retried once
+  // Row must NOT have been downgraded to 'failed', and executing_lock remains set to prevent duplicate retry
+  const rawRow = store.rows.get(id);
+  assert.notEqual(rawRow.status, 'failed');
+  assert.ok(rawRow.meta && rawRow.meta.executing_lock);
+});

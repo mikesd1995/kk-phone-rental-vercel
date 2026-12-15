@@ -45,6 +45,38 @@ function pin(){
   try { return sessionStorage.getItem('kk_admin_pin') || ''; } catch (_) { return ''; }
 }
 
+function safeXUrl(value){
+  const raw = String(value == null ? '' : value).trim();
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'x.com' && host !== 'www.x.com' && host !== 'twitter.com' && host !== 'www.twitter.com') return '';
+    return parsed.toString();
+  } catch (_) {
+    return '';
+  }
+}
+
+function safeCardPreviewUrl(value){
+  const raw = String(value == null ? '' : value).trim();
+  if (!raw) return '';
+  if (raw.startsWith('/api/kk-telegram-growth?mode=card&')) return raw;
+  return '';
+}
+
+function hasUnsavedEditorChanges(item){
+  if (!item) return false;
+  const box = $('#growthCaptionInput');
+  const editLang = $('#growthEditLang');
+  const editTpl = $('#growthEditTemplate');
+  const captionChanged = Boolean(box && box.value.trim() !== String(item.caption_text || '').trim());
+  const langChanged = Boolean(editLang && editLang.value && editLang.value !== (item.lang || 'th'));
+  const tplChanged = Boolean(editTpl && editTpl.value && editTpl.value !== (item.template_style || 'canva'));
+  return captionChanged || langChanged || tplChanged;
+}
+
 function estimateXWeightedLength(input){
   const withTco = String(input || '').replace(/https?:\/\/\S+/gi, 'x'.repeat(23));
   let total = 0;
@@ -286,9 +318,9 @@ function updateCharCounter(){
   }
   if (approveBtn) {
     const paused = Boolean(state.status && state.status.paused);
-    const hasUnsaved = item && box.value.trim() !== String(item.caption_text || '').trim();
+    const hasUnsaved = hasUnsavedEditorChanges(item);
     approveBtn.disabled = state.busy || paused || !item || !item.can_approve_publish || over || !box.value.trim() || hasUnsaved;
-    approveBtn.title = hasUnsaved ? 'กรุณากดบันทึกแคปชันก่อนอนุมัติโพสต์' : '';
+    approveBtn.title = hasUnsaved ? 'กรุณากดบันทึกแคปชัน/ภาษา/เทมเพลตก่อนอนุมัติโพสต์' : '';
   }
 }
 
@@ -324,9 +356,10 @@ function renderEditor(){
   const xLinkWrap = $('#growthPublishedLinkWrap');
   const xLink = $('#growthPublishedLink');
   if (xLinkWrap && xLink) {
-    if (item.x_post_url) {
+    const verifiedXUrl = safeXUrl(item.x_post_url);
+    if (verifiedXUrl) {
       xLinkWrap.hidden = false;
-      xLink.href = item.x_post_url;
+      xLink.href = verifiedXUrl;
       xLink.textContent = `ดูโพสต์บน X (${item.x_post_id || 'Published'}) ↗`;
     } else {
       xLinkWrap.hidden = true;
@@ -351,13 +384,14 @@ function renderEditor(){
   const placeholder = $('#growthCardPlaceholder');
   const fullLink = $('#growthCardFullLink');
   if (img && placeholder && fullLink) {
-    if (item.card_preview_url) {
-      const previewSrc = `${item.card_preview_url}${state.previewBust ? `&_t=${state.previewBust}` : ''}`;
+    const safePreview = safeCardPreviewUrl(item.card_preview_url);
+    if (safePreview) {
+      const previewSrc = `${safePreview}${state.previewBust ? `&_t=${state.previewBust}` : ''}`;
       img.hidden = false;
       placeholder.hidden = true;
       if (img.getAttribute('src') !== previewSrc) img.setAttribute('src', previewSrc);
       fullLink.hidden = false;
-      fullLink.href = item.card_preview_url;
+      fullLink.href = safePreview;
     } else {
       img.hidden = true;
       img.removeAttribute('src');
@@ -366,6 +400,7 @@ function renderEditor(){
         ? 'รายการงานจาก Scanner (ยังไม่มี Promo Card)'
         : 'ไม่มีพรีวิว Promo Card สำหรับรายการนี้';
       fullLink.hidden = true;
+      fullLink.removeAttribute('href');
     }
   }
 
@@ -575,11 +610,11 @@ function openApproveDialog(){
   const item = selectedItem();
   const dlg = $('#growthApproveDialog');
   if (!item || !dlg) return;
-  const caption = $('#growthCaptionInput')?.value.trim() || item.caption_text || '';
-  if (caption !== String(item.caption_text || '').trim()) {
-    setFeedback('กรุณากดบันทึกแคปชันก่อนเปิดหน้าต่างอนุมัติโพสต์', 'warn');
+  if (hasUnsavedEditorChanges(item)) {
+    setFeedback('กรุณากดบันทึกแคปชัน ภาษา หรือเทมเพลตที่แก้ไขก่อนเปิดหน้าต่างอนุมัติโพสต์', 'warn');
     return;
   }
+  const caption = $('#growthCaptionInput')?.value.trim() || item.caption_text || '';
   const w = estimateXWeightedLength(caption);
   if (w > X_LIMIT || !caption) {
     setFeedback(`แคปชันไม่ผ่านเกณฑ์ความยาว (${w}/${X_LIMIT})`, 'bad');
@@ -715,6 +750,8 @@ function bind(){
   });
 
   $('#growthCaptionInput')?.addEventListener('input', updateCharCounter);
+  $('#growthEditLang')?.addEventListener('change', updateCharCounter);
+  $('#growthEditTemplate')?.addEventListener('change', updateCharCounter);
   $('#growthSaveCaptionBtn')?.addEventListener('click', () => handleSaveCaption({ regenerate: false }));
   $('#growthRegenBtn')?.addEventListener('click', () => handleSaveCaption({ regenerate: true }));
   $('#growthSchedulePrimeBtn')?.addEventListener('click', () => handleSchedule({ usePrime: true }));
@@ -749,6 +786,7 @@ function bind(){
 
   document.documentElement.dataset.kkGrowthStudio = VERSION;
   renderAll();
+  if (isStudioActive()) setTimeout(() => loadBootstrap({ silent: false }), 0);
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
