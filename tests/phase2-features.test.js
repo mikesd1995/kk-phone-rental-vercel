@@ -255,9 +255,15 @@ test('Frontend technical debt Wave 2: kk-storefront-v2 removed, Admin CSS @impor
   assert.match(indexHtml, /fonts\.googleapis\.com\/css2[^"]+" rel="stylesheet" media="print" onload="this\.media='all'"/);
   assert.match(adminHtml, /rel="preload" as="style" href="\/admin\/admin-ux-v3\.css\?v=20260914-4"/);
   assert.match(adminHtml, /rel="preload" as="style" href="\/admin\/admin-base\.css\?v=20260914-1"/);
-  assert.match(analyticsHtml, /\/admin\/admin-theme\.css\?v=20261209-3/);
+  assert.match(analyticsHtml, /\/admin\/admin-theme\.css\?v=20261215-darkfix-4/);
   assert.match(opsCss, /@media\(prefers-color-scheme:dark\)/);
   assert.match(opsCss, /\.btn:focus-visible/);
+  const adminThemeCss = fs.readFileSync(path.join(ROOT, 'admin', 'admin-theme.css'), 'utf8');
+  const growthCss = fs.readFileSync(path.join(ROOT, 'admin', 'growth-studio.css'), 'utf8');
+  assert.match(adminThemeCss, /#systemGuardGrid,#eventControlStats,#pricingKpis/);
+  assert.match(adminThemeCss, /label\.check,label\.pro-check/);
+  assert.match(growthCss, /@media \(max-width: 900px\)[\s\S]*?font-size:\s*16px;/);
+  assert.match(growthCss, /dialog\.growth-approve-dialog \.btn/);
 });
 
 test('Frontend technical debt Wave 3: valid 180x180 PNG apple-touch-icon, compliant manifest icons, and light/dark theme-color on all 4 legal pages', () => {
