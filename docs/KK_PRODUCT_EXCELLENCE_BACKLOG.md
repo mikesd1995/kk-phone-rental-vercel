@@ -11,13 +11,13 @@ Updated: `2026-12-15 ICT` | Guardrails: `฿0` extra cost · `<=12` Vercel `api/
   - 1-tap pre-filled LINE OA status check (`oaMessage`) + optional Booking ID lookup on `/portal/` + 3-step self-service guide.
   - Desktop/tablet Storefront header `"เช็กคิว"` / `"My Bookings"` button linking directly to `/portal/`.
   - Admin CRM `Ctrl+K` Command Palette upgraded with instant quick-jump actions to all key tabs & subpages + `Enter` shortcut + exact allowlist guard.
-  - Storefront Event Modal 1-tap **"เพิ่มลงปฏิทิน / Add to Calendar" (`.ics`)** download with 1-day-before reminder (`VALARM -P1D`), zero PII, `฿0`.
-  - Admin CRM `#today` **"พิมพ์ใบส่งมอบ"** (`#todayPrintBtn`) + clean A4 `@media print` stylesheet (forces crisp light print even from Dark Mode).
+  - Storefront Event Modal 1-tap **"เพิ่มลงปฏิทิน / Add to Calendar" (`.ics`)** download with 1-day-before reminder (`VALARM -P1D`), zero PII, `฿0`, plus symmetrical mobile modal footer (`<=480px`).
+  - Storefront **"เร็วๆ นี้ (14 วัน) / Next 14 days"** quick-filter inside month selector (zero 320px filter-bar crowding).
+  - Admin CRM `#today` **"พิมพ์ใบส่งมอบ"** (`#todayPrintBtn`) + clean A4 `@media print` stylesheet (forces crisp light print even from Dark Mode, hides `Action` column while preserving `Note`).
   - Verified live Supabase `mxjnjujqjybqughsnqbz`: `kk_customer_line_sessions`, `kk_customer_terms_evidence`, and all 6 least-privilege `kk_customer_*` RPCs (`anon=false, authenticated=false, service_role=true`) are ALREADY deployed and verified!
 
 ## Autonomous Next Candidates (Zero Owner Secrets Needed)
-1. **Storefront "ใกล้ถึงวันงาน / สัปดาห์นี้" Smart Quick-Filter & Copy Event Details:** Let customers filter concerts happening within 7–14 days with 1 tap and copy clean formatted TH/EN event/price summary to share with friends.
-2. **Core Web Vitals Real Audit & Asset Optimization:** Measure live mobile LCP/INP/CLS via Chrome DevTools / Lighthouse and trim any remaining render-blocking weight on Storefront & Admin.
+1. **Core Web Vitals Real Audit & Asset Optimization:** Measure live mobile LCP/INP/CLS via Chrome DevTools / Lighthouse and trim any remaining render-blocking weight on Storefront & Admin.
 
 ## Owner-Gated Milestones (Require Owner Login / Env Setup)
 1. **Renew X OAuth via Telegram `/xauth`:** Unlocks publishing the 23 queued drafts in `AI Content Studio` (`kk_x_oauth_tokens` currently `0` rows).

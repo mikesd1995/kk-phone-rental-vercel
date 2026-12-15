@@ -444,10 +444,35 @@ tasks:
       - Admin CRM #today exposes Print Handover button + clean A4 @media print layout (forces crisp light ink even from Dark Mode, hides sidebar/topbar/buttons & Action column while preserving Note)
       - Live Supabase catalog verification confirms kk_customer_line_sessions, kk_customer_terms_evidence, and all 6 least-privilege RPCs already installed
       - Full regression PASS, Independent Review ACCEPTABLE, live Production verification PASS
-    test_evidence: "Supabase mxjnjujqjybqughsnqbz verified live (6/6 kk_customer_* RPCs anon=false auth=false svc=true, RLS enabled); 582 syntax checks OK; 3,353/3,353 full regression PASS (3,324 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3)"
+    test_evidence: "Supabase mxjnjujqjybqughsnqbz verified live (6/6 kk_customer_* RPCs anon=false auth=false svc=true, RLS enabled); 582 syntax checks OK; 3,353/3,353 full regression PASS (3,324 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3); Production 2f50d74 (dpl_3ZwEdqoPnzB49GeEDtWPmkMD1GBh) verified live: .ics download 1024B & 0 overflow on 390px Dark Mode, Admin #todayPrintBtn & Ctrl+K Quick-Jump Hub 0 console errors"
+    commit_sha: 2f50d74f0e6d5273fca0993429151690de0d6240
     review_status: ACCEPTABLE
-    last_updated: 2026-12-15T22:10:00+07:00
-    next_action: Verify live Production deployment READY and live browser QA on Event Modal .ics & Admin Today print button
+    last_updated: 2026-12-15T22:18:00+07:00
+    next_action: None (verified live on Production)
+
+  - task_id: AG-17
+    title: Storefront "เร็วๆ นี้ (14 วัน) / Next 14 days" quick-filter in month selector + symmetrical full-width mobile Event Modal close button (<=480px)
+    priority: P2
+    assigned_agent: antigravity
+    status: DONE
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - index.html
+      - script.js
+      - assets/kk-storefront-polish-20261209.css
+      - tests/phase2-features.test.js
+      - docs/KK_PRODUCT_EXCELLENCE_BACKLOG.md
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Month dropdown exposes "เร็วๆ นี้ (14 วัน)" / "Next 14 days" when upcoming 14-day events exist, filtering cleanly without crowding 320px filter bar (including ?month=__soon14__ URL state)
+      - On <=480px mobile Event Modal, .modal-share and .modal-cal form a balanced 2-column row above a full-width .modal-close pill
+      - Full regression PASS, Independent Review ACCEPTABLE, live Production verification PASS
+    test_evidence: "582 syntax checks OK; 3,353/3,353 full regression PASS (3,324 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3)"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T22:22:00+07:00
+    next_action: Verify live Production deployment READY and live browser QA on 390px modal & __soon14__ filter
 ```
 
 ---

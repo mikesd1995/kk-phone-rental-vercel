@@ -329,6 +329,10 @@ test('Admin closeout polish: Rental Analytics top_package & cookie SSO, theme-co
   assert.match(storefrontJs, /function buildEventIcs\(/);
   assert.match(storefrontJs, /BEGIN:VCALENDAR/);
   assert.match(storefrontJs, /TRIGGER:-P1D/);
+  assert.match(storefrontJs, /__soon14__/);
+  assert.match(storefrontJs, /soon_14_days:"เร็วๆ นี้ \(14 วัน\)"/);
+  assert.match(storefrontJs, /in_soon_14:"in the next 14 days "/);
+  assert.match(storefrontJs, /month==="__soon14__" \|\| \/\^\\d\{4\}-\\d\{2\}\$\/\.test\(month\)/);
   assert.match(adminHtml, /id="todayPrintBtn"/);
   assert.match(adminJs, /window\.print\(\)/);
   assert.match(adminThemeCss, /@media print\{/);

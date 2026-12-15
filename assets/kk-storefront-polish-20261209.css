@@ -1120,6 +1120,14 @@ html .faq-overlay .modal-close{
     grid-template-columns:1fr!important;
     gap:7px!important;
   }
+  html .modal-footer-actions .modal-share,
+  html .modal-footer-actions .modal-cal{
+    flex:1 1 calc(50% - 4px)!important;
+  }
+  html .modal-footer-actions .modal-close{
+    flex:1 0 100%!important;
+    width:100%!important;
+  }
 }
 
 /* ==========================================================================

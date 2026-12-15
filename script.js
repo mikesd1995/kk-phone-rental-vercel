@@ -60,7 +60,7 @@ var REQUESTED_EVENT = String(URL_PARAMS.get("event") || URL_PARAMS.get("e") || "
 var REQUESTED_FILTER = String(URL_PARAMS.get("filter") || "all").trim().toLowerCase();
 var currentFilter = ["all","available","full"].indexOf(REQUESTED_FILTER)>=0 ? REQUESTED_FILTER : "all";
 var REQUESTED_MONTH = String(URL_PARAMS.get("month") || "all").trim().toLowerCase();
-var currentMonth = /^\d{4}-\d{2}$/.test(REQUESTED_MONTH) ? REQUESTED_MONTH : "all";
+var currentMonth = (REQUESTED_MONTH==="__soon14__" || /^\d{4}-\d{2}$/.test(REQUESTED_MONTH)) ? REQUESTED_MONTH : "all";
 var currentSearch = String(URL_PARAMS.get("q") || "").trim();
 var BROWSE_PAGE_SIZE = 24;
 var browseLimit = BROWSE_PAGE_SIZE;
@@ -125,6 +125,8 @@ var I18N = {
     card_price_from:"เริ่ม {price}฿",
     card_price_ask:"สอบถามราคา",
     select_month:"ทุกเดือน",
+    soon_14_days:"เร็วๆ นี้ (14 วัน)",
+    in_soon_14:"ในช่วง 14 วันนี้",
     filter_all:"ทุกงาน",
     filter_available:"ยังมีคิว",
     filter_waitlist:"รอคิวหลุด",
@@ -277,6 +279,8 @@ var I18N = {
     card_price_from:"From ฿{price}",
     card_price_ask:"Ask for price",
     select_month:"All months",
+    soon_14_days:"Next 14 days",
+    in_soon_14:"in the next 14 days ",
     filter_all:"All events",
     filter_available:"Slots open",
     filter_waitlist:"Waitlist",
@@ -1315,6 +1319,7 @@ function isToday(c){ return concertTs(c)===TODAY_TS; }
 function isSoon(c){ var ms=concertTs(c)-TODAY_TS; return ms>=0&&ms<=14*86400000; }
 function monthKey(c){ var key=eventDateKey(c&&c.rawDate); return key?key.slice(0,7):""; }
 function monthLabel(key){
+  if(key==="__soon14__")return tr("soon_14_days");
   var m=String(key||"").match(/^(\d{4})-(\d{2})$/); if(!m)return tr("every_month");
   var year=parseInt(m[1],10), mo=parseInt(m[2],10)-1;
   var months=currentLang==="en"?EN_MONTHS_SHORT:TH_MONTHS_SHORT;
@@ -1379,7 +1384,8 @@ function normalizeSearchText(value){
 }
 function filtered(concerts){
   var vis=concerts.filter(isFuture).sort(function(a,b){return concertTs(a)-concertTs(b)||a.name.localeCompare(b.name,currentLang==="en"?"en":"th");});
-  if(currentMonth!=="all") vis=vis.filter(function(c){return monthKey(c)===currentMonth;});
+  if(currentMonth==="__soon14__") vis=vis.filter(isSoon);
+  else if(currentMonth!=="all") vis=vis.filter(function(c){return monthKey(c)===currentMonth;});
   if(currentSearch){
     var q=normalizeSearchText(currentSearch);
     vis=vis.filter(function(c){
@@ -1392,7 +1398,8 @@ function filtered(concerts){
 }
 function emptyMsg(){
   if(currentSearch)return tr("search_empty",{query:currentSearch});
-  var m = currentMonth!=="all" ? tr("in_month",{month:monthLabel(currentMonth)}) : "";
+  var m = currentMonth==="__soon14__" ? tr("in_soon_14")
+    : (currentMonth!=="all" ? tr("in_month",{month:monthLabel(currentMonth)}) : "");
   var msg = currentFilter==="available" ? tr("empty_available",{month:m})
     : currentFilter==="full" ? tr("empty_waitlist",{month:m})
     : tr("empty_all",{month:m});
@@ -1456,7 +1463,8 @@ function getBadgeText(c){ var cnt=availCnt(c), ap=availPkgs(c); if(cnt<=0)return
 function renderMonthSelect(concerts){
   var sel=document.getElementById("month-filter-select"); if(!sel)return;
   var opts=getMonthOptions(concerts);
-  if(currentMonth!=="all" && opts.indexOf(currentMonth)<0) currentMonth="all";
+  var hasSoon=(concerts||[]).some(function(c){return isFuture(c)&&isSoon(c);});
+  if(currentMonth!=="all" && !(currentMonth==="__soon14__" && hasSoon) && opts.indexOf(currentMonth)<0) currentMonth="all";
   sel.innerHTML="";
   function addOpt(key,label){
     var opt=document.createElement("option");
@@ -1465,6 +1473,7 @@ function renderMonthSelect(concerts){
     sel.appendChild(opt);
   }
   addOpt("all",tr("select_month"));
+  if(hasSoon) addOpt("__soon14__",tr("soon_14_days"));
   opts.forEach(function(key){addOpt(key,monthLabel(key));});
   sel.value=currentMonth;
 }
@@ -2069,7 +2078,7 @@ function setFilter(f,options){
 }
 function setMonth(month,options){
   options=options||{};
-  currentMonth=/^\d{4}-\d{2}$/.test(month)?month:"all";
+  currentMonth=(month==="__soon14__" || /^\d{4}-\d{2}$/.test(month))?month:"all";
   if(!options.preserveLimit) browseLimit=BROWSE_PAGE_SIZE;
   var sel=document.getElementById("month-filter-select");
   if(sel) sel.value=currentMonth;
