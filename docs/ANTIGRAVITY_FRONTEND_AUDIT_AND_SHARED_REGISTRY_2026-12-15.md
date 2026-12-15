@@ -236,6 +236,32 @@ tasks:
     review_status: ACCEPTABLE
     last_updated: 2026-12-15T14:22:00+07:00
     next_action: Verify live Production readback and CI green
+
+  - task_id: AG-09
+    title: Frontend technical debt wave 3 — repair corrupted apple-touch-icon.png (was 102B .gitignore text -> valid 180x180 PNG), fix manifest.json icon purposes/sizes, add light/dark theme-color & favicon to all 4 legal pages, and close superseded Draft PR #899
+    priority: P1
+    assigned_agent: antigravity
+    status: RELEASE_READY
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - apple-touch-icon.png
+      - manifest.json
+      - terms/index.html
+      - privacy/index.html
+      - en/terms/index.html
+      - en/privacy/index.html
+      - tests/phase2-features.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - All 4 root PWA icons (64/180/192/512) are valid PNGs with matching manifest.json declarations
+      - All 4 legal pages stay 100% script-free with light/dark theme-color & local favicon
+      - Draft PR #899 closed cleanly on GitHub with evidence comment (0 branch deletes, PR #898 untouched)
+    test_evidence: "PR #899 CLOSED_SUCCESS (host-verified github.com); apple-touch-icon.png 5957B valid 180x180 PNG; 3,335/3,335 full regression PASS; Independent Review VERDICT: ACCEPTABLE"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T14:27:00+07:00
+    next_action: Verify live Production readback and CI green
 ```
 
 ---

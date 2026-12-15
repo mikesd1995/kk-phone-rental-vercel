@@ -259,3 +259,27 @@ test('Frontend technical debt Wave 2: kk-storefront-v2 removed, Admin CSS @impor
   assert.match(opsCss, /@media\(prefers-color-scheme:dark\)/);
   assert.match(opsCss, /\.btn:focus-visible/);
 });
+
+test('Frontend technical debt Wave 3: valid 180x180 PNG apple-touch-icon, compliant manifest icons, and light/dark theme-color on all 4 legal pages', () => {
+  const expectedIcons = [
+    ['favicon.png', 64, 64],
+    ['apple-touch-icon.png', 180, 180],
+    ['icon-192.png', 192, 192],
+    ['icon-512.png', 512, 512]
+  ];
+  for (const [file, w, h] of expectedIcons) {
+    const buf = fs.readFileSync(path.join(ROOT, file));
+    assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${file} must be a valid PNG`);
+    assert.equal(buf.readUInt32BE(16), w, `${file} width`);
+    assert.equal(buf.readUInt32BE(20), h, `${file} height`);
+  }
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.shortcuts[0].icons[0].sizes, '64x64');
+  assert.equal(manifest.icons.some((i) => i.purpose === 'any maskable'), false);
+  for (const p of ['terms/index.html', 'privacy/index.html', 'en/terms/index.html', 'en/privacy/index.html']) {
+    const html = fs.readFileSync(path.join(ROOT, p), 'utf8');
+    assert.match(html, /meta name="theme-color" content="#f7f7f4" media="\(prefers-color-scheme: light\)"/);
+    assert.match(html, /meta name="theme-color" content="#06111f" media="\(prefers-color-scheme: dark\)"/);
+    assert.match(html, /link rel="icon" type="image\/png" href="\/favicon\.png"/);
+  }
+});
