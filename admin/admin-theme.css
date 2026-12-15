@@ -136,3 +136,42 @@
 :root[data-admin-theme] .action-card .card-head .hint{font-size:12px!important}
 :root[data-admin-theme] .action-filter-buttons .mini-btn{font-size:12px!important;min-height:36px!important}
 :root[data-admin-theme] .action-search .mini-search{font-size:12px!important;min-height:36px!important}
+
+/* AG-16: Clean A4 printable venue handover sheet (works even when Admin is in Dark Mode) */
+@media print{
+  :root,:root[data-admin-theme="dark"],:root[data-admin-theme="light"]{
+    color-scheme:light!important;
+    --kk-admin-canvas:#ffffff;--kk-admin-panel:#ffffff;--kk-admin-soft:#f8fafc;
+    --kk-admin-line:#cbd5e1;--kk-admin-text:#111827;--kk-admin-muted:#334155;
+    --kk-admin-blue:#1e3a8a;--kk-admin-blue-soft:#eff6ff;
+    --kk-admin-green:#166534;--kk-admin-green-soft:#f0fdf4;
+    --kk-admin-yellow:#854d0e;--kk-admin-yellow-soft:#fefce8;
+    --kk-admin-red:#991b1b;--kk-admin-red-soft:#fef2f2;
+    --bg:#ffffff;--panel:#ffffff;--panel-soft:#f8fafc;--card:#ffffff;--ink:#111827;--muted:#334155;
+    --line:#cbd5e1;--line-strong:#94a3b8;--table-head:#f1f5f9;--table-hover:#ffffff;
+    background:#ffffff!important;color:#111827!important;
+  }
+  :root[data-admin-theme] body,
+  :root[data-admin-theme] :is(.shell,main,.card,.stat,table,thead,tbody,tr,th,td,.pill),
+  :root[data-admin-theme] tr:nth-child(even) td,
+  :root[data-admin-theme] tr:hover td,
+  :root[data-admin-theme] :is(#statsGrid,#actionStats,#todayStats,#systemGuardGrid,#eventControlStats,#pricingKpis) .stat{
+    background:#ffffff!important;color:#111827!important;border-color:#cbd5e1!important;box-shadow:none!important;
+  }
+  :root[data-admin-theme] :is(h1,h2,h3,h4,p,small,strong,span,.hint,.pill),
+  :root[data-admin-theme] :is(#statsGrid,#actionStats,#todayStats,#systemGuardGrid,#eventControlStats,#pricingKpis) .stat :is(strong,span){
+    color:#111827!important;
+  }
+  .sidebar,.topbar,.today-mode-switch,.btn,.mini-btn,.row-actions,#commandPalette,#toast,.mobile-nav-backdrop,.notice,#snapshotStatus,#adminClientRecovery{
+    display:none!important;
+  }
+  .shell,main{display:block!important;margin:0!important;padding:0!important;max-width:100%!important;width:100%!important}
+  .tab-panel{display:none!important}
+  .tab-panel.active{display:block!important}
+  .table-wrap{overflow:visible!important}
+  table{width:100%!important;border-collapse:collapse!important;font-size:11pt!important}
+  :root[data-admin-theme] th{background:#f1f5f9!important;color:#111827!important}
+  th,td{border:1px solid #cbd5e1!important;padding:6px 8px!important;text-align:left!important}
+  #todayTable th:nth-last-child(2),#todayTable td:nth-last-child(2){display:none!important}
+  tr{page-break-inside:avoid!important;break-inside:avoid!important}
+}

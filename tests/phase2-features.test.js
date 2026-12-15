@@ -255,7 +255,7 @@ test('Frontend technical debt Wave 2: kk-storefront-v2 removed, Admin CSS @impor
   assert.match(indexHtml, /fonts\.googleapis\.com\/css2[^"]+" rel="stylesheet" media="print" onload="this\.media='all'"/);
   assert.match(adminHtml, /rel="preload" as="style" href="\/admin\/admin-ux-v3\.css\?v=20260914-4"/);
   assert.match(adminHtml, /rel="preload" as="style" href="\/admin\/admin-base\.css\?v=20260914-1"/);
-  assert.match(analyticsHtml, /\/admin\/admin-theme\.css\?v=20261215-darkfix-5/);
+  assert.match(analyticsHtml, /\/admin\/admin-theme\.css\?v=20261215-darkfix-6/);
   assert.doesNotMatch(adminHtml, /fonts\.googleapis\.com[^\n]+onload=/);
   assert.doesNotMatch(analyticsHtml, /fonts\.googleapis\.com[^\n]+onload=/);
   assert.match(opsCss, /@media\(prefers-color-scheme:dark\)/);
@@ -319,4 +319,17 @@ test('Admin closeout polish: Rental Analytics top_package & cookie SSO, theme-co
   assert.match(opsCss, /\.tablewrap th:last-child,\.tablewrap td:last-child\{white-space:nowrap/);
   assert.match(opsCss, /:root\[data-admin-theme="dark"\]/);
   assert.match(raHtml, /href="\/admin\/operations-dashboard\.html"/);
+
+  // AG-15 & AG-16: Storefront .ics Add-to-Calendar + Admin #today Printable Handover Sheet
+  const storefrontHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const storefrontJs = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+  const adminThemeCss = fs.readFileSync(path.join(ROOT, 'admin', 'admin-theme.css'), 'utf8');
+  const adminJs = fs.readFileSync(path.join(ROOT, 'admin', 'admin.js'), 'utf8');
+  assert.match(storefrontHtml, /id="modal-cal-btn"/);
+  assert.match(storefrontJs, /function buildEventIcs\(/);
+  assert.match(storefrontJs, /BEGIN:VCALENDAR/);
+  assert.match(storefrontJs, /TRIGGER:-P1D/);
+  assert.match(adminHtml, /id="todayPrintBtn"/);
+  assert.match(adminJs, /window\.print\(\)/);
+  assert.match(adminThemeCss, /@media print\{/);
 });

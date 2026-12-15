@@ -414,10 +414,40 @@ tasks:
       - Storefront header exposes compact "เช็กคิว" / "My Bookings" button on >=521px without crowding 320-520px mobile
       - Admin CRM Ctrl+K Command Palette lists instant Quick-Jump tabs & subpages with Enter shortcut and strict relative-path allowlist
       - Full regression PASS, Independent Review ACCEPTABLE, live Production verification PASS
-    test_evidence: "582 syntax checks OK; 3,353/3,353 full regression PASS (3,324 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3)"
+    test_evidence: "582 syntax checks OK; 3,353/3,353 full regression PASS (3,324 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3); Production 959034a (dpl_GU7yVMMavDEVfGsA9DbzQe3DuwnF) verified live: Storefront header button TH/EN & 390px single-row, /portal/ 1-tap oaMessage dynamic BK ID, 3-step guide, 0 console/CSP errors"
+    commit_sha: 959034a740f62080b61d80d77e0dafe185ff274c
     review_status: ACCEPTABLE
-    last_updated: 2026-12-15T21:35:00+07:00
-    next_action: Verify live Production deployment READY and live browser QA on Storefront header & /portal/
+    last_updated: 2026-12-15T22:04:00+07:00
+    next_action: None (verified live on Production)
+
+  - task_id: AG-15-16
+    title: Storefront Event Modal Add-to-Calendar (.ics with VALARM -P1D) + Admin CRM #today Printable A4 Venue Handover Sheet (@media print) + Supabase Customer Auth Live Catalog Verification
+    priority: P2
+    assigned_agent: antigravity
+    status: DONE
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - index.html
+      - script.js
+      - assets/kk-storefront-polish-20261209.css
+      - admin/index.html
+      - admin/rental-analytics.html
+      - admin/admin.js
+      - admin/admin-theme.css
+      - tests/phase2-features.test.js
+      - docs/KK_PRODUCT_EXCELLENCE_BACKLOG.md
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Event modal exposes 1-tap RFC-5545 .ics calendar export (TH/EN, 1-day-before reminder, zero PII, >=44px tap target, 0 overflow on 320-1920px)
+      - Admin CRM #today exposes Print Handover button + clean A4 @media print layout (forces crisp light ink even from Dark Mode, hides sidebar/topbar/buttons & Action column while preserving Note)
+      - Live Supabase catalog verification confirms kk_customer_line_sessions, kk_customer_terms_evidence, and all 6 least-privilege RPCs already installed
+      - Full regression PASS, Independent Review ACCEPTABLE, live Production verification PASS
+    test_evidence: "Supabase mxjnjujqjybqughsnqbz verified live (6/6 kk_customer_* RPCs anon=false auth=false svc=true, RLS enabled); 582 syntax checks OK; 3,353/3,353 full regression PASS (3,324 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3)"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T22:10:00+07:00
+    next_action: Verify live Production deployment READY and live browser QA on Event Modal .ics & Admin Today print button
 ```
 
 ---

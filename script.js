@@ -119,6 +119,8 @@ var I18N = {
     search_line:"ถามร้านเรื่อง “{query}”",
     share_event:"แชร์งานนี้",
     share_copied:"คัดลอกลิงก์งานแล้ว",
+    add_to_calendar:"เพิ่มลงปฏิทิน",
+    calendar_saved:"บันทึกปฏิทินแล้ว",
     card_venue:"{venue}",
     card_price_from:"เริ่ม {price}฿",
     card_price_ask:"สอบถามราคา",
@@ -269,6 +271,8 @@ var I18N = {
     search_line:"Ask us about “{query}”",
     share_event:"Share this event",
     share_copied:"Event link copied",
+    add_to_calendar:"Add to Calendar",
+    calendar_saved:"Calendar saved",
     card_venue:"{venue}",
     card_price_from:"From ฿{price}",
     card_price_ask:"Ask for price",
@@ -529,6 +533,7 @@ function applyStaticLanguage(){
   setAttr("#kk-modal-phone","placeholder","modal_phone_placeholder");
   setAttr("#kk-modal-phone","aria-label","modal_phone_placeholder");
   setText("#modal-share-btn","share_event");
+  setText("#modal-cal-btn","add_to_calendar");
   setText("#modal-close","close");
   setAttr("#faq-x-btn","aria-label","faq_close_aria");
   setText("#faq-title","faq_title");
@@ -2165,6 +2170,93 @@ document.addEventListener("DOMContentLoaded",function(){
       packageFocusReturn=null;
     }
   });
+
+  function escapeIcsText(val){
+    return String(val||"").replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\r\n|\r|\n/g,"\\n");
+  }
+  function parseIsoEventYmd(raw){
+    var s=String(raw||"").trim();
+    var m=s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
+    if(!m){
+      var dmy=s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/);
+      if(dmy) m=[s,dmy[3],dmy[2],dmy[1]];
+    }
+    if(!m)return null;
+    var y=Number(m[1]),mo=Number(m[2]),d=Number(m[3]);
+    if(y>2500) y-=543;
+    if(!Number.isInteger(y)||mo<1||mo>12||d<1||d>31)return null;
+    var dt=new Date(Date.UTC(y,mo-1,d));
+    if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==mo-1||dt.getUTCDate()!==d)return null;
+    var next=new Date(Date.UTC(y,mo-1,d+1));
+    var pad=function(n){return String(n).padStart(2,"0");};
+    return {
+      start:String(y).padStart(4,"0")+pad(mo)+pad(d),
+      end:String(next.getUTCFullYear()).padStart(4,"0")+pad(next.getUTCMonth()+1)+pad(next.getUTCDate())
+    };
+  }
+  function buildEventIcs(c){
+    if(!c)return null;
+    var ymd=parseIsoEventYmd(c.date||c.rawDate||"");
+    if(!ymd)return null;
+    var shareUrl=eventShareUrl(c)+(currentLang==="en"?"?lang=en":"");
+    var summary="KK Phone Rental — "+String(c.name||c.id||"Event").trim();
+    var loc=String(c.venue||"").trim();
+    var desc=(currentLang==="en"
+      ? "Concert phone rental booking & availability: "+shareUrl+"\nLINE OA: @827blnmo (Zero upfront deposit, on-site handover)"
+      : "เช็กคิวว่างและจองมือถือไปคอน: "+shareUrl+"\nLINE OA: @827blnmo (ไม่เก็บมัดจำล่วงหน้า รับ-คืนที่หน้างาน)");
+    var stamp=new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z");
+    var uid=String(c.id||"kk-event").replace(/[^A-Za-z0-9._-]/g,"")+"@kk-phone-rental.vercel.app";
+    return [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//KK Phone Rental//Storefront//TH",
+      "CALSCALE:GREGORIAN",
+      "BEGIN:VEVENT",
+      "UID:"+uid,
+      "DTSTAMP:"+stamp,
+      "DTSTART;VALUE=DATE:"+ymd.start,
+      "DTEND;VALUE=DATE:"+ymd.end,
+      "SUMMARY:"+escapeIcsText(summary),
+      loc?"LOCATION:"+escapeIcsText(loc):null,
+      "DESCRIPTION:"+escapeIcsText(desc),
+      "URL:"+shareUrl,
+      "BEGIN:VALARM",
+      "TRIGGER:-P1D",
+      "ACTION:DISPLAY",
+      "DESCRIPTION:"+escapeIcsText(summary),
+      "END:VALARM",
+      "END:VEVENT",
+      "END:VCALENDAR"
+    ].filter(Boolean).join("\r\n")+"\r\n";
+  }
+
+  var calBtn=document.getElementById("modal-cal-btn");
+  if(calBtn){
+    calBtn.addEventListener("click",function(e){
+      e.preventDefault(); e.stopPropagation();
+      if(!activeModalEvent)return;
+      var ics=buildEventIcs(activeModalEvent);
+      if(!ics)return;
+      try{
+        var blob=new Blob([ics],{type:"text/calendar;charset=utf-8"});
+        var url=URL.createObjectURL(blob);
+        var a=document.createElement("a");
+        var safeSlug=String(activeModalEvent.id||"kk-event").replace(/[^A-Za-z0-9_-]/g,"-").slice(0,48);
+        a.href=url;
+        a.download=safeSlug+".ics";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function(){ try{ URL.revokeObjectURL(url); }catch(_){} }, 2500);
+        calBtn.classList.add("is-copied");
+        calBtn.textContent=tr("calendar_saved")+" ✓";
+        setTimeout(function(){
+          if(calBtn){ calBtn.classList.remove("is-copied"); calBtn.textContent=tr("add_to_calendar"); }
+        },2000);
+      }catch(_){}
+      track("add_to_calendar_ics",{event_id:activeModalEvent.id||"",lang:currentLang});
+    });
+  }
 
   var shareBtn=document.getElementById("modal-share-btn");
   if(shareBtn){

@@ -3792,6 +3792,10 @@
     });
     const accRefreshBtn=$("#accessoriesRefreshBtn");
     if(accRefreshBtn) accRefreshBtn.addEventListener("click", ()=>loadAccessories());
+    const todayPrintBtn=$("#todayPrintBtn");
+    if(todayPrintBtn) todayPrintBtn.addEventListener("click", ()=>{
+      try{ window.print(); }catch(_){}
+    });
     const todayDigestBtn=$("#todaySendLineDigestBtn");
     if(todayDigestBtn) todayDigestBtn.addEventListener("click", async()=>{
       const mode=["today","tomorrow","month"].includes(state.todayMode) ? state.todayMode : "today";
