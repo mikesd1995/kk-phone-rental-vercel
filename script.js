@@ -407,7 +407,7 @@ function applyPublicLegalLanguage(){
   // The legal pages themselves are script-free translated static documents.
   var isEn=currentLang==="en";
   var copy=isEn?{
-    footerCustomer:"Customer support",footerSteps:"How to rent",footerLine:"Contact LINE OA",
+    footerCustomer:"Customer support",footerSteps:"How to rent",footerPortal:"My bookings & files",footerLine:"Contact LINE OA",
     footerPolicies:"Information & policies",footerTerms:"Terms of Service",footerPrivacy:"Privacy Policy",
     dialogKicker:"Before browsing",dialogTitle:"Review rental terms",
     dialogDescription:"Please review and confirm the rental terms once before browsing events. LINE bookings will then open without a second prompt.",
@@ -416,7 +416,7 @@ function applyPublicLegalLanguage(){
     dialogNote:"We remember this confirmation for the current Terms version in this browser only. No legal acknowledgement is added to the LINE draft. Please send your enquiry in LINE and wait for the shop to confirm availability.",
     continueLine:"Confirm and browse events"
   }:{
-    footerCustomer:"บริการลูกค้า",footerSteps:"ขั้นตอนการเช่า",footerLine:"ติดต่อ LINE OA",
+    footerCustomer:"บริการลูกค้า",footerSteps:"ขั้นตอนการเช่า",footerPortal:"เช็กคิว / รับไฟล์",footerLine:"ติดต่อ LINE OA",
     footerPolicies:"ข้อมูลและข้อตกลง",footerTerms:"เงื่อนไขการใช้บริการ",footerPrivacy:"นโยบายความเป็นส่วนตัว",
     dialogKicker:"ก่อนเริ่มใช้งาน",dialogTitle:"ยืนยันเงื่อนไขการเช่า",
     dialogDescription:"อ่านเงื่อนไขและกดยืนยันครั้งแรกก่อนเลือกงาน จากนั้นจองผ่าน LINE ได้ตามปกติ",
@@ -428,6 +428,7 @@ function applyPublicLegalLanguage(){
   var values=[
     ["#kk-footer-customer-title",copy.footerCustomer],
     ["#kk-footer-how-to-rent",copy.footerSteps],
+    ["#kk-footer-portal-link",copy.footerPortal],
     ["#kk-footer-line-contact",copy.footerLine],
     ["#kk-footer-policies-title",copy.footerPolicies],
     ["#kk-footer-terms-link",copy.footerTerms],

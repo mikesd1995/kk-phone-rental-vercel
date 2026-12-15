@@ -351,10 +351,41 @@ tasks:
       - Shared System/Light/Dark theme switcher synced across /admin/app, /admin/rental-analytics.html, and /admin/operations-dashboard.html with 0 CSP style-src 'self' errors
       - Details panel renders directly above #tableView, supports Escape close, and 1-click Reset Filters clears all 8 filters cleanly
       - Full regression PASS, Independent Code Review ACCEPTABLE, live Production verification PASS
-    test_evidence: "579 syntax checks OK; 3,349/3,349 full regression PASS (3,320 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P2, 0 inline CSP sinks)"
+    test_evidence: "579 syntax checks OK; 3,349/3,349 full regression PASS (3,320 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P2, 0 inline CSP sinks); Production add5741 (dpl_31Ry3kJPnDjqx86msgConE7JjuKc) verified live: single-line action buttons, Light/Dark theme sync, Reset Filters, Escape drawer, 0 console/CSP errors"
+    commit_sha: add574112699705c25297e11e3a82180e179570d
     review_status: ACCEPTABLE
-    last_updated: 2026-12-15T20:32:00+07:00
-    next_action: Verify live Production deployment READY and live Operations Dashboard browser readback
+    last_updated: 2026-12-15T21:15:00+07:00
+    next_action: None (verified live on Production)
+
+  - task_id: AG-13
+    title: Build Customer Portal (/portal/) + isolated read-only bookings/Drive API (GET /api/kk-customer-auth?action=bookings) with server-side Terms gate, cross-customer isolation, TH/EN & Dark/Light parity
+    priority: P1
+    assigned_agent: antigravity
+    status: DONE
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - server/kk-customer-portal-bookings.js
+      - api/kk-customer-auth.js
+      - portal/index.html
+      - portal/portal.css
+      - portal/portal.js
+      - vercel.json
+      - index.html
+      - script.js
+      - scripts/syntax-check.cjs
+      - tests/kk-customer-portal.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Zero new Vercel Serverless Functions (10/12 Hobby limit preserved); endpoint remains default-OFF (404 FEATURE_DISABLED) until owner configures LINE Login Channel & Supabase Auth
+      - Server-side session + TestAdmission + AcceptOnce Terms verification (403 TERMS_ACCEPTANCE_REQUIRED) + strict customer_contact === lineUserId isolation + zero PII/internal field leakage + HTTPS Google Drive allowlist (blocked on cancelled/no_show)
+      - Strict CSP headers on /portal & /portal/(.*), zero inline scripts/handlers/innerHTML, TH/EN & Light/Dark parity, graceful LINE OA self-service fallback when web LINE Login is OFF
+      - Full regression PASS, Independent Security Review ACCEPTABLE, live Production browser verification PASS
+    test_evidence: "582 syntax checks OK; 3,353/3,353 full regression PASS (3,324 main + 29 poster ACL, 0 fail, 0 skip); Independent Security Review VERDICT: ACCEPTABLE (0 P0-P3, 0 inline CSP/XSS sinks)"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T21:19:00+07:00
+    next_action: Verify live Production deployment READY, CSP headers, and browser QA on /portal/
 ```
 
 ---

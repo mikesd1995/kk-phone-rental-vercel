@@ -11,7 +11,7 @@ const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const TARGET_DIRS = Object.freeze(['api', 'server', 'admin', 'scripts', 'cloudflare', 'ops', 'tests']);
+const TARGET_DIRS = Object.freeze(['api', 'server', 'admin', 'portal', 'scripts', 'cloudflare', 'ops', 'tests']);
 const ROOT_FILES = Object.freeze(['script.js', 'config.js']);
 const VALID_EXT = Object.freeze(new Set(['.js', '.cjs', '.mjs']));
 const SKIP_DIRS = Object.freeze(new Set(['node_modules', '.git', '.vercel', 'docs', 'assets', 'outputs']));

@@ -5,6 +5,7 @@ const OAuth = require('../server/kk-customer-line-oauth');
 const { createStore } = require('../server/kk-customer-auth-store');
 const AcceptOnce = require('../server/kk-customer-accept-once-policy');
 const Terms = require('../server/kk-booking-terms-evidence');
+const PortalBookings = require('../server/kk-customer-portal-bookings');
 const crypto = require('node:crypto');
 const TestAdmission = require('../server/kk-line-booking-test-admission');
 
@@ -175,6 +176,33 @@ async function handler(req, res) {
         skip_agreement: decision.skip_agreement,
         csrf: csrfFor(sessionToken, config.secret)
       });
+    }
+    if (action === 'bookings' && req.method === 'GET') {
+      if (!sessionHash) return send(res, 401, {status: 'LOGIN_REQUIRED'});
+      const session = await config.store.readSession(sessionHash);
+      if (!session || session.provider_id !== config.providerId) {
+        res.setHeader('Set-Cookie', clearCookie(OAuth.SESSION_COOKIE));
+        return send(res, 401, {status: 'LOGIN_REQUIRED'});
+      }
+      if (!TestAdmission.isUserAllowed(session.line_user_id, config.admission)) {
+        res.setHeader('Set-Cookie', clearCookie(OAuth.SESSION_COOKIE));
+        return send(res, 403, {status: 'CUSTOMER_TEST_ADMISSION_DENIED'});
+      }
+      const receipt = await config.store.findAcceptance(sessionHash, Terms.VERSION);
+      const decision = AcceptOnce.decideAcceptOnce({session, receipt});
+      if (!decision.skip_agreement) {
+        return send(res, 403, {status: 'TERMS_ACCEPTANCE_REQUIRED', terms_version: Terms.VERSION});
+      }
+      try {
+        const result = await PortalBookings.loadCustomerBookings(session.line_user_id, process.env);
+        return send(res, 200, {
+          ok: true,
+          terms_version: Terms.VERSION,
+          ...result
+        });
+      } catch (_) {
+        return send(res, 503, {status: 'PORTAL_BOOKINGS_UNAVAILABLE'});
+      }
     }
     if (action === 'accept' && req.method === 'POST') {
       if (!sessionHash) return send(res, 401, {status: 'LOGIN_REQUIRED'});

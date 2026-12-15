@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="theme-color" content="#f4f6f8">
+  <title>KK Phone Rental | เช็กคิวและรับไฟล์ (Customer Portal)</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/portal/portal.css?v=20261215-v1">
+</head>
+<body>
+  <a class="skip-link" href="#portal-main">ข้ามไปเนื้อหาหลัก</a>
+  <div class="portal-wrap">
+    <header class="portal-header">
+      <a class="portal-brand" href="/" aria-label="KK Phone Rental">
+        <span class="portal-brand-mark">KK</span>
+        <span class="portal-brand-copy">
+          <strong>KK Phone Rental</strong>
+          <small id="portal-brand-sub">Customer Portal</small>
+        </span>
+      </a>
+      <div class="portal-header-actions">
+        <a class="portal-ghost-btn" id="portal-back-storefront" href="/">← ดูตารางงาน</a>
+        <button class="portal-icon-btn" id="portal-theme-toggle" type="button" aria-label="สลับธีมมืด/สว่าง" aria-pressed="false">🌙</button>
+        <div class="portal-lang-switch" role="group" aria-label="เลือกภาษา">
+          <button class="portal-lang-btn active" type="button" data-lang="th" aria-pressed="true">TH</button>
+          <button class="portal-lang-btn" type="button" data-lang="en" aria-pressed="false">EN</button>
+        </div>
+      </div>
+    </header>
+
+    <main id="portal-main" tabindex="-1">
+      <section class="portal-hero" aria-labelledby="portal-title">
+        <p class="portal-eyebrow" id="portal-eyebrow">KK PHONE RENTAL · CUSTOMER PORTAL</p>
+        <h1 id="portal-title">เช็กสถานะคิวและรับไฟล์ Google Drive</h1>
+        <p class="portal-lead" id="portal-lead">ตรวจสอบรายการจองปัจจุบัน ประวัติการเช่า และลิงก์ดาวน์โหลดไฟล์รูป/วิดีโอจากบัญชี LINE ของคุณอย่างปลอดภัย</p>
+      </section>
+
+      <div id="portal-alert" class="portal-alert" role="alert" hidden></div>
+
+      <!-- Loading state -->
+      <section id="state-loading" class="portal-card portal-state" aria-live="polite">
+        <div class="portal-spinner" aria-hidden="true"></div>
+        <h2 id="loading-title">กำลังตรวจสอบสถานะการเข้าสู่ระบบ...</h2>
+        <p id="loading-desc">เชื่อมต่อกับระบบยืนยันตัวตนของ KK Phone Rental</p>
+      </section>
+
+      <!-- Feature disabled (default-OFF until LINE Login channel is verified) -->
+      <section id="state-disabled" class="portal-card portal-state" hidden>
+        <span class="portal-badge warn" id="disabled-badge">LINE OA Self-Service พร้อมใช้งานทันที</span>
+        <h2 id="disabled-title">ระบบเข้าสู่ระบบผ่านเว็บ (LINE Login) กำลังเตรียมเปิดให้บริการ</h2>
+        <p id="disabled-desc">ระหว่างรอเปิดเชื่อม LINE Login บนหน้าเว็บ คุณสามารถเช็กสถานะคิวและขอรับลิงก์ Google Drive ได้ทันทีผ่านแชท LINE OA ของร้าน (ฟรี ไม่มีค่าใช้จ่าย)</p>
+        <div class="portal-callout">
+          <strong id="disabled-tip-title">วิธีเช็กคิวทันทีใน 5 วินาที</strong>
+          <p id="disabled-tip-desc">ทักแชท LINE OA แล้วพิมพ์คำว่า <code id="disabled-keyword">เช็คสถานะ</code> หรือพิมพ์รหัสจอง เช่น <code>เช็คสถานะ BK-20261218-001</code> ระบบจะตอบสถานะคิวของคุณอัตโนมัติ</p>
+          <button class="portal-mini-btn" id="copy-keyword-btn" type="button">คัดลอกคำว่า "เช็คสถานะ"</button>
+        </div>
+        <div class="portal-actions">
+          <a class="portal-btn primary" id="disabled-line-cta" href="https://line.me/R/ti/p/%40827blnmo" target="_blank" rel="noopener noreferrer">เปิดแชท LINE OA เช็กคิว</a>
+          <a class="portal-btn secondary" id="disabled-storefront-cta" href="/">ดูตารางงานและคิวว่าง</a>
+        </div>
+      </section>
+
+      <!-- Guest login card (when LINE Login is enabled) -->
+      <section id="state-guest" class="portal-card portal-state" hidden>
+        <span class="portal-badge info" id="guest-badge">ยืนยันตัวตนผ่าน LINE อย่างปลอดภัย</span>
+        <h2 id="guest-title">เข้าสู่ระบบด้วย LINE เพื่อดูคิวของคุณ</h2>
+        <p id="guest-desc">ระบบจะแสดงเฉพาะรายการจองและลิงก์ Google Drive ที่ผูกกับบัญชี LINE ของคุณเท่านั้น โดยไม่เปิดเผยเบอร์โทรหรือข้อมูลของลูกค้ารายอื่น</p>
+        <ul class="portal-trust-list" id="guest-trust-list">
+          <li id="trust-1">ใช้เฉพาะ LINE Login อย่างเป็นทางการ (OAuth 2.1 + PKCE)</li>
+          <li id="trust-2">แยกข้อมูลลูกค้ารายบุคคลแบบเข้มงวด (Cross-customer isolation)</li>
+          <li id="trust-3">ออกจากระบบได้ทุกเมื่อ และไม่โพสต์แทนคุณ</li>
+        </ul>
+        <div class="portal-actions">
+          <a class="portal-btn line" id="line-login-btn" href="/api/kk-customer-auth?action=start">เข้าสู่ระบบด้วย LINE</a>
+          <a class="portal-btn secondary" id="guest-line-oa-cta" href="https://line.me/R/ti/p/%40827blnmo" target="_blank" rel="noopener noreferrer">ติดต่อแอดมินทาง LINE OA</a>
+        </div>
+      </section>
+
+      <!-- Authenticated Terms Acceptance Gate -->
+      <section id="state-terms" class="portal-card portal-state" hidden>
+        <span class="portal-badge info" id="terms-badge">ยืนยันเงื่อนไขการใช้บริการ</span>
+        <h2 id="terms-title">กรุณายืนยันเงื่อนไขฉบับปัจจุบันก่อนดูรายละเอียด</h2>
+        <p id="terms-desc">ระบบจะบันทึกการยอมรับเงื่อนไขฉบับนี้ครั้งเดียวสำหรับบัญชี LINE ของคุณ</p>
+        <label class="portal-checkbox-row" for="portal-terms-check">
+          <input id="portal-terms-check" type="checkbox" autocomplete="off">
+          <span id="portal-terms-label">ฉันได้อ่านและยอมรับ <a href="/terms/" target="_blank" rel="noopener">เงื่อนไขการใช้บริการ</a> และรับทราบ <a href="/privacy/" target="_blank" rel="noopener">นโยบายความเป็นส่วนตัว</a></span>
+        </label>
+        <div class="portal-actions">
+          <button class="portal-btn primary" id="portal-terms-submit" type="button" disabled>ยืนยันและเปิดดูคิวของฉัน</button>
+          <button class="portal-btn secondary" id="portal-terms-logout" type="button">ออกจากระบบ</button>
+        </div>
+      </section>
+
+      <!-- Authenticated Customer Dashboard -->
+      <section id="state-dashboard" hidden>
+        <div class="portal-toolbar">
+          <div class="portal-session-pill">
+            <span class="portal-dot" aria-hidden="true"></span>
+            <span id="session-pill-text">เข้าสู่ระบบผ่าน LINE แล้ว</span>
+          </div>
+          <div class="portal-toolbar-actions">
+            <button class="portal-btn secondary" id="portal-refresh-btn" type="button">รีเฟรช</button>
+            <button class="portal-btn danger-ghost" id="portal-logout-btn" type="button">ออกจากระบบ</button>
+          </div>
+        </div>
+
+        <section class="portal-kpis" aria-label="สรุปคิวของคุณ">
+          <div class="portal-kpi">
+            <strong id="kpi-active">0</strong>
+            <span id="kpi-active-label">คิวที่กำลังดำเนินการ</span>
+          </div>
+          <div class="portal-kpi">
+            <strong id="kpi-completed">0</strong>
+            <span id="kpi-completed-label">งานที่เสร็จสิ้นแล้ว</span>
+          </div>
+          <div class="portal-kpi">
+            <strong id="kpi-files">0</strong>
+            <span id="kpi-files-label">ไฟล์ Google Drive พร้อมโหลด</span>
+          </div>
+        </section>
+
+        <div class="portal-tabs" role="tablist" aria-label="ตัวกรองรายการจอง">
+          <button class="portal-tab active" type="button" role="tab" aria-selected="true" data-tab="active" id="tab-active">คิวปัจจุบัน</button>
+          <button class="portal-tab" type="button" role="tab" aria-selected="false" data-tab="files" id="tab-files">ไฟล์ Google Drive</button>
+          <button class="portal-tab" type="button" role="tab" aria-selected="false" data-tab="past" id="tab-past">ประวัติทั้งหมด</button>
+        </div>
+
+        <div id="portal-bookings-list" class="portal-bookings-list" aria-live="polite"></div>
+
+        <aside class="portal-drive-tip">
+          <strong id="drive-tip-title">คำแนะนำการดาวน์โหลดไฟล์ Google Drive</strong>
+          <p id="drive-tip-desc">Google Drive Preview อาจลดความคมชัด กรุณากดดาวน์โหลดลงเครื่องเพื่อความชัดเต็ม 100% ทางร้านเก็บไฟล์ไว้ให้ประมาณ 30 วันหลังจบงาน</p>
+        </aside>
+      </section>
+    </main>
+
+    <footer class="portal-footer">
+      <div class="portal-footer-links">
+        <a id="footer-storefront" href="/">หน้าหลัก / ตารางงาน</a>
+        <a id="footer-terms" href="/terms/">เงื่อนไขการใช้บริการ</a>
+        <a id="footer-privacy" href="/privacy/">นโยบายความเป็นส่วนตัว</a>
+        <a id="footer-line" href="https://line.me/R/ti/p/%40827blnmo" target="_blank" rel="noopener noreferrer">LINE OA</a>
+      </div>
+      <p class="portal-footer-copy">© 2026 KK Phone Rental · Read-only Customer Portal</p>
+    </footer>
+  </div>
+  <script src="/portal/portal.js?v=20261215-v1" defer></script>
+</body>
+</html>
