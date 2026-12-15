@@ -15,3 +15,35 @@
 
 /* R19: the action-button display rule must respect hidden state. */
 .btn[hidden]{display:none}
+
+/* Keyboard focus accessibility & automatic Dark Mode parity (CSP style-src 'self' safe) */
+.btn:focus-visible,.tab:focus-visible,.mini-btn:focus-visible,.filters input:focus-visible,.filters select:focus-visible,.cal-day button:focus-visible,.qa-box button:focus-visible{
+  outline:3px solid #3b82f6;outline-offset:2px;
+}
+@media(prefers-color-scheme:dark){
+  :root{color-scheme:dark;color:#e2e8f0;background:#071426}
+  .top p,.kpi span,.paneltop small,.muted,.tiny,.filters label,.plan-card small,footer{color:#94a3b8}
+  .eyebrow{color:#60a5fa}
+  .pill{background:#0f2544;border-color:#26456d;color:#93c5fd}
+  .btn,.tab,.kpi,.panel,.cal-day,.qa-box,.plan-card{background:#0f2138;border-color:#1e3a5f;color:#e2e8f0}
+  .btn.primary,.tab.active{background:#2563eb;border-color:#2563eb;color:#ffffff}
+  .filters input,.filters select{background:#09182c;border-color:#26456d;color:#f1f5f9}
+  th{background:#0b1a2e;color:#cbd5e1;border-bottom-color:#1e3a5f}
+  td{border-bottom-color:#172d4a}
+  .mini-btn,.cal-day button{background:#122947;border-color:#26456d;color:#93c5fd}
+  .qa-box button{color:#93c5fd}
+  .status{background:#2a2210;border-color:#7c5e1a;color:#fde68a}
+  .status.error{background:#2e1416;border-color:#882b33;color:#fecaca}
+  .status.ready{background:#0d2922;border-color:#1e6b54;color:#a7f3d0}
+  .state{background:#152c4a;color:#93c5fd}
+  .state.bad{background:#3a161a;color:#fca5a5}
+  .state.good{background:#113122;color:#86efac}
+  .state.warn{background:#33260c;color:#fde68a}
+  .reasons{color:#fca5a5}
+  #detailBody img{background:#09182c}
+}
+@media(prefers-color-scheme:dark) and (max-width:900px){
+  .table-hint{color:#94a3b8}
+  .tablewrap td:last-child{background:#0f2138;box-shadow:-6px 0 9px rgba(2,6,23,.45)}
+  .tablewrap th:last-child{background:#0b1a2e}
+}

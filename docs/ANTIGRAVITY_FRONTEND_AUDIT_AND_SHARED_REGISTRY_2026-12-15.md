@@ -209,6 +209,33 @@ tasks:
     review_status: ACCEPTABLE
     last_updated: 2026-12-15T14:06:00+07:00
     next_action: Verify live Production readback and CI green
+
+  - task_id: AG-08
+    title: Frontend technical debt wave 2 — remove final 27KB orphaned kk-storefront-v2.css, eliminate 5-level Admin CSS @import waterfall via parallel preloads, make Google Fonts non-render-blocking, and sync Admin subpage Dark Mode
+    priority: P2
+    assigned_agent: antigravity
+    status: RELEASE_READY
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - assets/kk-storefront-v2.css
+      - .github/workflows/storefront-visual-qa.yml
+      - index.html
+      - admin/index.html
+      - admin/rental-analytics.html
+      - admin/operations-dashboard.css
+      - tests/phase2-features.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Zero broken references after removing kk-storefront-v2.css (total 54.1KB legacy CSS removed)
+      - Admin CSS rollback chain preserved while preloading all 4 imported stylesheets in parallel
+      - Google Fonts non-render-blocking on storefront, admin CRM, and rental analytics
+      - Operations Dashboard dark mode + focus-visible without violating CSP style-src 'self'
+    test_evidence: "3,334/3,334 full regression PASS (3,305 main + 29 poster ACL), 575 syntax checks OK, Independent Review VERDICT: ACCEPTABLE (0 P0-P3), storefront_visual_qa PASS"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T14:22:00+07:00
+    next_action: Verify live Production readback and CI green
 ```
 
 ---

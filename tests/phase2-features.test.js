@@ -244,3 +244,18 @@ test('Frontend technical debt cleanup: dead legacy CSS removed, early-feed timeo
   assert.match(polishCss, /html \.concert-card:focus-visible/);
   assert.match(polishCss, /html\[data-theme="dark"\] \.concert-card:focus-visible/);
 });
+
+test('Frontend technical debt Wave 2: kk-storefront-v2 removed, Admin CSS @import chain preloaded in parallel, Google Fonts non-render-blocking, and Admin subpages Dark Mode parity', () => {
+  assert.equal(fs.existsSync(path.join(ROOT, 'assets', 'kk-storefront-v2.css')), false);
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const adminHtml = fs.readFileSync(path.join(ROOT, 'admin', 'index.html'), 'utf8');
+  const analyticsHtml = fs.readFileSync(path.join(ROOT, 'admin', 'rental-analytics.html'), 'utf8');
+  const opsCss = fs.readFileSync(path.join(ROOT, 'admin', 'operations-dashboard.css'), 'utf8');
+
+  assert.match(indexHtml, /fonts\.googleapis\.com\/css2[^"]+" rel="stylesheet" media="print" onload="this\.media='all'"/);
+  assert.match(adminHtml, /rel="preload" as="style" href="\/admin\/admin-ux-v3\.css\?v=20260914-4"/);
+  assert.match(adminHtml, /rel="preload" as="style" href="\/admin\/admin-base\.css\?v=20260914-1"/);
+  assert.match(analyticsHtml, /\/admin\/admin-theme\.css\?v=20261209-3/);
+  assert.match(opsCss, /@media\(prefers-color-scheme:dark\)/);
+  assert.match(opsCss, /\.btn:focus-visible/);
+});

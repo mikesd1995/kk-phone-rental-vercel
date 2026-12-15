@@ -5,7 +5,6 @@ on:
     paths:
       - 'index.html'
       - 'style.css'
-      - 'assets/kk-storefront-v2.css'
       - 'assets/kk-storefront-v5.css'
       - 'assets/**'
       - 'script.js'
