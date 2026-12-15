@@ -230,3 +230,17 @@ test('Storefront polish fixes EN mobile filter balance, Dark Mode empty-state co
   assert.match(modalQa, /WAITLIST_DESTINATION/);
   assert.doesNotMatch(modalQa, /#modal-event-note,\.modal-note,\.modal-share/);
 });
+
+test('Frontend technical debt cleanup: dead legacy CSS removed, early-feed timeout bounded, admin-login supports Dark Mode & focus-visible, storefront has consistent focus rings', () => {
+  assert.equal(fs.existsSync(path.join(ROOT, 'assets', 'kk-storefront-v3.css')), false);
+  assert.equal(fs.existsSync(path.join(ROOT, 'assets', 'kk-concert-blue-theme-20260922.css')), false);
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const adminLoginCss = fs.readFileSync(path.join(ROOT, 'admin-login.css'), 'utf8');
+  const polishCss = fs.readFileSync(path.join(ROOT, 'assets', 'kk-storefront-polish-20261209.css'), 'utf8');
+
+  assert.match(html, /setTimeout\(function\(\)\{c\.abort\(\);\},8000\)/);
+  assert.match(adminLoginCss, /@media\(prefers-color-scheme:dark\)/);
+  assert.match(adminLoginCss, /button:focus-visible/);
+  assert.match(polishCss, /html \.concert-card:focus-visible/);
+  assert.match(polishCss, /html\[data-theme="dark"\] \.concert-card:focus-visible/);
+});

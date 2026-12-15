@@ -183,6 +183,32 @@ tasks:
     review_status: NOT_STARTED
     last_updated: 2026-12-15T14:00:00+07:00
     next_action: Align Admin Growth Studio API contract with Codex after CX-01 closes
+
+  - task_id: AG-07
+    title: Frontend technical debt wave 1 — remove 27KB orphaned legacy CSS, bound early-feed abort timeout (12s->8s), add Dark Mode & focus-visible to admin-login.css, add consistent storefront focus-visible rings
+    priority: P2
+    assigned_agent: antigravity
+    status: RELEASE_READY
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - assets/kk-storefront-v3.css
+      - assets/kk-concert-blue-theme-20260922.css
+      - admin-login.css
+      - index.html
+      - assets/kk-storefront-polish-20261209.css
+      - tests/phase2-features.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Zero broken references after removing orphaned legacy stylesheets
+      - admin-login.html CSP script hash untouched; admin-login.css supports prefers-color-scheme dark & focus-visible
+      - Early-feed abort reduced to 8000ms (resolving P3 timeout stacking)
+      - Full regression & Independent Review ACCEPTABLE
+    test_evidence: "3,333/3,333 full regression PASS (3,304 main + 29 poster ACL), 575 syntax checks OK, Independent Review VERDICT: ACCEPTABLE (0 P0-P3), storefront_visual_qa PASS"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T14:06:00+07:00
+    next_action: Verify live Production readback and CI green
 ```
 
 ---

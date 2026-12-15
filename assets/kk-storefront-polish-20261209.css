@@ -1609,3 +1609,28 @@ html[data-theme="dark"] .empty-state p{
   color:#cbd5e1!important;
 }
 
+/* 13l. Consistent WCAG 2.1 AA Keyboard Focus Rings across Storefront Controls */
+html .concert-card:focus-visible,
+html .browse-more-btn:focus-visible,
+html .line-btn:focus-visible,
+html .overlay .modal-x:focus-visible,
+html .faq-overlay .modal-x:focus-visible,
+html .overlay .book-pill:focus-visible,
+html .modal-footer-actions .modal-share:focus-visible,
+html .modal-footer-actions .modal-close:focus-visible,
+html .faq-overlay .modal-close:focus-visible{
+  outline:3px solid var(--v6-accent,#1378f3)!important;
+  outline-offset:2px!important;
+}
+html[data-theme="dark"] .concert-card:focus-visible,
+html[data-theme="dark"] .browse-more-btn:focus-visible,
+html[data-theme="dark"] .line-btn:focus-visible,
+html[data-theme="dark"] .overlay .modal-x:focus-visible,
+html[data-theme="dark"] .faq-overlay .modal-x:focus-visible,
+html[data-theme="dark"] .overlay .book-pill:focus-visible,
+html[data-theme="dark"] .modal-footer-actions .modal-share:focus-visible,
+html[data-theme="dark"] .modal-footer-actions .modal-close:focus-visible,
+html[data-theme="dark"] .faq-overlay .modal-close:focus-visible{
+  outline-color:#60a5fa!important;
+}
+
