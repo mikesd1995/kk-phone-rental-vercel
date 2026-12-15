@@ -530,10 +530,43 @@ tasks:
       - Hero SVG preloaded with fetchpriority=high, first-poster preload sets fetchPriority=high, poster <img> sets explicit 400x500 dimensions (0 CLS), cards 1-6 visible and off-screen cards (7+) use content-visibility:auto
       - Admin CRM #bookingsTable exposes 1-click "สรุปคิว" & "นัดรับ" buttons beside "ดูประวัติ", and #bookingEditForm exposes "Copy สรุปคิว" (#editCopySummaryBtn) reading real amount_received / bookingQuotedPrice(b) with zero inline .style. / innerHTML CSP sinks
       - Pre-impl storefront_ux_review RECORDED, post-impl storefront_visual_qa PASS, Independent Review VERDICT: ACCEPTABLE, full regression PASS, live Production browser verification PASS
-    test_evidence: "583 syntax checks OK; 3,359/3,359 full regression PASS (3,330 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0-P3); storefront_ux_review RECORDED & storefront_visual_qa PASS"
+    test_evidence: "583 syntax checks OK; 3,359/3,359 full regression PASS (3,330 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0-P3); storefront_ux_review RECORDED & storefront_visual_qa PASS; Production 6e08f9d (dpl_HtvhVCbHkkKP3Tms5DpPMHvaGj9T) verified live: Main Regression CI success, 24/24 posters 400x500, 2/2 /api/kk-data 200 (0 ERR_ABORTED), 0 console/CSP/overflow errors"
+    commit_sha: 6e08f9d69eeccdfcb7ba829eb1a157bb5dd74853
     review_status: ACCEPTABLE
-    last_updated: 2026-12-15T22:30:00+07:00
-    next_action: Push to main, verify Vercel READY + GitHub Actions success + live Production browser readback
+    last_updated: 2026-12-16T01:10:00+07:00
+    next_action: None (verified live on Production)
+
+  - task_id: AG-20
+    title: Owner Activation Readiness — LINE OA 3-tile Rich Menu artwork (2500x843 PNG) + safe deployer, unified validated GA4 auto-loader (removing duplicate config.js loader), Customer Auth preflight + pre-staged Vercel non-secret envs, and X OAuth2 optional KK_X_OAUTH_SCOPES env override
+    priority: P2
+    assigned_agent: antigravity
+    status: DONE
+    branch: feat/kk-product-excellence-wave-20261215
+    worktree: kk-product-excellence-wave-20261215
+    owned_files:
+      - config.js
+      - index.html
+      - script.js
+      - server/kk-x-token-store.js
+      - ops/line-richmenu/kk-richmenu-v1.json
+      - ops/line-richmenu/kk-richmenu-v1.svg
+      - ops/line-richmenu/kk-richmenu-v1.png
+      - scripts/kk-line-richmenu-deploy.js
+      - scripts/kk-customer-auth-preflight.js
+      - tests/kk-product-excellence-wave-20261215.test.js
+      - docs/KK_PRODUCT_EXCELLENCE_BACKLOG.md
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - LINE OA Rich Menu v1 PNG (2500x843, 206.9 KB <= 1 MB) visually verified + LINE API 14/20-char limits + integer bounds + strict URL host check + orphan DELETE cleanup on partial apply
+      - Sole validated & idempotent GA4 loader in script.js (legacy unvalidated config.js IIFE removed; skips empty/placeholder G-XXXXXXXXXX; zero external calls when unset)
+      - Customer Auth preflight mirrors api/kk-customer-auth.js & server/kk-customer-auth-store.js 1:1 with zero secret printing; non-secret KK_LINE_LOGIN_CALLBACK_URL & KK_CUSTOMER_AUTH_MIGRATION_VERIFIED=true pre-staged in Vercel while login remains default-OFF
+      - X OAuth2 supports optional KK_X_OAUTH_SCOPES override preserving DEFAULT_SCOPES & PKCE S256
+      - Independent Code Review VERDICT: ACCEPTABLE (0 P0/P1/P2), full regression PASS, Vercel READY + Main Regression CI success
+    test_evidence: "585 syntax checks OK; 3,361/3,361 full regression PASS (3,332 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0/P1/P2)"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-16T01:23:00+07:00
+    next_action: Push to main, verify Vercel READY + Main Regression CI success, and provide owner activation instructions for X Developer Callback URI, LINE Login Channel 3 values, Rich Menu apply, and GA4 ID
 ```
 
 ---

@@ -688,7 +688,32 @@ function isPkgVisible(p){
 }
 
 // ─── GA4 minimal tracker ──────────────────────────────────────────────────
-// ถ้ายังไม่ได้เซ็ต GA_ID ใน config.js ก็ skip ไปเงียบๆ
+// ถ้ายังไม่ได้เซ็ต ga4Id ใน config.js (หรือยังเป็น placeholder) ก็ skip ไปเงียบๆ ไม่โหลดสคริปต์ภายนอก
+function isValidGa4Id(id){
+  var s=String(id||"").trim().toUpperCase();
+  return /^G-[A-Z0-9]{6,20}$/.test(s) && s!=="G-XXXXXXXXXX";
+}
+function initGa4(configObj){
+  try{
+    var cfg=configObj||APP||{};
+    var id=String(cfg.ga4Id||"").trim().toUpperCase();
+    if(!isValidGa4Id(id))return false;
+    if(typeof document==="undefined"||typeof window==="undefined")return false;
+    if(window.__kkGa4LoadedId===id)return true;
+    window.__kkGa4LoadedId=id;
+    window.dataLayer=window.dataLayer||[];
+    if(typeof window.gtag!=="function"){
+      window.gtag=function(){window.dataLayer.push(arguments);};
+    }
+    window.gtag("js",new Date());
+    window.gtag("config",id,{anonymize_ip:true,send_page_view:true});
+    var s=document.createElement("script");
+    s.async=true;
+    s.src="https://www.googletagmanager.com/gtag/js?id="+encodeURIComponent(id);
+    document.head.appendChild(s);
+    return true;
+  }catch(_){return false;}
+}
 function track(name, params){
   try{ if(typeof gtag==="function"){ gtag("event", name, params||{}); } }catch(e){}
 }
@@ -2157,6 +2182,7 @@ window.addEventListener("error",function(e){track("client_error",{surface:"store
 window.addEventListener("unhandledrejection",function(e){track("client_error",{surface:"storefront",message:String(e&&e.reason&&e.reason.message||e&&e.reason||"promise").slice(0,120)});});
 
 document.addEventListener("DOMContentLoaded",function(){
+  initGa4(APP);
   bindThemeToggle();
   bindLanguageSwitch();
   applyStaticLanguage();

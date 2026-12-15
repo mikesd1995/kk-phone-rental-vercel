@@ -242,16 +242,17 @@ async function consumePkceSession(state, { env = process.env, fetchImpl = fetch,
   return decryptSecret(row.pkce_verifier_enc, env);
 }
 
-function buildXAuthorizeUrl({ state, codeChallenge, env = process.env, scopes = DEFAULT_SCOPES } = {}) {
+function buildXAuthorizeUrl({ state, codeChallenge, env = process.env, scopes } = {}) {
   const clientId = text(env.KK_X_CLIENT_ID);
   if (!clientId) {
     throw Object.assign(new Error('KK_X_CLIENT_ID is not configured'), { code: 'X_CLIENT_ID_MISSING' });
   }
+  const effectiveScopes = text(scopes) || text(env.KK_X_OAUTH_SCOPES) || DEFAULT_SCOPES;
   const u = new URL(X_AUTHORIZE_URL);
   u.searchParams.set('response_type', 'code');
   u.searchParams.set('client_id', clientId);
   u.searchParams.set('redirect_uri', CALLBACK_URL);
-  u.searchParams.set('scope', scopes);
+  u.searchParams.set('scope', effectiveScopes);
   u.searchParams.set('state', state);
   u.searchParams.set('code_challenge', codeChallenge);
   u.searchParams.set('code_challenge_method', 'S256');

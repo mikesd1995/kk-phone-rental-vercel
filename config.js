@@ -81,14 +81,4 @@ window.KK_CONFIG = {
   }
 })();
 
-// GA4 loader — โหลด async ไม่บล็อก render
-(function(){
-  var id = window.KK_CONFIG && window.KK_CONFIG.ga4Id;
-  if(!id) return;
-  var s=document.createElement("script");
-  s.async=true; s.src="https://www.googletagmanager.com/gtag/js?id="+id;
-  document.head.appendChild(s);
-  window.dataLayer=window.dataLayer||[];
-  window.gtag=function(){dataLayer.push(arguments);};
-  gtag("js",new Date()); gtag("config",id,{send_page_view:true});
-})();
+// GA4 loading is handled exclusively by script.js initGa4(APP) with strict G-* validation & idempotency.

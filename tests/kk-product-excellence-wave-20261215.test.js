@@ -20,7 +20,7 @@ test('AG-17 Storefront Next-14d quick-filter sits outside sticky shell, fixes 39
   assert.ok(shellIdx > 0 && quickIdx > shellIdx && headingIdx > quickIdx, 'quick-filter row must sit between browse-controls-shell and events heading');
   assert.match(html, /id="soon-filter-btn"[^>]*aria-pressed="false"/);
   assert.match(html, /kk-storefront-polish-20261209\.css\?v=20261215-ag19/);
-  assert.match(html, /script\.js\?v=first-visit-terms-20261111-phase2-ux-pro-20261215-ag19/);
+  assert.match(html, /script\.js\?v=first-visit-terms-20261111-phase2-ux-pro-20261215-ag20/);
 
   // Script supports ?soon=1, ?filter=soon, composable filtering, clearBrowseFilters reset, and TH/EN labels
   assert.match(scriptSrc, /var soonOnly = REQUESTED_SOON==="1" \|\| REQUESTED_SOON==="true" \|\| REQUESTED_FILTER==="soon";/);
@@ -241,4 +241,122 @@ test('AG-19 Admin CRM #bookingsTable and #bookingEditForm 1-click zero-quota boo
   });
   assert.match(unpaidSummary, /790฿ · สถานะ: ยืนยันคิวแล้ว \/ รอชำระ \(unpaid\)/);
   assert.equal(ctx.build(null), '');
+});
+
+test('AG-20 GA4 auto-loader validates real G-IDs, skips placeholder, avoids duplicate config.js loader, and is idempotent', () => {
+  const configSrc = fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8');
+  const scriptSrc = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+  assert.doesNotMatch(configSrc, /googletagmanager\.com\/gtag\/js/, 'config.js must not run a duplicate unvalidated GA4 loader');
+
+  const fnMatch = scriptSrc.match(/function isValidGa4Id\(id\)\{[\s\S]*?\nfunction track\(/);
+  assert.ok(fnMatch, 'isValidGa4Id and initGa4 must exist in script.js');
+
+  const appended = [];
+  const win = {};
+  const ctx = {
+    APP: {},
+    window: win,
+    document: {
+      createElement: (tag) => ({ tag }),
+      head: { appendChild: (el) => appended.push(el) }
+    }
+  };
+  vm.runInNewContext(`${fnMatch[0].replace(/\nfunction track\($/, '')}\nthis.isValidGa4Id=isValidGa4Id; this.initGa4=initGa4;`, ctx);
+
+  assert.equal(ctx.isValidGa4Id(''), false);
+  assert.equal(ctx.isValidGa4Id('G-XXXXXXXXXX'), false);
+  assert.equal(ctx.isValidGa4Id('UA-12345'), false);
+  assert.equal(ctx.isValidGa4Id('G-AB12CD34EF'), true);
+
+  assert.equal(ctx.initGa4({ ga4Id: 'G-XXXXXXXXXX' }), false);
+  assert.equal(appended.length, 0);
+
+  assert.equal(ctx.initGa4({ ga4Id: 'G-AB12CD34EF' }), true);
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].async, true);
+  assert.equal(appended[0].src, 'https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF');
+  assert.equal(typeof win.gtag, 'function');
+  assert.ok(Array.isArray(win.dataLayer) && win.dataLayer.length >= 2);
+  // Idempotent on repeat call
+  assert.equal(ctx.initGa4({ ga4Id: 'G-AB12CD34EF' }), true);
+  assert.equal(appended.length, 1);
+});
+
+test('AG-20 LINE OA Rich Menu schema/PNG spec + negative guards, Customer Auth preflight parity, and X OAuth scope override', async () => {
+  const richMenu = require(path.join(ROOT, 'scripts', 'kk-line-richmenu-deploy.js'));
+  const preflight = require(path.join(ROOT, 'scripts', 'kk-customer-auth-preflight.js'));
+  const xStore = require(path.join(ROOT, 'server', 'kk-x-token-store.js'));
+
+  const schema = richMenu.loadSchema();
+  assert.equal(schema.size.width, 2500);
+  assert.equal(schema.size.height, 843);
+  assert.ok(schema.chatBarText.length >= 1 && schema.chatBarText.length <= 14);
+  assert.equal(schema.areas.length, 3);
+  assert.equal(schema.areas[0].action.uri, 'https://kk-phone-rental.vercel.app/');
+  assert.equal(schema.areas[1].action.text, 'เช็คสถานะ');
+  assert.equal(schema.areas[2].action.uri, 'https://kk-phone-rental.vercel.app/portal/');
+  for (const area of schema.areas) {
+    assert.ok(area.action.label.length >= 1 && area.action.label.length <= 20);
+  }
+
+  // Negative schema guards: >14 chatBarText, bad URI host, non-integer bounds
+  assert.throws(() => richMenu.validateSchema({ ...schema, chatBarText: '123456789012345' }), /14-char/);
+  assert.throws(() => richMenu.validateSchema({ ...schema, areas: [{ bounds: { x: 0, y: 0, width: 100, height: 100 }, action: { type: 'uri', label: 'Evil', uri: 'https://evil.example.com/' } }] }), /target https:\/\//);
+  assert.throws(() => richMenu.validateSchema({ ...schema, areas: [{ bounds: { x: '0', y: 0, width: 100, height: 100 }, action: { type: 'message', label: 'Bad', text: 'hi' } }] }), /bounds/);
+
+  // Negative applyRichMenu guards: missing token + partial failure triggers DELETE cleanup
+  await assert.rejects(() => richMenu.applyRichMenu({ token: '', schema, pngBuffer: Buffer.from('ok') }), /LINE_CHANNEL_ACCESS_TOKEN/);
+  const calls = [];
+  await assert.rejects(() => richMenu.applyRichMenu({
+    token: 'tok_test',
+    schema,
+    pngBuffer: Buffer.from('png'),
+    fetchImpl: async (url, opts) => {
+      calls.push(`${opts && opts.method || 'GET'} ${url}`);
+      if (url.endsWith('/v2/bot/richmenu')) return { ok: true, status: 200, json: async () => ({ richMenuId: 'richmenu-orphan-1' }) };
+      if (url.includes('/content')) return { ok: false, status: 500, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+  }), /richmenu-orphan-1 \(cleanup=true\)/);
+  assert.ok(calls.some(c => c.startsWith('DELETE https://api.line.me/v2/bot/richmenu/richmenu-orphan-1')));
+
+  const pngPath = path.join(ROOT, 'ops', 'line-richmenu', 'kk-richmenu-v1.png');
+  const buf = fs.readFileSync(pngPath);
+  assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(buf.readUInt32BE(16), 2500);
+  assert.equal(buf.readUInt32BE(20), 843);
+  assert.ok(buf.length <= richMenu.MAX_LINE_BYTES);
+
+  // Customer Auth preflight positive + negative parity checks
+  const validEnv = {
+    KK_CUSTOMER_LOGIN_ENABLED: 'true',
+    KK_LINE_LOGIN_PROVIDER_VERIFIED: 'true',
+    KK_CUSTOMER_AUTH_MIGRATION_VERIFIED: 'true',
+    KK_LINE_LOGIN_CHANNEL_ID: '2001234567',
+    KK_LINE_LOGIN_CHANNEL_SECRET: 'sec_demo_value',
+    KK_LINE_LOGIN_PROVIDER_ID: 'prov_123',
+    KK_LINE_LOGIN_CALLBACK_URL: 'https://kk-phone-rental.vercel.app/api/kk-customer-auth?action=callback',
+    KK_CUSTOMER_AUTH_SESSION_SECRET: 'a'.repeat(48),
+    KK_CUSTOMER_AUTH_SUPABASE_URL: 'https://mxjnjujqjybqughsnqbz.supabase.co',
+    KK_CUSTOMER_AUTH_SUPABASE_SERVICE_ROLE_KEY: 's'.repeat(32)
+  };
+  assert.equal(preflight.inspectCustomerAuthEnv(validEnv).ready, true);
+  assert.equal(preflight.inspectCustomerAuthEnv({ ...validEnv, KK_LINE_LOGIN_CHANNEL_ID: ' 2001234567 ' }).ready, false);
+  assert.equal(preflight.inspectCustomerAuthEnv({ ...validEnv, KK_LINE_LOGIN_CALLBACK_URL: 'https://kk-phone-rental.vercel.app/api/kk-customer-auth?action=callback#frag' }).ready, false);
+  assert.equal(preflight.inspectCustomerAuthEnv({ ...validEnv, KK_CUSTOMER_AUTH_SUPABASE_URL: 'https://evil.example.com' }).ready, false);
+  assert.equal(preflight.inspectCustomerAuthEnv({ ...validEnv, KK_CUSTOMER_AUTH_SUPABASE_SERVICE_ROLE_KEY: 'short' }).ready, false);
+
+  // X OAuth2 supports optional KK_X_OAUTH_SCOPES override while preserving DEFAULT_SCOPES
+  const defaultUrl = new URL(xStore.buildXAuthorizeUrl({
+    state: 'st1',
+    codeChallenge: 'cc1',
+    env: { KK_X_CLIENT_ID: 'cid123' }
+  }));
+  assert.equal(defaultUrl.searchParams.get('scope'), xStore.DEFAULT_SCOPES);
+  const customUrl = new URL(xStore.buildXAuthorizeUrl({
+    state: 'st1',
+    codeChallenge: 'cc1',
+    env: { KK_X_CLIENT_ID: 'cid123', KK_X_OAUTH_SCOPES: 'tweet.read tweet.write users.read offline.access' }
+  }));
+  assert.equal(customUrl.searchParams.get('scope'), 'tweet.read tweet.write users.read offline.access');
 });

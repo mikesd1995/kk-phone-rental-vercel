@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2500" height="843" viewBox="0 0 2500 843">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071426"/>
+      <stop offset="50%" stop-color="#0c203d"/>
+      <stop offset="100%" stop-color="#08172c"/>
+    </linearGradient>
+    <linearGradient id="cardBlue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1d6fe8"/>
+      <stop offset="100%" stop-color="#1152b8"/>
+    </linearGradient>
+    <linearGradient id="cardSlate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#13294b"/>
+      <stop offset="100%" stop-color="#0d1e38"/>
+    </linearGradient>
+    <linearGradient id="cardGreen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0d9468"/>
+      <stop offset="100%" stop-color="#086f4d"/>
+    </linearGradient>
+    <linearGradient id="glow1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#60a5fa" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="glow2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="clipCard765">
+      <rect width="765" height="755" rx="44"/>
+    </clipPath>
+    <clipPath id="clipCard766">
+      <rect width="766" height="755" rx="44"/>
+    </clipPath>
+  </defs>
+
+  <!-- Canvas background -->
+  <rect width="2500" height="843" fill="url(#bg)"/>
+
+  <!-- Subtle top brand bar -->
+  <rect x="0" y="0" width="2500" height="10" fill="#2563eb"/>
+
+  <!-- TILE 1: Browse Events & Live Slots (x: 34..800) -->
+  <g transform="translate(34, 44)">
+    <rect width="765" height="755" rx="44" fill="url(#cardBlue)" stroke="#60a5fa" stroke-opacity="0.45" stroke-width="3"/>
+    <circle cx="640" cy="110" r="180" fill="url(#glow1)" clip-path="url(#clipCard765)"/>
+    <!-- Badge -->
+    <rect x="52" y="52" width="278" height="58" rx="29" fill="#ffffff" fill-opacity="0.18"/>
+    <text x="191" y="91" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="30" font-weight="700" fill="#ffffff">STEP 01 · จองคิว</text>
+    <!-- Calendar / Concert Icon -->
+    <g transform="translate(56, 168)">
+      <rect width="160" height="160" rx="38" fill="#ffffff" fill-opacity="0.16" stroke="#ffffff" stroke-opacity="0.3" stroke-width="2"/>
+      <rect x="34" y="42" width="92" height="82" rx="14" fill="none" stroke="#ffffff" stroke-width="8"/>
+      <line x1="34" y1="68" x2="126" y2="68" stroke="#ffffff" stroke-width="8"/>
+      <line x1="58" y1="28" x2="58" y2="52" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+      <line x1="102" y1="28" x2="102" y2="52" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+      <circle cx="62" cy="96" r="7" fill="#ffffff"/>
+      <circle cx="98" cy="96" r="7" fill="#ffffff"/>
+    </g>
+    <!-- Title & Subtitle -->
+    <text x="56" y="428" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="68" font-weight="700" fill="#ffffff">ดูตารางงาน</text>
+    <text x="56" y="502" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="40" font-weight="400" fill="#dbeafe">เช็กคิวว่าง · เลือกรุ่น · ดูราคา</text>
+    <!-- Footer CTA Pill -->
+    <rect x="56" y="616" width="653" height="86" rx="43" fill="#ffffff"/>
+    <text x="382" y="672" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="38" font-weight="700" fill="#0f3d8a">เปิดเว็บดูคิวว่าง →</text>
+  </g>
+
+  <!-- TILE 2: Instant Status Check (x: 867..1633) -->
+  <g transform="translate(867, 44)">
+    <rect width="766" height="755" rx="44" fill="url(#cardGreen)" stroke="#6ee7b7" stroke-opacity="0.45" stroke-width="3"/>
+    <circle cx="640" cy="110" r="180" fill="url(#glow2)" clip-path="url(#clipCard766)"/>
+    <!-- Badge -->
+    <rect x="52" y="52" width="320" height="58" rx="29" fill="#ffffff" fill-opacity="0.18"/>
+    <text x="212" y="91" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="30" font-weight="700" fill="#ffffff">AUTO · ตอบไว 5 วิ</text>
+    <!-- Check / Ticket Icon -->
+    <g transform="translate(56, 168)">
+      <rect width="160" height="160" rx="38" fill="#ffffff" fill-opacity="0.16" stroke="#ffffff" stroke-opacity="0.3" stroke-width="2"/>
+      <circle cx="80" cy="80" r="46" fill="none" stroke="#ffffff" stroke-width="8"/>
+      <polyline points="56,82 73,99 106,64" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <!-- Title & Subtitle -->
+    <text x="56" y="428" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="68" font-weight="700" fill="#ffffff">เช็กสถานะคิว</text>
+    <text x="56" y="502" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="40" font-weight="400" fill="#d1fae5">กดส่งคำว่า "เช็คสถานะ" ทันที</text>
+    <!-- Footer CTA Pill -->
+    <rect x="56" y="616" width="654" height="86" rx="43" fill="#ffffff"/>
+    <text x="383" y="672" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="38" font-weight="700" fill="#065f46">เช็กคิวของฉันทันที →</text>
+  </g>
+
+  <!-- TILE 3: Customer Portal & Google Drive Files (x: 1701..2466) -->
+  <g transform="translate(1701, 44)">
+    <rect width="765" height="755" rx="44" fill="url(#cardSlate)" stroke="#93c5fd" stroke-opacity="0.38" stroke-width="3"/>
+    <circle cx="640" cy="110" r="180" fill="url(#glow1)" clip-path="url(#clipCard765)"/>
+    <!-- Badge -->
+    <rect x="52" y="52" width="338" height="58" rx="29" fill="#38bdf8" fill-opacity="0.18"/>
+    <text x="221" y="91" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="30" font-weight="700" fill="#bae6fd">CUSTOMER PORTAL</text>
+    <!-- Cloud / Drive Download Icon -->
+    <g transform="translate(56, 168)">
+      <rect width="160" height="160" rx="38" fill="#38bdf8" fill-opacity="0.14" stroke="#93c5fd" stroke-opacity="0.35" stroke-width="2"/>
+      <path d="M50 108 H114 A22 22 0 0 0 116 64 A30 30 0 0 0 58 56 A24 24 0 0 0 50 108 Z" fill="none" stroke="#e0f2fe" stroke-width="8" stroke-linejoin="round"/>
+      <line x1="80" y1="74" x2="80" y2="116" stroke="#38bdf8" stroke-width="8" stroke-linecap="round"/>
+      <polyline points="66,102 80,116 94,102" fill="none" stroke="#38bdf8" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <!-- Title & Subtitle -->
+    <text x="56" y="428" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="68" font-weight="700" fill="#ffffff">รับไฟล์ Drive</text>
+    <text x="56" y="502" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="40" font-weight="400" fill="#cbd5e1">พอร์ทัลลูกค้า · เก็บไฟล์ฟรี 30 วัน</text>
+    <!-- Footer CTA Pill -->
+    <rect x="56" y="616" width="653" height="86" rx="43" fill="#2563eb"/>
+    <text x="382" y="672" text-anchor="middle" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="38" font-weight="700" fill="#ffffff">เปิดพอร์ทัลลูกค้า →</text>
+  </g>
+</svg>
