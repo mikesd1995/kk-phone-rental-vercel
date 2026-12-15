@@ -1386,9 +1386,10 @@ function filtered(concerts){
 function emptyMsg(){
   if(currentSearch)return tr("search_empty",{query:currentSearch});
   var m = currentMonth!=="all" ? tr("in_month",{month:monthLabel(currentMonth)}) : "";
-  if(currentFilter==="available")return tr("empty_available",{month:m});
-  if(currentFilter==="full")     return tr("empty_waitlist",{month:m});
-  return tr("empty_all",{month:m});
+  var msg = currentFilter==="available" ? tr("empty_available",{month:m})
+    : currentFilter==="full" ? tr("empty_waitlist",{month:m})
+    : tr("empty_all",{month:m});
+  return String(msg||"").replace(/\s+\./g,".");
 }
 
 // ─── DOM ──────────────────────────────────────────────────────────────────

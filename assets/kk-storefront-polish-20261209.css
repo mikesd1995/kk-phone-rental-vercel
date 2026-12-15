@@ -51,12 +51,32 @@ html[data-theme="dark"] .status-filter-bar .month-select{
     grid-template-columns:minmax(108px,32fr) 22fr 20fr 26fr!important;
   }
   html[lang="en"] .status-filter-bar{
-    grid-template-columns:minmax(126px,36fr) 19fr 23fr 22fr!important;
+    grid-template-columns:minmax(108px,31fr) 24fr 24fr 21fr!important;
+  }
+  html[lang="en"] .status-filter-bar .filter-btn{
+    padding-inline:6px!important;
+    font-size:11.5px!important;
+    white-space:nowrap!important;
   }
   html .status-filter-bar .month-select{
     padding:0 26px 0 11px!important;
     background-position:right 9px center!important;
     font-size:16px!important;
+  }
+}
+@media(max-width:360px){
+  html[lang="en"] .status-filter-bar{
+    grid-template-columns:minmax(88px,30fr) 25fr 25fr 20fr!important;
+    gap:4px!important;
+  }
+  html[lang="en"] .status-filter-bar .month-select{
+    padding:0 20px 0 7px!important;
+    background-position:right 6px center!important;
+  }
+  html[lang="en"] .status-filter-bar .filter-btn{
+    padding-inline:2px!important;
+    font-size:9.5px!important;
+    letter-spacing:-.02em!important;
   }
 }
 
@@ -188,10 +208,10 @@ html .faq-overlay .modal-handle{
 /* Refined Close Button */
 html .overlay .modal-x,
 html .faq-overlay .modal-x{
-  top:18px!important;
-  right:18px!important;
-  width:38px!important;
-  height:38px!important;
+  top:14px!important;
+  right:14px!important;
+  width:44px!important;
+  height:44px!important;
   border-radius:50%!important;
   background:rgba(15,23,42,.05)!important;
   color:#475569!important;
@@ -585,7 +605,7 @@ html .overlay .book-pill{
   gap:6px!important;
   width:auto!important;
   min-width:108px!important;
-  min-height:42px!important;
+  min-height:44px!important;
   padding:0 18px!important;
   border-radius:999px!important;
   background:linear-gradient(180deg,#1f83ff 0%,#1567eb 100%)!important;
@@ -661,7 +681,7 @@ html .kk-lens-chip{
   align-items:center;
   justify-content:center;
   gap:6px;
-  min-height:38px;
+  min-height:44px;
   padding:6px 10px;
   border-radius:9px;
   border:1px solid transparent;
@@ -872,7 +892,7 @@ html[data-theme="dark"] .modal-footer-actions{
 html .modal-footer-actions .modal-share,
 html .modal-footer-actions .modal-close{
   margin:0!important;
-  min-height:42px!important;
+  min-height:44px!important;
   border-radius:999px!important;
   display:inline-flex!important;
   align-items:center!important;
@@ -952,7 +972,13 @@ html[data-theme="dark"] .modal-footer-actions .modal-share.is-copied{
 }
 html .faq-overlay .modal-close{
   flex:0 0 auto!important;
+  width:calc(100% - 48px)!important;
+  min-height:44px!important;
   margin:10px 24px 16px!important;
+}
+@media(max-width:360px){
+  html .modal-footer-actions .modal-share{min-width:120px!important;padding:0 12px!important;}
+  html .modal-footer-actions .modal-close{min-width:80px!important;padding:0 14px!important;}
 }
 
 /* 12. Mobile & Narrow Viewport Polish (44px touch targets + zero crowding) */
@@ -1090,36 +1116,43 @@ html .v3-header .v3-header-actions{
 }
 html .v3-header .header-faq-btn,
 html .v3-header .theme-toggle{
-  height:40px!important;
-  min-height:40px!important;
+  height:44px!important;
+  min-height:44px!important;
   border-radius:999px!important;
   border:1px solid rgba(15,23,42,.10)!important;
   background:rgba(255,255,255,.82)!important;
   transition:background-color .16s ease,border-color .16s ease,color .16s ease!important;
 }
 html .v3-header .header-faq-btn{
+  min-width:44px!important;
   padding:0 14px!important;
   font-size:12.5px!important;
   font-weight:700!important;
 }
 html .v3-header .theme-toggle{
-  width:40px!important;
-  min-width:40px!important;
+  width:44px!important;
+  min-width:44px!important;
   padding:0!important;
 }
 html .v3-header .language-switch{
-  height:40px!important;
-  min-height:40px!important;
-  padding:3px!important;
+  height:44px!important;
+  min-height:44px!important;
+  padding:0!important;
   border-radius:999px!important;
   border:1px solid rgba(15,23,42,.10)!important;
   background:rgba(255,255,255,.82)!important;
+  grid-template-columns:repeat(2,44px)!important;
+  width:90px!important;
+  min-width:90px!important;
+  max-width:90px!important;
   align-items:center!important;
 }
 html .v3-header .language-switch .lang-btn{
-  height:32px!important;
-  min-height:32px!important;
-  min-width:36px!important;
+  width:44px!important;
+  min-width:44px!important;
+  max-width:44px!important;
+  height:44px!important;
+  min-height:44px!important;
   border-radius:999px!important;
   font-size:12px!important;
   font-weight:800!important;
@@ -1148,19 +1181,19 @@ html[data-theme="dark"] .v3-header .theme-toggle:hover{
   html .v3-header .language-switch{
     height:44px!important;
     min-height:44px!important;
-    padding:3px!important;
+    padding:0!important;
     border-radius:999px!important;
-    grid-template-columns:repeat(2,38px)!important;
-    width:84px!important;
-    min-width:84px!important;
-    max-width:84px!important;
+    grid-template-columns:repeat(2,44px)!important;
+    width:90px!important;
+    min-width:90px!important;
+    max-width:90px!important;
   }
   html .v3-header .language-switch .lang-btn{
-    width:38px!important;
-    min-width:38px!important;
-    max-width:38px!important;
-    height:36px!important;
-    min-height:36px!important;
+    width:44px!important;
+    min-width:44px!important;
+    max-width:44px!important;
+    height:44px!important;
+    min-height:44px!important;
     border-radius:999px!important;
   }
 }
@@ -1318,13 +1351,19 @@ html[data-theme="dark"] .browse-controls-shell{
     align-items:stretch!important;
   }
   html .poster-grid .concert-card{
-    aspect-ratio:auto!important;
-    min-height:286px!important;
-    height:100%!important;
+    aspect-ratio:1.70/1!important;
+    height:auto!important;
     border-radius:20px!important;
     border:1px solid rgba(15,23,42,.08)!important;
     box-shadow:0 4px 18px -6px rgba(15,23,42,.07)!important;
   }
+}
+@media(min-width:901px) and (max-width:1080px){
+  html .poster-grid .concert-card{
+    aspect-ratio:1.63/1!important;
+  }
+}
+@media(min-width:901px){
   html[data-theme="dark"] .poster-grid .concert-card{
     border-color:rgba(148,163,184,.16)!important;
     background:linear-gradient(180deg,#0f2138 0%,#0b192d 100%)!important;
@@ -1553,6 +1592,20 @@ html[data-theme="dark"] footer.kk-public-footer .footer-brand{
   color:#f8fafc!important;
 }
 html[data-theme="dark"] footer.kk-public-footer .footer-tagline{
-  color:#94a3b8!important;
+  color:#cbd5e1!important;
+}
+
+/* 13k. Dark Mode Empty State Surface (search / waitlist / filter) */
+html[data-theme="dark"] .empty-state{
+  background:linear-gradient(180deg,rgba(15,33,56,.94) 0%,rgba(11,25,45,.96) 100%)!important;
+  border:1px solid rgba(148,163,184,.22)!important;
+  box-shadow:0 16px 36px -14px rgba(2,6,23,.65)!important;
+  color:#e2e8f0!important;
+}
+html[data-theme="dark"] .empty-state h3{
+  color:#f8fafc!important;
+}
+html[data-theme="dark"] .empty-state p{
+  color:#cbd5e1!important;
 }
 

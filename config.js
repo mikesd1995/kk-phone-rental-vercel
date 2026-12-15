@@ -56,11 +56,15 @@ window.KK_CONFIG = {
       };
 
       window.fetchSheetCsv = async function(name, range, ms){
+        if(typeof window.consumeEarlyFeed === "function"){
+          var early = await window.consumeEarlyFeed(name, range);
+          if(early) return early;
+        }
         return await window.fetchValidatedSheetCsv(
           window.apiSheetUrl(name, range),
           name,
           range,
-          ms || 9000,
+          ms || 15000,
           "/api/kk-data"
         );
       };

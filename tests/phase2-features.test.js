@@ -213,3 +213,20 @@ test('Modal lens add-on grouping collapses bundles into model toggle chips with 
   assert.equal(bundleOnly[0].addons.length, 1);
   assert.equal(bundleOnly[0].addons[0].delta, null);
 });
+
+test('Storefront polish fixes EN mobile filter balance, Dark Mode empty-state contrast, EN waitlist punctuation, and grouped modal QA harness', () => {
+  const polishCss = fs.readFileSync(path.join(ROOT, 'assets', 'kk-storefront-polish-20261209.css'), 'utf8');
+  const scriptSrc = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+  const modalQa = fs.readFileSync(path.join(ROOT, 'scripts', 'qa', 'storefront-all-visible-modals.cjs'), 'utf8');
+
+  assert.match(polishCss, /html\[lang="en"\] \.status-filter-bar\{\s*grid-template-columns:minmax\(108px,31fr\) 24fr 24fr 21fr!important;/);
+  assert.match(polishCss, /html\[data-theme="dark"\] \.empty-state\{[\s\S]*?color:#e2e8f0!important;/);
+  assert.match(polishCss, /html\[data-theme="dark"\] \.empty-state h3\{\s*color:#f8fafc!important;/);
+  assert.match(polishCss, /html \.v3-header \.language-switch \.lang-btn\{[\s\S]*?width:44px!important;[\s\S]*?height:44px!important;/);
+  assert.match(polishCss, /html \.faq-overlay \.modal-close\{[\s\S]*?width:calc\(100% - 48px\)!important;/);
+  assert.match(polishCss, /html \.poster-grid \.concert-card\{[\s\S]*?aspect-ratio:1\.70\/1!important;/);
+  assert.match(scriptSrc, /function emptyMsg\(\)\{[\s\S]*?\.replace\(\/\\s\+\\\.\//);
+  assert.match(modalQa, /\.kk-lens-chip/);
+  assert.match(modalQa, /WAITLIST_DESTINATION/);
+  assert.doesNotMatch(modalQa, /#modal-event-note,\.modal-note,\.modal-share/);
+});

@@ -93,25 +93,51 @@ async function inspectViewport(browser,{width,height,lang},fixtures,knownVisible
         if(!venue?.textContent.endsWith(event.venue||''))failures.push('VENUE_MISMATCH');
         if(!event.name?.trim()||!event.date?.trim()||!event.venue?.trim())failures.push('REQUIRED_FIELD_MISSING');
         const modal=overlay?.querySelector('.modal');
-        if(modal?.querySelector('#modal-event-note,.modal-note,.modal-share,.ph-note,.ph-spec'))
+        if(modal?.querySelector('#modal-event-note,.modal-note,.ph-note,.ph-spec,.ph-usecase'))
           failures.push('EXTRANEOUS_DESCRIPTION_VISIBLE');
-        if((modal?.textContent||'').includes('OFFICIAL=https://') ||
-           (modal?.textContent||'').includes('POLICY_MIRROR=https://'))
+        const modalText=modal?.textContent||'';
+        if(modalText.includes('OFFICIAL=https://') ||
+           modalText.includes('POLICY_MIRROR=https://') ||
+           /\b(?:INQUIRY_ONLY|add_lens_label|lens_none_option|lens_included_label|per_day)\b/.test(modalText))
           failures.push('RAW_SOURCE_EVIDENCE_LEAK');
         const expected=availPkgs(event);
         const packages=Array.from(content?.querySelectorAll('.phone-row')||[]);
-        if(packages.length!==expected.length)failures.push('PACKAGE_COUNT_MISMATCH');
-        for(let i=0;i<expected.length;i++){
-          const pkg=expected[i],row=packages[i],btn=row?.querySelector('a.book-pill');
-          if(row?.querySelector('.ph-model')?.textContent!==pkg.model)failures.push('PACKAGE_MODEL_'+i);
-          if(!row?.querySelector('.ph-price')?.textContent.trim())failures.push('PACKAGE_PRICE_'+i);
-          if(!btn||btn.getAttribute('href')!==getBookingUrl(event,pkg))failures.push('BOOKING_HREF_'+i);
-          if(btn&&!btn.href.startsWith('https://line.me/'))failures.push('BOOKING_DESTINATION_'+i);
-        }
-        if(!expected.length){
+        if(expected.length){
+          const seenHrefByIdx=new Map();
+          for(let r=0;r<packages.length;r++){
+            const row=packages[r];
+            const btn=row?.querySelector('a.book-pill');
+            const chips=Array.from(row?.querySelectorAll('.kk-lens-chip')||[]);
+            if(!row?.querySelector('.ph-model')?.textContent.trim())failures.push('ROW_MODEL_EMPTY_'+r);
+            const recordActive=()=>{
+              const idx=Number(btn?.getAttribute('data-pkg-idx'));
+              if(!Number.isInteger(idx)||idx<0||idx>=expected.length){
+                failures.push('INVALID_PKG_IDX_'+r);
+                return;
+              }
+              const pkg=expected[idx];
+              if(!row?.querySelector('.ph-price')?.textContent.trim())failures.push('PACKAGE_PRICE_'+idx);
+              if(!btn||btn.getAttribute('href')!==getBookingUrl(event,pkg))failures.push('BOOKING_HREF_'+idx);
+              if(btn&&!btn.href.startsWith('https://line.me/'))failures.push('BOOKING_DESTINATION_'+idx);
+              seenHrefByIdx.set(idx,btn?.getAttribute('href')||'');
+            };
+            if(chips.length){
+              for(const chip of chips){
+                chip.click();
+                recordActive();
+              }
+            }else{
+              recordActive();
+            }
+          }
+          if(seenHrefByIdx.size!==expected.length)failures.push('PACKAGE_COVERAGE_MISMATCH_'+seenHrefByIdx.size+'_OF_'+expected.length);
+        }else{
+          if(packages.length!==0)failures.push('UNEXPECTED_PACKAGES_ON_FULL_EVENT');
           const wait=content?.querySelector('a.waitlist-line-btn');
           if(!wait||wait.getAttribute('href')!==getWaitlistUrl(event,null))
             failures.push('WAITLIST_HREF');
+          if(wait&&!wait.href.startsWith('https://line.me/'))
+            failures.push('WAITLIST_DESTINATION');
         }
         document.getElementById('modal-close').click();
         if(overlay?.classList.contains('active'))failures.push('MODAL_NOT_CLOSED');

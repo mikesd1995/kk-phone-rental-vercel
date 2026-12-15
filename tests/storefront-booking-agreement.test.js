@@ -62,3 +62,16 @@ test('footer retains public legal and booking links and modal remains responsive
   assert.match(css,/\.kk-booking-terms-continue:disabled/);
   assert.match(css,/\.kk-public-footer/);
 });
+
+test('public footer overrides inherited embossing, cache-busts stylesheet, and preserves readable mobile typography',()=>{
+  const footerCss=css.split('.kk-booking-agreement-backdrop[hidden]')[0];
+  assert.match(footerCss,/footer\.kk-public-footer\s*\{[^}]*text-shadow:\s*none\s*!important/);
+  assert.match(footerCss,/footer\.kk-public-footer\s*\*\s*\{\s*text-shadow:\s*none\s*!important/);
+  assert.match(footerCss,/html\[data-theme="dark"\] footer\.kk-public-footer \.trust-note\s*\{\s*color:\s*#cbd5e1\s*!important/);
+  assert.match(footerCss,/html\[data-theme="dark"\] footer\.kk-public-footer \.kk-footer-bottom\s*\{\s*color:\s*#cbd5e1/);
+  const mobile=footerCss.slice(footerCss.indexOf('@media(max-width:420px)'));
+  assert.match(mobile,/\.kk-footer-column h2\s*\{\s*font-size:\s*14px/);
+  assert.match(mobile,/\.legal-footer-nav a\s*\{\s*font-size:\s*14px/);
+  assert.match(footerCss,/\.legal-footer-google a\s*\{[^}]*min-height:\s*44px;[^}]*font-size:\s*13px/);
+  assert.match(html,/\/assets\/kk-booking-agreement\.css\?v=20261215-footer-clarity/);
+});

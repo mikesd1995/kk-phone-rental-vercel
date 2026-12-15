@@ -1,0 +1,215 @@
+# KK Phone Rental — Antigravity Frontend Audit, Remediation & Shared Task Registry (2026-12-15)
+
+- **Observed & Executed:** `2026-12-15 13:31–14:00 ICT` (`Asia/Bangkok`)
+- **Base `origin/main` SHA:** `752189bc6fdfbbfb44940359863111829f8f5e39` (`dpl_7nLCue2Ztccfmw9sdasNBrT569HT`)
+- **Antigravity Worktree & Branch:** `kk-antigravity-frontend-20261215` (`fix/antigravity-footer-frontend-qa-20261215`)
+- **MCP Bridge Verification (`chatgpt_ask` / `chatgpt_review`):** Verified read-only OpenAI Codex v0.178.0 (`sandbox: read-only`, `approval: never`). Not a live task-dispatch queue into an active Codex session; currently rate-limited until `17:25 ICT`. Independent Code Review completed via dedicated read-only Reviewer subagent (`VERDICT: ACCEPTABLE`, `0` P0/P1/P2).
+- **Mandatory Product/UX/UI Gates:**
+  - Pre-implementation `storefront_ux_review` invoked through `server/kk-agent-gateway.js` (`kk-storefront-ux-reviewer`, `RECORDED`).
+  - Post-implementation `storefront_visual_qa` invoked through `server/kk-agent-gateway.js` (`kk-storefront-ux-reviewer`, `PASS`).
+- **Automated Verification:** `npm run check` (`575` files OK) + Full Regression `3,332 / 3,332 PASS` (`3,303` main + `29` poster ACL, `0` fail, `0` skip).
+- **Zero Additional Cost:** `฿0` (0 new dependencies, 0 new Vercel functions, 0 paid services).
+
+---
+
+## 1. Shared Task Registry (Antigravity + Codex Coordination)
+
+```yaml
+registry_version: KK_SHARED_TASK_REGISTRY_V1
+updated_at_ict: 2026-12-15T14:00:00+07:00
+tasks:
+  - task_id: AG-01
+    title: Complete PR #899 storefront footer text clarity, dark contrast, and cache-busting
+    priority: P1
+    assigned_agent: antigravity
+    status: RELEASE_READY
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - assets/kk-booking-agreement.css
+      - index.html
+      - tests/storefront-booking-agreement.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Remove inherited style.css:551 white text-shadow on footer.kk-public-footer and all descendants
+      - Readable typography >=13-14px and WCAG AA/AAA dark & light contrast across all 9 viewports (320-1920px)
+      - Cache-busted /assets/kk-booking-agreement.css?v=20261215-footer-clarity
+      - All footer links >=44px height with 0 horizontal overflow
+    test_evidence: "BEFORE/AFTER screenshots (390x844 dark TH), 9/9 viewports 0px overflow, 3332/3332 tests PASS, Independent Review ACCEPTABLE"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T14:00:00+07:00
+    next_action: Merge to main, verify Production readback, and close superseded draft PR #899
+
+  - task_id: AG-02
+    title: Eliminate duplicate /api/kk-data initial page-load requests in config.js API-only guard
+    priority: P1
+    assigned_agent: antigravity
+    status: RELEASE_READY
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - config.js
+      - tests/public-data-browser-privacy.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Reuse window.consumeEarlyFeed() for /api/kk-data prefetch (4 -> 2 initial requests, -50% initial API bytes)
+      - Direct Google Sheets access remains strictly blocked (api-only)
+    test_evidence: "Browser network audit confirmed exactly 2 /api/kk-data 200 requests (down from 4); new privacy+prefetch unit test PASS"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T14:00:00+07:00
+    next_action: Verify 2-request count on live Production after deploy
+
+  - task_id: AG-03
+    title: Fix mobile EN filter pill clipping (320-390px), Dark Mode .empty-state, EN waitlist punctuation, 44px touch targets, desktop card aspect ratio, and FAQ close width
+    priority: P1
+    assigned_agent: antigravity
+    status: RELEASE_READY
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - assets/kk-storefront-polish-20261209.css
+      - script.js
+      - tests/phase2-features.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - EN All events / Slots open / Waitlist unclipped at 320, 375, 390px with 0 overflow
+      - Dark Mode .empty-state uses dark slate surface (#0f2138/#0b192d) with legible text
+      - EN waitlist copy renders without stray space before period
+      - All header/modal/chip controls >=44px; desktop card aspect-ratio 1.70/1 (1.63/1 at 901-1080px); FAQ close width calc(100% - 48px)
+    test_evidence: "Browser QA verified 320/375/390px EN unclipped, dark empty-state verified, Independent Review ACCEPTABLE"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T14:00:00+07:00
+    next_action: Merge and verify on live Production
+
+  - task_id: AG-04
+    title: Repair Storefront Automated Visual QA modal harness for grouped lens selector and share button
+    priority: P1
+    assigned_agent: antigravity
+    status: RELEASE_READY
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - scripts/qa/storefront-all-visible-modals.cjs
+      - tests/phase2-features.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Unblock Storefront Automated Visual QA CI (previously failed #49319000435 on .modal-share and grouped .phone-row count)
+      - Click every .kk-lens-chip to validate all available package prices & https://line.me/ URLs + waitlist destination + token/i18n leak checks
+    test_evidence: "node --check PASS, Independent Review ACCEPTABLE, regression tests PASS"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T14:00:00+07:00
+    next_action: Observe Storefront Automated Visual QA pass on next PR
+
+  - task_id: CX-01
+    title: PR #898 — Keep storefront event & package stock fresh after booking cancellation (Backend/GAS cache)
+    priority: P1
+    assigned_agent: codex
+    status: IN_PROGRESS
+    branch: fix/storefront-live-stock-feed-20261214
+    worktree: codex-owned
+    owned_files:
+      - api/kk-data.js
+      - apps-script/Code.gs
+      - tests/admin-private-core-batch.test.js
+      - tests/public-data-proxy.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Exact-head CI pass + bound Apps Script deployment parity + live booking cancel stock freshness
+    test_evidence: "Draft PR #898 open (SHA 7827dc80); Antigravity did not modify backend files"
+    pull_request: "#898"
+    review_status: PENDING_CODEX_READY
+    last_updated: 2026-12-15T14:00:00+07:00
+    next_action: Awaiting Codex promotion from draft -> Antigravity will execute browser & business acceptance
+
+  - task_id: CX-02
+    title: Investigate single LINE_BOOKING_UPSTREAM_FAILED runtime error on /api/line-webhook (2026-12-14)
+    priority: P2
+    assigned_agent: codex
+    status: TODO
+    branch: ""
+    worktree: ""
+    owned_files:
+      - api/line-webhook.js
+      - server/line-booking-webhook.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Identify root cause of transient upstream null-HTTP failure and confirm idempotent recovery
+    test_evidence: "Vercel get_runtime_errors 24h: count=1 on dpl_7hMPfApqUQqPn1fz11AN3suu1TV6 (2026-12-14T12:36:49Z)"
+    review_status: UNASSIGNED
+    last_updated: 2026-12-15T14:00:00+07:00
+    next_action: Codex backend triage
+
+  - task_id: AG-05
+    title: Authenticated Admin Dashboard E2E Browser Audit (12 tabs)
+    priority: P2
+    assigned_agent: antigravity
+    status: BLOCKED
+    branch: ""
+    worktree: ""
+    owned_files:
+      - admin/**
+    dependencies: []
+    blocked_by:
+      - Owner PIN authentication required on /admin/ (read-only gate verified fail-closed, 0 data leaked)
+    acceptance_criteria:
+      - Authenticated browser verification of all 12 Admin CRM tabs in Light/Dark & Mobile/Desktop
+    test_evidence: "Unauthenticated /admin/ login gate verified PASS (HTTP 200, 0 overflow, 0 data leak, 0 console errors)"
+    review_status: BLOCKED_OWNER_PIN
+    last_updated: 2026-12-15T14:00:00+07:00
+    next_action: Run authenticated pass once owner provides active session / PIN login in browser
+
+  - task_id: AG-06
+    title: Phase 7 — AI Content Studio & Approval UI Frontend
+    priority: P2
+    assigned_agent: antigravity
+    status: BLOCKED
+    branch: ""
+    worktree: ""
+    owned_files:
+      - admin/**
+    dependencies:
+      - CX-01
+    blocked_by:
+      - Requires finalized authenticated Admin API contract with Codex for listing/approving/editing/retrying Supabase kk_growth_queue items (currently operated via Telegram Command Center)
+    acceptance_criteria:
+      - Event selection, AI post/image preview, edit, Approve/Reject queue, schedule, retry, zero auto-publish bypass
+    test_evidence: "Verified /api/kk-telegram-growth?mode=health ok:true (all 4 integrations configured); no admin web approval UI contract exposed yet"
+    review_status: NOT_STARTED
+    last_updated: 2026-12-15T14:00:00+07:00
+    next_action: Align Admin Growth Studio API contract with Codex after CX-01 closes
+```
+
+---
+
+## 2. Cross-Agent Bug Reports & Handoffs for Codex
+
+```yaml
+bug_id: BUG-20261215-LINE-01
+severity: P2
+affected_system: LINE Webhook / Booking Upstream
+environment: Production (dpl_7hMPfApqUQqPn1fz11AN3suu1TV6)
+reproduction_steps:
+  - Query Vercel runtime errors (last 24h) on prj_snbAmpya7YGmOuMbv1o8T16ouxl6
+expected_behavior: 0 unhandled upstream booking failures on /api/line-webhook
+actual_behavior: 1 error recorded at 2026-12-14T12:36:49.000Z — {"code":"LINE_BOOKING_UPSTREAM_FAILED","provider_http_status":null,"provider_category":"BOOKING_UPSTREAM"}
+root_cause: Likely transient network/timeout to GAS booking upstream (provider_http_status=null)
+affected_files:
+  - api/line-webhook.js
+  - server/line-booking-webhook.js
+assigned_agent: codex
+blocking_dependencies: []
+suggested_fix: Inspect Vercel runtime logs around 2026-12-14T12:36:49Z and confirm whether retry/deadline tuning or owner alert is needed
+acceptance_test: Zero repeat LINE_BOOKING_UPSTREAM_FAILED errors over 48h window
+```
+
+---
+
+## 3. Rollback Procedure
+- **Vercel Production:** Instant alias rollback to `dpl_7nLCue2Ztccfmw9sdasNBrT569HT` (`752189bc6fdfbbfb44940359863111829f8f5e39`, `isRollbackCandidate: true`).
+- **Git Revert:** `git revert <commit_sha>` cleanly reverts all frontend/QA edits with zero backend, database, or Apps Script schema impact.

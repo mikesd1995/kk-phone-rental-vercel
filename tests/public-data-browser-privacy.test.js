@@ -67,3 +67,47 @@ test('DOMContentLoaded privacy guard overrides every legacy browser direct-sheet
     '/api/kk-data',
   ]);
 });
+
+test('API-only guard reuses early /api/kk-data prefetch without firing duplicate network requests', async () => {
+  let domReadyHandler = null;
+  const sandbox = {
+    console: { error() {} },
+    window: {},
+    document: {
+      addEventListener(name, fn) {
+        if (name === 'DOMContentLoaded') domReadyHandler = fn;
+      },
+      createElement() { return {}; },
+      head: { appendChild() {} },
+    },
+  };
+  sandbox.window.window = sandbox.window;
+  sandbox.window.console = sandbox.console;
+  sandbox.window.document = sandbox.document;
+  vm.createContext(sandbox);
+  vm.runInContext(configSource, sandbox, { filename: 'config.js' });
+
+  let fallbackCalls = 0;
+  let earlyCalls = 0;
+  sandbox.window.apiSheetUrl = (name, range) => `/api/kk-data?sheet=${encodeURIComponent(name)}&range=${encodeURIComponent(range)}`;
+  sandbox.window.fetchValidatedSheetCsv = async () => {
+    fallbackCalls++;
+    return 'fallback-csv';
+  };
+  sandbox.window.consumeEarlyFeed = async (name, range) => {
+    earlyCalls++;
+    return name === '08_Web_Ready' && range === 'A4:K' ? 'early-api-csv' : null;
+  };
+
+  domReadyHandler();
+
+  const first = await sandbox.window.fetchSheetCsv('08_Web_Ready', 'A4:K', 15000);
+  assert.equal(first, 'early-api-csv');
+  assert.equal(earlyCalls, 1);
+  assert.equal(fallbackCalls, 0);
+
+  const second = await sandbox.window.fetchSheetCsv('09_Web_Packages', 'A4:N', 15000);
+  assert.equal(second, 'fallback-csv');
+  assert.equal(earlyCalls, 2);
+  assert.equal(fallbackCalls, 1);
+});
