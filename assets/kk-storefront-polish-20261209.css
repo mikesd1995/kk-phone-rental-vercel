@@ -48,7 +48,15 @@ html[data-theme="dark"] .status-filter-bar .month-select{
 }
 @media(max-width:700px){
   html .status-filter-bar{
-    grid-template-columns:minmax(108px,32fr) 22fr 20fr 26fr!important;
+    grid-template-columns:minmax(96px,31fr) 21fr 22fr 26fr!important;
+  }
+  html .status-filter-bar .filter-btn{
+    min-width:0!important;
+    padding-inline:6px!important;
+    font-size:12px!important;
+    white-space:nowrap!important;
+    overflow:hidden!important;
+    text-overflow:ellipsis!important;
   }
   html[lang="en"] .status-filter-bar{
     grid-template-columns:minmax(108px,31fr) 24fr 24fr 21fr!important;
@@ -59,8 +67,9 @@ html[data-theme="dark"] .status-filter-bar .month-select{
     white-space:nowrap!important;
   }
   html .status-filter-bar .month-select{
-    padding:0 26px 0 11px!important;
-    background-position:right 9px center!important;
+    min-width:0!important;
+    padding:0 24px 0 10px!important;
+    background-position:right 8px center!important;
     font-size:16px!important;
   }
 }
@@ -1673,7 +1682,77 @@ html[data-theme="dark"] .overlay .book-pill:focus-visible,
 html[data-theme="dark"] .modal-footer-actions .modal-share:focus-visible,
 html[data-theme="dark"] .modal-footer-actions .modal-cal:focus-visible,
 html[data-theme="dark"] .modal-footer-actions .modal-close:focus-visible,
-html[data-theme="dark"] .faq-overlay .modal-close:focus-visible{
+html[data-theme="dark"] .faq-overlay .modal-close:focus-visible,
+html[data-theme="dark"] .kk-soon-chip:focus-visible{
   outline-color:#60a5fa!important;
+}
+
+/* 13m. Smart Quick-Filter Bar ("ใกล้ถึงวันงาน 14 วัน" / "Next 14 days") — outside sticky shell */
+html .kk-quick-filter-row{
+  display:flex!important;
+  align-items:center!important;
+  gap:8px!important;
+  flex-wrap:wrap!important;
+  margin:-8px 0 14px!important;
+  padding:0 2px!important;
+}
+html .kk-quick-filter-row[hidden]{
+  display:none!important;
+}
+html .kk-soon-chip{
+  appearance:none!important;
+  -webkit-appearance:none!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:6px!important;
+  min-height:44px!important;
+  padding:8px 16px!important;
+  border-radius:999px!important;
+  border:1.5px solid rgba(19,120,243,.28)!important;
+  background:#ffffff!important;
+  color:#0f4c81!important;
+  font-family:inherit!important;
+  font-size:13px!important;
+  font-weight:700!important;
+  line-height:1.2!important;
+  cursor:pointer!important;
+  box-shadow:0 2px 8px -4px rgba(15,23,42,.12)!important;
+  transition:background-color .16s ease,border-color .16s ease,color .16s ease,transform .14s ease!important;
+}
+html .kk-soon-chip:hover{
+  border-color:rgba(19,120,243,.55)!important;
+  background:#eff6ff!important;
+  transform:translateY(-1px)!important;
+}
+html .kk-soon-chip.active{
+  border-color:#1378f3!important;
+  background:linear-gradient(180deg,#2486ff 0%,#1378f3 100%)!important;
+  color:#ffffff!important;
+  box-shadow:0 8px 18px -8px rgba(19,120,243,.5)!important;
+}
+html .kk-soon-chip:focus-visible{
+  outline:3px solid var(--v6-accent,#1378f3)!important;
+  outline-offset:2px!important;
+}
+html[data-theme="dark"] .kk-soon-chip{
+  background:rgba(15,33,56,.88)!important;
+  border-color:rgba(96,165,250,.32)!important;
+  color:#dbeafe!important;
+  box-shadow:0 4px 12px -6px rgba(2,6,23,.55)!important;
+}
+html[data-theme="dark"] .kk-soon-chip:hover{
+  background:rgba(24,49,82,.96)!important;
+  border-color:rgba(96,165,250,.6)!important;
+}
+html[data-theme="dark"] .kk-soon-chip.active{
+  border-color:#60a5fa!important;
+  background:linear-gradient(180deg,#2563eb 0%,#1d4ed8 100%)!important;
+  color:#ffffff!important;
+}
+@media(max-width:700px){
+  html .kk-quick-filter-row{
+    margin:0 0 12px!important;
+  }
 }
 

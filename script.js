@@ -59,6 +59,8 @@ var SHOW_PAST  = URL_PARAMS.get("showPast")==="1";
 var REQUESTED_EVENT = String(URL_PARAMS.get("event") || URL_PARAMS.get("e") || "").trim();
 var REQUESTED_FILTER = String(URL_PARAMS.get("filter") || "all").trim().toLowerCase();
 var currentFilter = ["all","available","full"].indexOf(REQUESTED_FILTER)>=0 ? REQUESTED_FILTER : "all";
+var REQUESTED_SOON = String(URL_PARAMS.get("soon") || "").trim().toLowerCase();
+var soonOnly = REQUESTED_SOON==="1" || REQUESTED_SOON==="true" || REQUESTED_FILTER==="soon";
 var REQUESTED_MONTH = String(URL_PARAMS.get("month") || "all").trim().toLowerCase();
 var currentMonth = (REQUESTED_MONTH==="__soon14__" || /^\d{4}-\d{2}$/.test(REQUESTED_MONTH)) ? REQUESTED_MONTH : "all";
 var currentSearch = String(URL_PARAMS.get("q") || "").trim();
@@ -118,9 +120,16 @@ var I18N = {
     card_waitlist:"คิวเต็ม · เปิดรับจองคิวหลุด",
     search_line:"ถามร้านเรื่อง “{query}”",
     share_event:"แชร์งานนี้",
-    share_copied:"คัดลอกลิงก์งานแล้ว",
+    share_copied:"คัดลอกสรุปและลิงก์งานแล้ว",
     add_to_calendar:"เพิ่มลงปฏิทิน",
     calendar_saved:"บันทึกปฏิทินแล้ว",
+    filter_soon:"ใกล้ถึงวันงาน 14 วัน",
+    filter_soon_count:"ใกล้ถึงวันงาน 14 วัน ({count})",
+    empty_soon:"ยังไม่มีงานในช่วง 14 วันนี้{month}",
+    share_summary_title:"📱 เช่ามือถือไปคอน — {event}",
+    share_summary_price_from:"✨ เริ่ม {price}฿/วัน · ไม่เก็บมัดจำล่วงหน้า · รับ–คืนหน้างาน",
+    share_summary_waitlist:"📌 คิวเต็ม · เปิดรับจองคิวหลุดผ่าน LINE OA",
+    share_summary_ask:"✨ สอบถามแพ็กเกจและราคาได้ทาง LINE OA · ไม่เก็บมัดจำล่วงหน้า",
     card_venue:"{venue}",
     card_price_from:"เริ่ม {price}฿",
     card_price_ask:"สอบถามราคา",
@@ -272,9 +281,16 @@ var I18N = {
     card_waitlist:"Fully booked · Join the waitlist",
     search_line:"Ask us about “{query}”",
     share_event:"Share this event",
-    share_copied:"Event link copied",
+    share_copied:"Summary & link copied",
     add_to_calendar:"Add to Calendar",
     calendar_saved:"Calendar saved",
+    filter_soon:"Next 14 days",
+    filter_soon_count:"Next 14 days ({count})",
+    empty_soon:"No events in the next 14 days{month}",
+    share_summary_title:"📱 Concert Phone Rental — {event}",
+    share_summary_price_from:"✨ From ฿{price}/day · Zero deposit · Venue pickup & return",
+    share_summary_waitlist:"📌 Fully booked · Join the waitlist on LINE OA",
+    share_summary_ask:"✨ Check packages & availability on LINE OA · Zero upfront deposit",
     card_venue:"{venue}",
     card_price_from:"From ฿{price}",
     card_price_ask:"Ask for price",
@@ -523,6 +539,7 @@ function applyStaticLanguage(){
   setText('[data-filter="available"]',"filter_available");
   setText('[data-filter="full"]',"filter_waitlist");
   setText("#clear-browse-btn","clear_filters");
+  updateSoonQuickFilter(concertsData);
   setText(".sec-title span","section_title");
   setText("#line-btn-label","line_book");
   setText("#sticky-line-label","sticky_line");
@@ -1370,7 +1387,18 @@ function cardPriceText(c){
   return p>0 ? tr("card_price_from",{price:p.toLocaleString(numberLocale())}) : tr("card_price_ask");
 }
 function hasBrowseFilters(){
-  return currentSearch!=="" || currentMonth!=="all" || currentFilter!=="all";
+  return currentSearch!=="" || currentMonth!=="all" || currentFilter!=="all" || (typeof soonOnly!=="undefined" && soonOnly);
+}
+function updateSoonQuickFilter(concerts){
+  var row=document.getElementById("kk-quick-filter-row");
+  var btn=document.getElementById("soon-filter-btn");
+  if(!row||!btn)return;
+  var list=Array.isArray(concerts)?concerts.filter(isFuture):[];
+  var soonCount=list.filter(isSoon).length;
+  row.hidden=(soonCount===0 && !soonOnly);
+  btn.classList.toggle("active",!!soonOnly);
+  btn.setAttribute("aria-pressed",soonOnly?"true":"false");
+  btn.textContent="⚡ "+(soonCount>0?tr("filter_soon_count",{count:soonCount}):tr("filter_soon"));
 }
 function updateBrowseChrome(count){
   var countEl=document.getElementById("event-search-count");
@@ -1384,6 +1412,7 @@ function normalizeSearchText(value){
 }
 function filtered(concerts){
   var vis=concerts.filter(isFuture).sort(function(a,b){return concertTs(a)-concertTs(b)||a.name.localeCompare(b.name,currentLang==="en"?"en":"th");});
+  if(typeof soonOnly!=="undefined" && soonOnly) vis=vis.filter(isSoon);
   if(currentMonth==="__soon14__") vis=vis.filter(isSoon);
   else if(currentMonth!=="all") vis=vis.filter(function(c){return monthKey(c)===currentMonth;});
   if(currentSearch){
@@ -1398,9 +1427,10 @@ function filtered(concerts){
 }
 function emptyMsg(){
   if(currentSearch)return tr("search_empty",{query:currentSearch});
-  var m = currentMonth==="__soon14__" ? tr("in_soon_14")
+  var m = (currentMonth==="__soon14__" || (typeof soonOnly!=="undefined" && soonOnly)) ? tr("in_soon_14")
     : (currentMonth!=="all" ? tr("in_month",{month:monthLabel(currentMonth)}) : "");
-  var msg = currentFilter==="available" ? tr("empty_available",{month:m})
+  var msg = (typeof soonOnly!=="undefined" && soonOnly) && currentFilter==="all" && currentMonth==="all" ? tr("empty_soon",{month:""})
+    : currentFilter==="available" ? tr("empty_available",{month:m})
     : currentFilter==="full" ? tr("empty_waitlist",{month:m})
     : tr("empty_all",{month:m});
   return String(msg||"").replace(/\s+\./g,".");
@@ -1480,6 +1510,7 @@ function renderMonthSelect(concerts){
 
 function renderConcerts(concerts){
   renderMonthSelect(concerts);
+  if(typeof updateSoonQuickFilter==="function") updateSoonQuickFilter(concerts);
   var el=document.getElementById("content"); if(!el)return;
   el.innerHTML="";
   if(!concerts||!concerts.length){updateBrowseChrome(0);renderEmpty(tr("no_event_data"));return;}
@@ -2063,10 +2094,20 @@ function syncBrowseUrl(){
   try{
     var u=new URL(window.location.href);
     if(currentFilter==="all")u.searchParams.delete("filter");else u.searchParams.set("filter",currentFilter);
+    if(soonOnly)u.searchParams.set("soon","1");else u.searchParams.delete("soon");
     if(currentMonth==="all")u.searchParams.delete("month");else u.searchParams.set("month",currentMonth);
     if(currentSearch)u.searchParams.set("q",currentSearch);else u.searchParams.delete("q");
     window.history.replaceState(null,"",u.toString());
   }catch(e){}
+}
+function setSoonOnly(next,options){
+  options=options||{};
+  soonOnly=!!next;
+  if(!options.preserveLimit) browseLimit=BROWSE_PAGE_SIZE;
+  updateSoonQuickFilter(concertsData);
+  if(options.updateUrl)syncBrowseUrl();
+  if(concertsData&&concertsData.length) renderConcerts(concertsData);
+  else updateBrowseChrome(0);
 }
 function setFilter(f,options){
   options=options||{};
@@ -2094,6 +2135,7 @@ function setSearch(value,options){
 }
 function clearBrowseFilters(){
   currentFilter="all";
+  soonOnly=false;
   currentMonth="all";
   currentSearch="";
   browseLimit=BROWSE_PAGE_SIZE;
@@ -2102,6 +2144,7 @@ function clearBrowseFilters(){
     b.classList.toggle("active",active);
     b.setAttribute("aria-pressed",active?"true":"false");
   });
+  updateSoonQuickFilter(concertsData);
   var sel=document.getElementById("month-filter-select"); if(sel)sel.value="all";
   var search=document.getElementById("event-search"); if(search)search.value="";
   syncBrowseUrl();
@@ -2134,6 +2177,11 @@ document.addEventListener("DOMContentLoaded",function(){
   }
   var clearBrowse=document.getElementById("clear-browse-btn");
   if(clearBrowse)clearBrowse.addEventListener("click",clearBrowseFilters);
+  var soonBtn=document.getElementById("soon-filter-btn");
+  if(soonBtn)soonBtn.addEventListener("click",function(){
+    setSoonOnly(!soonOnly,{updateUrl:true});
+    track("toggle_soon_filter",{active:soonOnly,lang:currentLang});
+  });
   document.addEventListener("click",function(e){
     var retry=e.target&&e.target.closest&&e.target.closest("#storefront-retry-btn");
     if(!retry)return;
@@ -2267,25 +2315,48 @@ document.addEventListener("DOMContentLoaded",function(){
     });
   }
 
+  function buildEventShareSummary(c){
+    var baseShareUrl=eventShareUrl(c);
+    var shareUrl=baseShareUrl+(currentLang==="en"?(baseShareUrl.indexOf("?")>=0?"&lang=en":"?lang=en"):"");
+    var name=sanitizePublicText(c&&c.name||"")||String(c&&c.id||"KK Phone Rental");
+    var dateText=sanitizePublicText(c&&c.date||"");
+    var venueText=sanitizePublicText(c&&c.venue||"");
+    var metaLine=[dateText?("📅 "+dateText):"",venueText?("📍 "+venueText):""].filter(Boolean).join(" · ");
+    var cnt=availCnt(c);
+    var price=startingPriceFor(c);
+    var priceLine=cnt<=0
+      ? tr("share_summary_waitlist")
+      : (price>0 ? tr("share_summary_price_from",{price:price.toLocaleString(numberLocale())}) : tr("share_summary_ask"));
+    return [
+      tr("share_summary_title",{event:name}),
+      metaLine,
+      priceLine,
+      "🔗 "+shareUrl
+    ].filter(Boolean).join("\n");
+  }
+
   var shareBtn=document.getElementById("modal-share-btn");
+  var shareResetTimer=null;
   if(shareBtn){
     shareBtn.addEventListener("click",function(e){
       e.preventDefault(); e.stopPropagation();
       if(!activeModalEvent||!activeModalEvent.id)return;
-      var shareUrl=eventShareUrl(activeModalEvent)+(currentLang==="en"?"?lang=en":"");
+      var shareText=buildEventShareSummary(activeModalEvent);
       var showCopied=function(){
         shareBtn.classList.add("is-copied");
         shareBtn.textContent=tr("share_copied")+" ✓";
-        setTimeout(function(){
+        if(shareResetTimer)clearTimeout(shareResetTimer);
+        shareResetTimer=setTimeout(function(){
+          shareResetTimer=null;
           if(shareBtn){ shareBtn.classList.remove("is-copied"); shareBtn.textContent=tr("share_event"); }
         },2000);
       };
       if(navigator.clipboard&&navigator.clipboard.writeText){
-        navigator.clipboard.writeText(shareUrl).then(showCopied).catch(function(){
-          try{ window.prompt(tr("share_event"),shareUrl); }catch(_){}
+        navigator.clipboard.writeText(shareText).then(showCopied).catch(function(){
+          try{ window.prompt(tr("share_event"),shareText); }catch(_){}
         });
       }else{
-        try{ window.prompt(tr("share_event"),shareUrl); }catch(_){}
+        try{ window.prompt(tr("share_event"),shareText); }catch(_){}
       }
       track("share_event_link",{event_id:activeModalEvent.id,event_name:activeModalEvent.name||"",lang:currentLang});
     });

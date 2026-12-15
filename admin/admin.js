@@ -2996,6 +2996,12 @@
     const activeDayKey=isMonth ? monthKey : (isTomorrow ? tomorrowKey : todayKey);
     const activeDayLabel=isMonth ? "เดือนนี้" : (isTomorrow ? "พรุ่งนี้" : "วันนี้");
     const unpaidActiveDay=activeDayRows.filter(b=>String(b.payment_status||"").toLowerCase()!=="paid").length;
+    state.todayChecklistContext={
+      mode:isMonth ? "month" : (isTomorrow ? "tomorrow" : "today"),
+      label:activeDayLabel,
+      dateKey:activeDayKey,
+      rows:activeDayRows
+    };
     const todayBtn=$("#todayModeTodayBtn"), tomorrowBtn=$("#todayModeTomorrowBtn"), monthBtn=$("#todayModeMonthBtn"), todayHeading=$("#todayHeading");
     if(todayBtn){ todayBtn.className=`btn ${(!isTomorrow && !isMonth)?'primary':'ghost'} small`; todayBtn.setAttribute("aria-pressed", String(!isTomorrow && !isMonth)); todayBtn.textContent=`วันนี้ (${today.length})`; }
     if(tomorrowBtn){ tomorrowBtn.className=`btn ${isTomorrow?'primary':'ghost'} small`; tomorrowBtn.setAttribute("aria-pressed", String(isTomorrow)); tomorrowBtn.textContent=`พรุ่งนี้ (${tomorrow.length})`; }
@@ -3795,6 +3801,59 @@
     const todayPrintBtn=$("#todayPrintBtn");
     if(todayPrintBtn) todayPrintBtn.addEventListener("click", ()=>{
       try{ window.print(); }catch(_){}
+    });
+    function buildTodayHandoverChecklist(ctx){
+      const rows=Array.isArray(ctx && ctx.rows) ? ctx.rows : [];
+      const mode=String(ctx && ctx.mode || "today");
+      const label=String(ctx && ctx.label || "วันนี้");
+      const dateKey=String(ctx && ctx.dateKey || "");
+      const dateLabel=mode==="month" ? ("เดือน "+dateKey) : (dateKey ? fmtDate(dateKey) : "");
+      const prepCount=rows.filter(b=>["pending","confirmed","prepared"].includes(String(b.booking_status||"").toLowerCase())).length;
+      const returnCount=rows.filter(b=>String(b.booking_status||"").toLowerCase()==="picked_up").length;
+      const unpaidCount=rows.filter(b=>String(b.payment_status||"").toLowerCase()!=="paid").length;
+      const header=`📋 KK Handover Checklist — งาน${label}${dateLabel ? " ("+dateLabel+")" : ""}`;
+      const summary=`รวม ${rows.length} คิว · เตรียม/ส่งมอบ ${prepCount} · รอรับคืน ${returnCount} · ยังไม่ชำระ ${unpaidCount}`;
+      if(!rows.length) return `${header}\n${summary}\n— ไม่มีรายการส่งมอบในช่วงนี้ —`;
+      const lines=rows.map((r,idx)=>{
+        const dayPart=mode==="month" && r.event_date ? (fmtDate(r.event_date)+" ") : "";
+        const timePart=fmtPickupTime(r.pickup_time) || "ไม่ระบุเวลา";
+        const cust=String(r.customer_name||"-").trim();
+        const phone=String(r.phone_model_display || r.phone_asset_id || "-").trim();
+        const lens=String(r.lens_model_display || r.lens_asset_id || "").trim();
+        const assetPart=lens ? `${phone} + ${lens}` : phone;
+        const pay=String(r.payment_status||"").toLowerCase()==="paid" ? "จ่ายแล้ว" : `ค้างชำระ(${r.payment_status||"unpaid"})`;
+        const ev=String(r.event_name || r.event_id || "").trim();
+        const task=String(r.work_task || "").trim();
+        const note=String(r.note || "").replace(/\s+/g," ").trim().slice(0,80);
+        return `${idx+1}. [ ] ${dayPart}${timePart} | ${cust} | ${assetPart} | ${pay}${ev ? " | "+ev : ""}${task ? " | "+task : ""}${note ? " | Note: "+note : ""}`;
+      });
+      return [header, summary, "", ...lines].join("\n");
+    }
+    const todayCopyChecklistBtn=$("#todayCopyChecklistBtn");
+    let todayCopyResetTimer=null;
+    if(todayCopyChecklistBtn) todayCopyChecklistBtn.addEventListener("click", async()=>{
+      const ctx=state.todayChecklistContext || { mode:state.todayMode||"today", label:"วันนี้", dateKey:"", rows:[] };
+      const text=buildTodayHandoverChecklist(ctx);
+      let copied=false;
+      try{
+        if(navigator.clipboard && navigator.clipboard.writeText){
+          await navigator.clipboard.writeText(text);
+          copied=true;
+        }
+      }catch(_){}
+      if(!copied){
+        try{
+          window.prompt("คัดลอกเช็กลิสต์ส่งมอบ", text);
+        }catch(_){}
+      }
+      if(copied){
+        todayCopyChecklistBtn.textContent="คัดลอกแล้ว ✓";
+        if(todayCopyResetTimer) clearTimeout(todayCopyResetTimer);
+        todayCopyResetTimer=setTimeout(()=>{ todayCopyResetTimer=null; if(todayCopyChecklistBtn) todayCopyChecklistBtn.textContent="คัดลอกเช็กลิสต์"; }, 1800);
+        showNotice(`คัดลอกเช็กลิสต์งาน${ctx.label}แล้ว (${(ctx.rows||[]).length} คิว · ฿0 ไม่ใช้โควต้า LINE)`);
+      }else{
+        showNotice("เปิดหน้าต่างคัดลอกเช็กลิสต์แล้ว (คัดลอกด้วยตนเองได้เลย)");
+      }
     });
     const todayDigestBtn=$("#todaySendLineDigestBtn");
     if(todayDigestBtn) todayDigestBtn.addEventListener("click", async()=>{

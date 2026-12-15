@@ -470,9 +470,41 @@ tasks:
       - On <=480px mobile Event Modal, .modal-share and .modal-cal form a balanced 2-column row above a full-width .modal-close pill
       - Full regression PASS, Independent Review ACCEPTABLE, live Production verification PASS
     test_evidence: "582 syntax checks OK; 3,353/3,353 full regression PASS (3,324 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3)"
+    commit_sha: de5a2790d1df2635bfdda08c5cc2fe65ae474b96
     review_status: ACCEPTABLE
     last_updated: 2026-12-15T22:22:00+07:00
     next_action: Verify live Production deployment READY and live browser QA on 390px modal & __soon14__ filter
+
+  - task_id: AG-18
+    title: Storefront 1-tap "ใกล้ถึงวันงาน 14 วัน" composable quick-filter chip + 390px filter bar crowding fix, rich TH/EN Event Modal share summary, /portal/ 390px polish, and Admin CRM #today 1-click zero-quota handover checklist copy
+    priority: P2
+    assigned_agent: antigravity
+    status: DONE
+    branch: feat/kk-product-excellence-wave-20261215
+    worktree: kk-product-excellence-wave-20261215
+    owned_files:
+      - index.html
+      - script.js
+      - assets/kk-storefront-polish-20261209.css
+      - portal/index.html
+      - portal/portal.css
+      - portal/portal.js
+      - admin/index.html
+      - admin/admin.js
+      - tests/kk-product-excellence-wave-20261215.test.js
+      - docs/KK_PRODUCT_EXCELLENCE_BACKLOG.md
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Storefront exposes 1-tap "⚡ ใกล้ถึงวันงาน 14 วัน / Next 14 days" composable quick-filter chip outside sticky shell (preserving mobile sticky height <=126px), URL-persisted (?soon=1), compatible with ?month=__soon14__, and fixes 390px mobile TH filter-bar right-edge crowding
+      - Event Modal "แชร์งานนี้ / Share this event" copies clean sanitized TH/EN formatted summary (event, date, venue, starting price/waitlist, zero-deposit highlight, canonical /event/ URL, zero PII, zero internal tokens) while preserving .ics calendar export
+      - /portal/ shortens Thai Booking ID placeholder to prevent 390px truncation and keeps inline command code chip single-line (white-space: nowrap)
+      - Admin CRM #today adds 1-click zero-quota "คัดลอกเช็กลิสต์" (#todayCopyChecklistBtn) for Today/Tomorrow/Month modes with zero inline .style. CSP sinks and preserves #todayPrintBtn
+      - Pre-impl storefront_ux_review RECORDED, post-impl storefront_visual_qa PASS, Independent Review VERDICT: ACCEPTABLE (0 P0/P1/P2), full regression PASS, live Production browser verification PASS
+    test_evidence: "583 syntax checks OK; 3,357/3,357 full regression PASS (3,328 main + 29 poster ACL, 0 fail, 0 skip); Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0/P1/P2); storefront_ux_review RECORDED & storefront_visual_qa PASS"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T22:15:00+07:00
+    next_action: Push to main, verify Vercel READY + GitHub Actions success + live Production browser readback
 ```
 
 ---

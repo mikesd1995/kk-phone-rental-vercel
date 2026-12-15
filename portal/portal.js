@@ -29,7 +29,7 @@
       disabledDesc: 'ระหว่างรอเปิดเชื่อม LINE Login บนหน้าเว็บ คุณสามารถเช็กสถานะคิวและขอรับลิงก์ Google Drive ได้ทันทีผ่านแชท LINE OA ของร้าน (ฟรี ไม่มีค่าใช้จ่าย)',
       disabledTipTitle: 'วิธีเช็กคิวทันทีใน 5 วินาที',
       disabledKeyword: 'เช็คสถานะ',
-      quickBookingPlaceholder: 'รหัสจอง เช่น BK-20261218-001 (ไม่ใส่ก็ได้)',
+      quickBookingPlaceholder: 'เช่น BK-20261218-001 (ไม่ใส่ก็ได้)',
       copyBtn: 'คัดลอกคำสั่ง',
       copiedBtn: 'คัดลอกแล้ว ✓',
       disabledLineCta: 'เช็กคิวทันทีผ่าน LINE OA (1 คลิก)',
