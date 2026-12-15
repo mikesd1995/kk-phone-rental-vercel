@@ -307,7 +307,16 @@ test('Admin closeout polish: Rental Analytics top_package & cookie SSO, theme-co
   assert.match(raHtml, /meta name="theme-color" content="#f5f8fc"/);
   assert.match(adminHtml, /meta name="theme-color" content="#f5f8fc"/);
   assert.match(themeJs, /querySelector\('meta\[name="theme-color"\]'\)/);
+  assert.doesNotMatch(themeJs, /root\.style\./);
   assert.match(opsHtml, /<main id="app" hidden>/);
   assert.match(opsHtml, /link rel="icon" type="image\/png" href="\/favicon\.png"/);
-  assert.match(opsHtml, /meta name="theme-color" content="#0f1724" media="\(prefers-color-scheme: dark\)"/);
+  assert.match(opsHtml, /admin-theme\.js\?v=20261215-3/);
+  assert.match(opsHtml, /id="adminThemePreference"/);
+  assert.match(opsHtml, /id="resetFilters"/);
+  assert.match(opsHtml, /href="\/admin\/rental-analytics\.html"/);
+  assert.ok(opsHtml.indexOf('id="details"') < opsHtml.indexOf('id="tableView"'), 'details drawer should appear above tableView');
+  const opsCss = fs.readFileSync(path.join(ROOT, 'admin', 'operations-dashboard.css'), 'utf8');
+  assert.match(opsCss, /\.tablewrap th:last-child,\.tablewrap td:last-child\{white-space:nowrap/);
+  assert.match(opsCss, /:root\[data-admin-theme="dark"\]/);
+  assert.match(raHtml, /href="\/admin\/operations-dashboard\.html"/);
 });

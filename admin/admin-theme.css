@@ -2,6 +2,7 @@
 .admin-theme-control{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12px}
 .admin-theme-control #adminThemePreference{min-height:44px!important;max-width:100%;width:auto;font:inherit;border-radius:9px;padding:6px 10px}
 .admin-theme-control select:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
+:root[data-admin-theme="light"]{color-scheme:light}
 :root[data-admin-theme="dark"]{
   color-scheme:dark;
   --kk-admin-canvas:#101827;--kk-admin-panel:#192435;--kk-admin-soft:#223044;

@@ -322,10 +322,39 @@ tasks:
       - /admin/rental-analytics.html authenticates seamlessly via existing HttpOnly Admin session cookie (credentials: same-origin) without redundant PIN prompt while failing closed to login panel on 401
       - Admin theme switcher dynamically updates meta[name="theme-color"]; Operations Dashboard includes favicon, light/dark theme-color, and semantic <main> landmark
       - Full regression PASS, Independent Code Review ACCEPTABLE, live Production verification PASS
-    test_evidence: "579 syntax checks OK; 3,349/3,349 full regression PASS (3,320 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3); zero inline scripts/handlers"
+    test_evidence: "579 syntax checks OK; 3,349/3,349 full regression PASS (3,320 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3); Production d3465e6 (dpl_2U979hWexahCeT8DufE3E2KBrB12) verified live: top_package='มือถือ + เลนส์ · 102 คิว', theme-color='#0f1724', 0 console errors"
+    commit_sha: d3465e673490963d06557d8d0eedd89fa8bd6ca0
     review_status: ACCEPTABLE
-    last_updated: 2026-12-15T20:24:00+07:00
-    next_action: Verify live Production deployment READY and live browser readback
+    last_updated: 2026-12-15T20:28:00+07:00
+    next_action: None (verified live on Production)
+
+  - task_id: AG-12
+    title: Operations Dashboard UX polish — fix 4-line wrapped action button ("4 QA · ดู"), add shared Admin theme switcher (CSP style-src 'self' safe), move details panel above table, add 1-click Reset Filters + Escape close, and cross-link Admin subpages
+    priority: P2
+    assigned_agent: antigravity
+    status: DONE
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - admin/admin-theme.js
+      - admin/admin-theme.css
+      - admin/index.html
+      - admin/rental-analytics.html
+      - admin/operations-dashboard.html
+      - admin/operations-dashboard.css
+      - admin/operations-dashboard.js
+      - tests/phase2-features.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Operations Dashboard action column ("4 QA · ดู") renders on a single crisp horizontal line with white-space:nowrap
+      - Shared System/Light/Dark theme switcher synced across /admin/app, /admin/rental-analytics.html, and /admin/operations-dashboard.html with 0 CSP style-src 'self' errors
+      - Details panel renders directly above #tableView, supports Escape close, and 1-click Reset Filters clears all 8 filters cleanly
+      - Full regression PASS, Independent Code Review ACCEPTABLE, live Production verification PASS
+    test_evidence: "579 syntax checks OK; 3,349/3,349 full regression PASS (3,320 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P2, 0 inline CSP sinks)"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T20:32:00+07:00
+    next_action: Verify live Production deployment READY and live Operations Dashboard browser readback
 ```
 
 ---

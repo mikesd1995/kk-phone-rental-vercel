@@ -14,36 +14,50 @@
 }
 
 /* R19: the action-button display rule must respect hidden state. */
-.btn[hidden]{display:none}
+.btn[hidden],.mini-btn[hidden]{display:none}
 
-/* Keyboard focus accessibility & automatic Dark Mode parity (CSP style-src 'self' safe) */
-.btn:focus-visible,.tab:focus-visible,.mini-btn:focus-visible,.filters input:focus-visible,.filters select:focus-visible,.cal-day button:focus-visible,.qa-box button:focus-visible{
+/* AG-12: Prevent awkward vertical button wrapping in table action column, align theme switcher & row hover */
+.btn,.tab,.mini-btn,.pill,.state{white-space:nowrap}
+.tablewrap th:last-child,.tablewrap td:last-child{white-space:nowrap;min-width:116px;text-align:right}
+tbody tr:hover td{background:#f5f9ff}
+.result-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.admin-theme-control{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#475569;white-space:nowrap}
+.admin-theme-control select{min-height:44px;font-size:15px;border:1px solid #cdd8e6;border-radius:10px;padding:6px 10px;background:#fff;color:#1b2640;font-weight:650}
+@media(max-width:900px){.admin-theme-control select{font-size:16px}}
+
+/* Keyboard focus accessibility & shared Admin Dark Mode parity (CSP style-src 'self' safe) */
+.btn:focus-visible,.tab:focus-visible,.mini-btn:focus-visible,.filters input:focus-visible,.filters select:focus-visible,.cal-day button:focus-visible,.qa-box button:focus-visible,.admin-theme-control select:focus-visible{
   outline:3px solid #3b82f6;outline-offset:2px;
 }
-@media(prefers-color-scheme:dark){
-  :root{color-scheme:dark;color:#e2e8f0;background:#071426}
-  .top p,.kpi span,.paneltop small,.muted,.tiny,.filters label,.plan-card small,footer{color:#94a3b8}
-  .eyebrow{color:#60a5fa}
-  .pill{background:#0f2544;border-color:#26456d;color:#93c5fd}
-  .btn,.tab,.kpi,.panel,.cal-day,.qa-box,.plan-card{background:#0f2138;border-color:#1e3a5f;color:#e2e8f0}
-  .btn.primary,.tab.active{background:#2563eb;border-color:#2563eb;color:#ffffff}
-  .filters input,.filters select{background:#09182c;border-color:#26456d;color:#f1f5f9}
-  th{background:#0b1a2e;color:#cbd5e1;border-bottom-color:#1e3a5f}
-  td{border-bottom-color:#172d4a}
-  .mini-btn,.cal-day button{background:#122947;border-color:#26456d;color:#93c5fd}
-  .qa-box button{color:#93c5fd}
-  .status{background:#2a2210;border-color:#7c5e1a;color:#fde68a}
-  .status.error{background:#2e1416;border-color:#882b33;color:#fecaca}
-  .status.ready{background:#0d2922;border-color:#1e6b54;color:#a7f3d0}
-  .state{background:#152c4a;color:#93c5fd}
-  .state.bad{background:#3a161a;color:#fca5a5}
-  .state.good{background:#113122;color:#86efac}
-  .state.warn{background:#33260c;color:#fde68a}
-  .reasons{color:#fca5a5}
-  #detailBody img{background:#09182c}
+:root[data-admin-theme="light"]{color-scheme:light}
+:root[data-admin-theme="dark"]{color-scheme:dark;color:#e2e8f0;background:#071426}
+:root[data-admin-theme="dark"] .top p,:root[data-admin-theme="dark"] .kpi span,:root[data-admin-theme="dark"] .paneltop small,:root[data-admin-theme="dark"] .muted,:root[data-admin-theme="dark"] .tiny,:root[data-admin-theme="dark"] .filters label,:root[data-admin-theme="dark"] .plan-card small,:root[data-admin-theme="dark"] .admin-theme-control,:root[data-admin-theme="dark"] footer{color:#94a3b8}
+:root[data-admin-theme="dark"] .eyebrow{color:#60a5fa}
+:root[data-admin-theme="dark"] .pill{background:#0f2544;border-color:#26456d;color:#93c5fd}
+:root[data-admin-theme="dark"] .btn,:root[data-admin-theme="dark"] .tab,:root[data-admin-theme="dark"] .kpi,:root[data-admin-theme="dark"] .panel,:root[data-admin-theme="dark"] .cal-day,:root[data-admin-theme="dark"] .qa-box,:root[data-admin-theme="dark"] .plan-card{background:#0f2138;border-color:#1e3a5f;color:#e2e8f0}
+:root[data-admin-theme="dark"] .btn.primary,:root[data-admin-theme="dark"] .tab.active{background:#2563eb;border-color:#2563eb;color:#ffffff}
+:root[data-admin-theme="dark"] .filters input,:root[data-admin-theme="dark"] .filters select,:root[data-admin-theme="dark"] .admin-theme-control select{background:#09182c;border-color:#26456d;color:#f1f5f9}
+:root[data-admin-theme="dark"] th{background:#0b1a2e;color:#cbd5e1;border-bottom-color:#1e3a5f}
+:root[data-admin-theme="dark"] td{border-bottom-color:#172d4a}
+:root[data-admin-theme="dark"] tbody tr:hover td{background:#122845}
+:root[data-admin-theme="dark"] .mini-btn,:root[data-admin-theme="dark"] .cal-day button{background:#122947;border-color:#26456d;color:#93c5fd}
+:root[data-admin-theme="dark"] .qa-box button{color:#93c5fd}
+:root[data-admin-theme="dark"] .status{background:#2a2210;border-color:#7c5e1a;color:#fde68a}
+:root[data-admin-theme="dark"] .status.error{background:#2e1416;border-color:#882b33;color:#fecaca}
+:root[data-admin-theme="dark"] .status.ready{background:#0d2922;border-color:#1e6b54;color:#a7f3d0}
+:root[data-admin-theme="dark"] .state{background:#152c4a;color:#93c5fd}
+:root[data-admin-theme="dark"] .state.bad{background:#3a161a;color:#fca5a5}
+:root[data-admin-theme="dark"] .state.good{background:#113122;color:#86efac}
+:root[data-admin-theme="dark"] .state.warn{background:#33260c;color:#fde68a}
+:root[data-admin-theme="dark"] .reasons{color:#fca5a5}
+:root[data-admin-theme="dark"] #detailBody img{background:#09182c}
+@media(max-width:900px){
+  :root[data-admin-theme="dark"] .table-hint{color:#94a3b8}
+  :root[data-admin-theme="dark"] .tablewrap td:last-child{background:#0f2138;box-shadow:-6px 0 9px rgba(2,6,23,.45)}
+  :root[data-admin-theme="dark"] .tablewrap th:last-child{background:#0b1a2e}
 }
-@media(prefers-color-scheme:dark) and (max-width:900px){
-  .table-hint{color:#94a3b8}
-  .tablewrap td:last-child{background:#0f2138;box-shadow:-6px 0 9px rgba(2,6,23,.45)}
-  .tablewrap th:last-child{background:#0b1a2e}
+@media(prefers-color-scheme:dark){
+  :root:not([data-admin-theme="light"]){color-scheme:dark;color:#e2e8f0;background:#071426}
+  :root:not([data-admin-theme="light"]) .top p,:root:not([data-admin-theme="light"]) .kpi span,:root:not([data-admin-theme="light"]) .paneltop small,:root:not([data-admin-theme="light"]) .muted,:root:not([data-admin-theme="light"]) .tiny,:root:not([data-admin-theme="light"]) .filters label,:root:not([data-admin-theme="light"]) .plan-card small,:root:not([data-admin-theme="light"]) footer{color:#94a3b8}
+  :root:not([data-admin-theme="light"]) .btn,:root:not([data-admin-theme="light"]) .tab,:root:not([data-admin-theme="light"]) .kpi,:root:not([data-admin-theme="light"]) .panel{background:#0f2138;border-color:#1e3a5f;color:#e2e8f0}
 }
