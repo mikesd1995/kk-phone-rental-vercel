@@ -19,6 +19,7 @@
   <link rel="preload" as="style" href="/admin/admin-base.css?v=20260914-1" />
   <link rel="stylesheet" href="/admin/admin.css?v=health-triage-20260926-tier1-tier2-darkfix-3" />
   <link rel="stylesheet" href="/admin/admin-theme.css?v=20261209-3" />
+  <link rel="stylesheet" href="/admin/growth-studio.css?v=20261215-ag06-1" />
 </head>
 <body>
   <datalist id="venueOptions"></datalist>
@@ -42,6 +43,7 @@
         <span class="nav-section-label">CRM & Operations</span>
         <button class="nav" type="button" data-tab="customers" data-icon="CM">ประวัติลูกค้า</button>
         <button class="nav" type="button" data-tab="inbox" data-icon="IB">Inbox · LINE / X</button>
+        <button class="nav" type="button" data-tab="growth-studio" data-icon="GS">AI Content Studio</button>
         <a class="nav" href="/admin/operations-dashboard.html" data-icon="OD" aria-label="Operations Dashboard read only">แดชบอร์ดงาน · Audit</a>
         <button class="nav" type="button" data-tab="events" data-icon="EV">เพิ่ม/แก้งาน</button>
         <button class="nav" type="button" data-tab="packages" data-icon="PK">ราคา &amp; หน้าบ้าน</button>
@@ -268,6 +270,209 @@
               <span class="inbox-rename-action-spacer"></span>
               <button class="btn secondary" type="button" id="inboxRenameCancelBottom">ยกเลิก</button>
               <button class="btn primary" type="button" id="inboxRenameSave">บันทึกชื่อ</button>
+            </div>
+          </div>
+        </dialog>
+
+        <section class="tab-panel" id="tab-growth-studio" aria-label="AI Content Studio และคิวอนุมัติโพสต์">
+          <div class="card">
+            <div class="growth-hero">
+              <div class="growth-hero-copy">
+                <span class="eyebrow">Phase 7 · Growth Studio</span>
+                <h2>AI Content Studio &amp; Approval Queue</h2>
+                <p class="hint">เลือกงานจากหน้าร้าน สร้าง Draft แคปชันพร้อมการ์ด 1080×1350 พรีวิว แก้ไข ตั้งเวลาทอง หรืออนุมัติโพสต์ลง X จากหลังบ้านโดยตรง (ซิงก์คิวเดียวกับ Telegram Command Center)</p>
+                <div class="growth-safety-pills">
+                  <span class="growth-safety-pill">ยืนยันก่อนโพสต์ทุกครั้ง</span>
+                  <span class="growth-safety-pill">ตรวจสต็อก/ราคาสดก่อนส่ง X</span>
+                  <span class="growth-safety-pill">ไม่มี Auto-Publish Bypass</span>
+                </div>
+              </div>
+              <div class="growth-controls">
+                <button class="btn secondary" type="button" id="growthPauseToggleBtn" disabled>หยุดชั่วคราว (Pause)</button>
+                <button class="btn primary" type="button" id="growthRefreshBtn">รีเฟรชคิว</button>
+              </div>
+            </div>
+            <div class="growth-status-strip" id="growthStatusBar" aria-live="polite">
+              <span class="growth-chip" id="growthSupabaseChip">Supabase Queue: กำลังตรวจ...</span>
+              <span class="growth-chip" id="growthXChip">X Account: กำลังตรวจ...</span>
+              <span class="growth-chip" id="growthPauseChip">ระบบโพสต์: กำลังตรวจ...</span>
+            </div>
+          </div>
+
+          <div class="growth-stats" id="growthStats" aria-label="สรุปสถานะคิว Growth Studio"></div>
+
+          <div id="growthFeedback" class="growth-feedback" role="status" aria-live="polite" hidden></div>
+
+          <div class="card" id="growthComposerCard">
+            <div class="card-head">
+              <div>
+                <h3>สร้าง Draft โพสต์ใหม่จากงานหน้าเว็บ</h3>
+                <p class="hint">Draft จะเริ่มที่สถานะรออนุมัติ (Pending) เสมอ และใช้กฎราคา/สต็อกล่าสุด รวมถึงกฎงดเสนอ X300 Pro สำหรับงานปี 2027+</p>
+              </div>
+            </div>
+            <div class="growth-composer-grid">
+              <label class="growth-field growth-event-field">เลือกงานที่เปิดคิวบนหน้าเว็บ
+                <select id="growthEventSelect"><option value="">กำลังโหลดรายการงาน...</option></select>
+              </label>
+              <label class="growth-field">ภาษา
+                <select id="growthCreateLang">
+                  <option value="th">ไทย (TH)</option>
+                  <option value="en">English (EN)</option>
+                </select>
+              </label>
+              <label class="growth-field">เทมเพลตการ์ด
+                <select id="growthCreateTemplate">
+                  <option value="canva">Canva Promo Card</option>
+                  <option value="editorial">Editorial Dark</option>
+                </select>
+              </label>
+              <label class="growth-field">สไตล์ข้อความ
+                <select id="growthCreateVariant">
+                  <option value="0">แบบที่ 1</option>
+                  <option value="1">แบบที่ 2</option>
+                  <option value="2">แบบที่ 3</option>
+                  <option value="3">แบบที่ 4</option>
+                </select>
+              </label>
+              <button class="btn primary" type="button" id="growthCreateDraftBtn" disabled>สร้าง Draft + พรีวิว</button>
+            </div>
+          </div>
+
+          <div class="growth-workbench">
+            <div class="card growth-queue-pane">
+              <div class="card-head">
+                <div>
+                  <h3>คิวโพสต์ &amp; รายการรออนุมัติ</h3>
+                  <small id="growthQueueCount">0 รายการ</small>
+                </div>
+              </div>
+              <div class="growth-filter-bar">
+                <label class="growth-field">ประเภท
+                  <select id="growthKindFilter">
+                    <option value="">ทั้งหมด</option>
+                    <option value="promo_x">โพสต์ X (Promo)</option>
+                    <option value="scan_event">งานจาก Scanner</option>
+                  </select>
+                </label>
+                <label class="growth-field">สถานะ
+                  <select id="growthStatusFilter">
+                    <option value="">ทั้งหมด</option>
+                    <option value="pending">รออนุมัติ (Pending)</option>
+                    <option value="scheduled">ตั้งเวลาแล้ว (Scheduled)</option>
+                    <option value="published">โพสต์แล้ว (Published)</option>
+                    <option value="failed">ไม่สำเร็จ (Failed)</option>
+                    <option value="skipped">ข้ามแล้ว (Skipped)</option>
+                  </select>
+                </label>
+                <label class="growth-field growth-filter-search">ค้นหาคิว
+                  <input id="growthSearch" type="search" placeholder="ชื่องาน / รหัส EVT / สถานที่ / แคปชัน" autocomplete="off" />
+                </label>
+              </div>
+              <div id="growthQueueList" class="growth-queue-list"></div>
+            </div>
+
+            <div class="card growth-editor-pane">
+              <div id="growthEditorEmpty" class="growth-empty">
+                <strong>เลือกรายการจากคิวทางซ้าย หรือสร้าง Draft ใหม่ด้านบน</strong>
+                <span>สามารถพรีวิวการ์ด 1080×1350 แก้แคปชัน ตั้งเวลาทอง หรืออนุมัติโพสต์ลง X ได้ที่นี่</span>
+              </div>
+
+              <div id="growthEditorDetail" class="growth-editor-detail" hidden>
+                <div class="growth-detail-head">
+                  <div>
+                    <span id="growthDetailStatusBadge" class="growth-badge pending">รออนุมัติ</span>
+                    <h3 id="growthDetailTitle">ชื่องาน</h3>
+                    <div id="growthDetailMeta" class="growth-detail-meta"></div>
+                  </div>
+                  <div id="growthPublishedLinkWrap" hidden>
+                    <a id="growthPublishedLink" class="btn secondary" target="_blank" rel="noopener noreferrer">ดูโพสต์บน X ↗</a>
+                  </div>
+                </div>
+
+                <div id="growthItemAlert" class="growth-item-alert" role="alert" hidden></div>
+
+                <div class="growth-preview-grid">
+                  <div class="growth-card-preview-box" id="growthCardPreviewWrap">
+                    <img id="growthCardPreviewImg" alt="พรีวิวการ์ดโปรโมต 1080×1350" loading="lazy" hidden />
+                    <div id="growthCardPlaceholder" class="growth-card-placeholder">กำลังเตรียมพรีวิวการ์ด 1080×1350</div>
+                    <a id="growthCardFullLink" class="btn ghost small" target="_blank" rel="noopener noreferrer" hidden>เปิดภาพเต็ม 1080×1350 ↗</a>
+                  </div>
+
+                  <div class="growth-caption-col">
+                    <div class="growth-caption-controls">
+                      <label class="growth-field">ภาษา
+                        <select id="growthEditLang">
+                          <option value="th">ไทย (TH)</option>
+                          <option value="en">English (EN)</option>
+                        </select>
+                      </label>
+                      <label class="growth-field">เทมเพลตการ์ด
+                        <select id="growthEditTemplate">
+                          <option value="canva">Canva Promo Card</option>
+                          <option value="editorial">Editorial Dark</option>
+                        </select>
+                      </label>
+                      <button class="btn secondary" type="button" id="growthRegenBtn">ร่างแคปชันใหม่</button>
+                    </div>
+
+                    <label class="growth-field">แคปชันสำหรับโพสต์ลง X (สูงสุด 280 weighted chars)
+                      <textarea id="growthCaptionInput" maxlength="1000" placeholder="พิมพ์หรือแก้ไขแคปชันที่นี่..."></textarea>
+                    </label>
+                    <div class="growth-char-row">
+                      <span id="growthCharCounter" class="growth-char-counter" data-state="ok">0 / 280 weighted chars</span>
+                      <button class="btn secondary" type="button" id="growthSaveCaptionBtn" disabled>บันทึกแคปชัน</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="growth-section-box" id="growthScheduleBox">
+                  <h4>ตั้งเวลาโพสต์ลง X (Bangkok Time)</h4>
+                  <div class="growth-schedule-row">
+                    <input id="growthScheduleInput" type="datetime-local" aria-label="วันและเวลาตั้งโพสต์ลง X" />
+                    <button class="btn secondary" type="button" id="growthSchedulePrimeBtn" disabled>ตั้งเวลาทองถัดไป</button>
+                    <button class="btn secondary" type="button" id="growthScheduleCustomBtn" disabled>ตั้งเวลาที่เลือก</button>
+                  </div>
+                </div>
+
+                <div class="growth-section-box" id="growthActionBar">
+                  <h4>การอนุมัติและจัดการคิว (Zero Auto-Publish)</h4>
+                  <div class="growth-action-row">
+                    <button class="btn primary" type="button" id="growthApproveBtn" disabled>อนุมัติ &amp; โพสต์ลง X ทันที</button>
+                    <button class="btn secondary" type="button" id="growthRetryBtn" hidden disabled>ส่งกลับรออนุมัติ (Retry)</button>
+                  </div>
+                  <div class="growth-reject-row">
+                    <input id="growthRejectReason" type="text" maxlength="160" placeholder="เหตุผลการปฏิเสธ/ข้าม (ไม่บังคับ)" autocomplete="off" />
+                    <button class="btn ghost" type="button" id="growthRejectBtn" disabled>ปฏิเสธ / ข้าม</button>
+                  </div>
+                </div>
+
+                <div class="growth-section-box">
+                  <h4>ประวัติการตรวจสอบ (Audit Trail)</h4>
+                  <ul id="growthAuditList" class="growth-audit-list"></ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <dialog id="growthApproveDialog" class="growth-approve-dialog" aria-labelledby="growthApproveDialogTitle">
+          <div class="growth-dialog-panel">
+            <div class="growth-dialog-head">
+              <div>
+                <span class="eyebrow">Explicit Owner Approval</span>
+                <h2 id="growthApproveDialogTitle">ยืนยันการอนุมัติโพสต์ลง X</h2>
+              </div>
+              <button class="btn ghost" type="button" id="growthApproveCancel" aria-label="ปิด">×</button>
+            </div>
+            <div class="growth-dialog-meta">
+              <strong id="growthDialogEventName">—</strong>
+              <span class="hint" id="growthDialogMeta">—</span>
+            </div>
+            <div id="growthDialogCaption" class="growth-dialog-preview"></div>
+            <p class="hint"><strong>ระบบความปลอดภัยก่อนส่งจริง:</strong> เมื่อกดยืนยัน ระบบจะตรวจสต็อก ราคา และสถานะหน้าเว็บล่าสุด (Pre-Publish Revalidation) และใช้ Atomic Lock ป้องกันโพสต์ซ้ำก่อนส่งไปยัง X API</p>
+            <div class="growth-dialog-actions">
+              <button class="btn secondary" type="button" id="growthApproveCancelBottom">ยกเลิก</button>
+              <button class="btn primary" type="button" id="growthApproveConfirmBtn">ยืนยันอนุมัติและโพสต์ลง X</button>
             </div>
           </div>
         </dialog>
@@ -1072,5 +1277,6 @@
   <script src="/admin/write-policy.js?v=write-admission-20260924"></script>
   <script src="/admin/admin.js?v=diagnostic-evidence-authority-20261013-customer-metrics-20261124-crm-targeted-render-20261209-lazy-reports-archive-preflight-1-phase2-links-followup-1-tier1-tier2-complete-1-daily-digest-1-month-agent-1-final-polish-1-roadmap-complete-2"></script>
   <script src="/admin/inbox-preview.js?v=unified-inbox-v1-tier1-tier2-complete-1"></script>
+  <script src="/admin/growth-studio.js?v=20261215-ag06-1"></script>
 </body>
 </html>

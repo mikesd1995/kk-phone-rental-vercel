@@ -55,7 +55,7 @@
       const raw=typeof input==='string' ? input : (input && input.url)||'';
       const url=new URL(raw,location.origin);
       if(url.origin!==location.origin) return null;
-      if(url.pathname==='/api/kk-admin' || url.pathname==='/api/kk-rental-dashboard') return url;
+      if(url.pathname==='/api/kk-admin' || url.pathname==='/api/kk-rental-dashboard' || (url.pathname==='/api/kk-telegram-growth' && url.searchParams.get('mode')==='admin')) return url;
     }catch(_){ }
     return null;
   }

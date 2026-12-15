@@ -3,11 +3,14 @@
 // Single Vercel Serverless Function for KK Phone Rental Telegram Growth Studio:
 //   - GET  /api/kk-telegram-growth?mode=health                 (non-secret readiness check)
 //   - GET  /api/kk-telegram-growth?mode=card&event_id=EVT-...  (renders branded 1080x1350 Promo Card PNG)
+//   - POST /api/kk-telegram-growth?mode=admin                  (Admin AI Content Studio — signed session / PIN locked)
 //   - POST /api/kk-telegram-growth                             (Telegram Bot Webhook — secret header + owner chat locked)
 //   - POST /api/kk-telegram-growth?mode=cron                   (GitHub Actions OIDC cron — promo_radar / post_scheduled / scan_events)
 
 const crypto = require('node:crypto');
 const GrowthBot = require('../server/kk-telegram-growth-bot');
+const GrowthAdminStudio = require('../server/kk-growth-admin-studio');
+const AdminSecurity = require('../server/admin-session');
 const PromoCard = require('../server/kk-promo-card-renderer');
 const GrowthStore = require('../server/kk-growth-store');
 const XOAuth = require('../server/kk-x-oauth');
@@ -233,6 +236,8 @@ module.exports = async function handler(req, res) {
   if ((req.method === 'GET' || req.method === 'HEAD') && mode === 'card') {
     const eventId = text(parsedUrl.searchParams.get('event_id'));
     const lang = text(parsedUrl.searchParams.get('lang')).toLowerCase() === 'en' ? 'en' : 'th';
+    const rawTemplate = text(parsedUrl.searchParams.get('template')).toLowerCase();
+    const templateStyle = rawTemplate === 'editorial' ? 'editorial' : 'canva';
     if (!/^EVT-[A-Z0-9-]{3,180}$/i.test(eventId)) {
       return json(res, 400, { ok: false, error: 'Invalid event_id' });
     }
@@ -252,6 +257,7 @@ module.exports = async function handler(req, res) {
         phones: Number(found && (found.available_phones ?? found.phones)) || 0,
         lenses: Number(found && (found.available_lenses ?? found.lenses)) || 0,
         daysAway: found && Number.isFinite(Number(found.days_away)) ? Number(found.days_away) : null,
+        templateStyle,
         lang,
         env
       });
@@ -270,6 +276,37 @@ module.exports = async function handler(req, res) {
 
   if (req.method !== 'POST') {
     return json(res, 405, { ok: false, error: 'Method Not Allowed' });
+  }
+
+  // 2b) Authenticated Admin AI Content Studio & Approval UI API (?mode=admin)
+  if (mode === 'admin') {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    if (AdminSecurity._test && typeof AdminSecurity._test.sameOrigin === 'function' && !AdminSecurity._test.sameOrigin(req)) {
+      return json(res, 403, { ok: false, error_code: 'FORBIDDEN_ORIGIN', error: 'Cross-origin request rejected' });
+    }
+    if (!AdminSecurity.authorizeApi(req, res)) return;
+    let payload;
+    try {
+      payload = await readJsonBody(req);
+    } catch (err) {
+      const isTooLarge = err && err.code === 'PAYLOAD_TOO_LARGE';
+      return json(res, isTooLarge ? 413 : 400, {
+        ok: false,
+        error_code: isTooLarge ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON',
+        error: isTooLarge ? 'Payload too large' : 'Invalid JSON body'
+      });
+    }
+    try {
+      const result = await GrowthAdminStudio.handleAdminAction(payload, { env });
+      return json(res, result.httpStatus || 200, result.body);
+    } catch (err) {
+      console.error('[kk-telegram-growth:admin]', err && err.message ? err.message : 'failed');
+      return json(res, 500, {
+        ok: false,
+        error_code: text(err && err.code) || 'GROWTH_STUDIO_ADMIN_ERROR',
+        error: text(err && err.message).slice(0, 220) || 'Growth Studio internal error'
+      });
+    }
   }
 
   // 3) Cron dispatch mode (GitHub Actions OIDC OR explicit CRON secret)

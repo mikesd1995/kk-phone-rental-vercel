@@ -1,0 +1,255 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const XPublisher = require('../server/kk-x-publisher');
+const AdminSecurity = require('../server/admin-session');
+
+const root = path.resolve(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'admin/index.html'), 'utf8');
+const js = fs.readFileSync(path.join(root, 'admin/growth-studio.js'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'admin/growth-studio.css'), 'utf8');
+
+function makeElement(id, tag = 'div') {
+  const listeners = new Map();
+  const attrs = new Map();
+  const classes = new Set();
+  const el = {
+    id,
+    tagName: tag.toUpperCase(),
+    value: '',
+    textContent: '',
+    innerHTML: '',
+    disabled: false,
+    hidden: false,
+    open: false,
+    href: '',
+    title: '',
+    dataset: {},
+    classList: {
+      add: c => classes.add(c),
+      remove: c => classes.delete(c),
+      contains: c => classes.has(c)
+    },
+    get className() { return Array.from(classes).join(' '); },
+    set className(v) { classes.clear(); String(v || '').split(/\s+/).filter(Boolean).forEach(c => classes.add(c)); },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    dispatch(type, ev = {}) {
+      const list = listeners.get(type) || [];
+      for (const fn of list) fn(Object.assign({ target: el, currentTarget: el, preventDefault() {} }, ev));
+    },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+    removeAttribute(k) { attrs.delete(k); },
+    showModal() { el.open = true; },
+    close() { el.open = false; }
+  };
+  return el;
+}
+
+function createStudioDom(fetchImpl) {
+  const ids = [
+    'tab-growth-studio', 'growthFeedback', 'growthStatusBar', 'growthSupabaseChip', 'growthXChip',
+    'growthPauseChip', 'growthPauseToggleBtn', 'growthRefreshBtn', 'growthStats', 'growthEventSelect',
+    'growthCreateLang', 'growthCreateTemplate', 'growthCreateVariant', 'growthCreateDraftBtn',
+    'growthKindFilter', 'growthStatusFilter', 'growthSearch', 'growthQueueCount', 'growthQueueList',
+    'growthEditorEmpty', 'growthEditorDetail', 'growthDetailStatusBadge', 'growthDetailTitle',
+    'growthDetailMeta', 'growthPublishedLinkWrap', 'growthPublishedLink', 'growthItemAlert',
+    'growthCardPreviewWrap', 'growthCardPreviewImg', 'growthCardPlaceholder', 'growthCardFullLink',
+    'growthEditLang', 'growthEditTemplate', 'growthRegenBtn', 'growthCaptionInput', 'growthCharCounter',
+    'growthSaveCaptionBtn', 'growthScheduleBox', 'growthScheduleInput', 'growthSchedulePrimeBtn',
+    'growthScheduleCustomBtn', 'growthApproveBtn', 'growthRetryBtn', 'growthRejectReason',
+    'growthRejectBtn', 'growthAuditList', 'growthApproveDialog', 'growthApproveCancel',
+    'growthApproveCancelBottom', 'growthApproveConfirmBtn', 'growthDialogEventName',
+    'growthDialogMeta', 'growthDialogCaption', 'refreshBtn'
+  ];
+  const map = new Map();
+  for (const id of ids) map.set(id, makeElement(id));
+  const navBtn = makeElement('nav-growth', 'button');
+
+  const document = {
+    readyState: 'complete',
+    documentElement: { dataset: {} },
+    querySelector(sel) {
+      if (sel && sel.startsWith('#')) return map.get(sel.slice(1)) || null;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (String(sel).includes('growth-studio')) return [navBtn];
+      return [];
+    },
+    addEventListener() {}
+  };
+
+  const sandbox = {
+    window: {},
+    document,
+    fetch: fetchImpl,
+    sessionStorage: { getItem: () => '__SESSION__' },
+    Intl,
+    Date,
+    Number,
+    String,
+    Array,
+    Object,
+    Boolean,
+    Error,
+    Math,
+    JSON,
+    setTimeout: fn => { fn(); return 1; },
+    clearTimeout: () => {}
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(js, sandbox, { filename: 'admin/growth-studio.js' });
+  return { sandbox, map, navBtn };
+}
+
+test('AG-06 Admin HTML integrates Growth Studio tab cleanly while preserving CSP & admin-session bootstrap markers', () => {
+  assert.match(html, /data-tab="growth-studio"/);
+  assert.match(html, /id="tab-growth-studio"/);
+  assert.match(html, /id="growthApproveDialog"/);
+  assert.match(html, /\/admin\/growth-studio\.css\?v=/);
+  assert.match(html, /\/admin\/growth-studio\.js\?v=/);
+  // Preserve admin-session.js markers untouched
+  assert.match(html, /<script src="\/admin\/snapshot-health\.js\?v=resilience-1"><\/script>/);
+  assert.match(html, /<section id="loginPanel" class="card login-card">/);
+  // Extract growth-studio section & dialog and verify zero inline event handlers (CSP script-src 'self')
+  const startIdx = html.indexOf('id="tab-growth-studio"');
+  const endIdx = html.indexOf('id="tab-today"');
+  assert.ok(startIdx > 0 && endIdx > startIdx);
+  const studioSlice = html.slice(startIdx, endIdx);
+  assert.doesNotMatch(studioSlice, /\son[a-z]+\s*=/i, 'Zero inline event handlers allowed in Growth Studio HTML');
+  assert.doesNotMatch(studioSlice, /<script/i, 'Zero inline script tags allowed in Growth Studio HTML');
+  // Verify dark mode tokens and 44px touch targets in CSS
+  assert.match(css, /:root\[data-admin-theme="dark"\]/);
+  assert.match(css, /min-height:\s*44px/);
+  // Verify AdminSecurity resolves new static files cleanly inside ADMIN_ROOT
+  assert.ok(AdminSecurity._test.resolveAdminFile('growth-studio.js'));
+  assert.ok(AdminSecurity._test.resolveAdminFile('growth-studio.css'));
+});
+
+test('AG-06 frontend estimateXWeightedLength matches server XPublisher across Thai, EN, emoji, and URLs', () => {
+  const { sandbox } = createStudioDom(async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  const samples = [
+    '',
+    'เช่ามือถือซูมคอนเสิร์ต vivo X500 Pro Max เริ่ม 990฿',
+    'Concert zoom rental 🔥📸 https://kk-phone-rental.vercel.app/event/EVT-20270214-TEST-LONG-EVENT-ID-12345',
+    '🎤✨ ภาษาไทย + English + 漢字 + 한국어 https://example.com/a/b/c'
+  ];
+  for (const s of samples) {
+    assert.equal(
+      sandbox.window.KKGrowthStudio.estimateXWeightedLength(s),
+      XPublisher.estimateXWeightedLength(s),
+      `Mismatch on sample: ${s}`
+    );
+  }
+  assert.equal(sandbox.window.KKGrowthStudio.autoPublish, false);
+});
+
+test('AG-06 UI enforces two-step explicit approval dialog (zero auto-publish bypass) and disables actions over 280 chars', async () => {
+  const calls = [];
+  const sampleItem = {
+    id: '11111111-1111-4111-8111-111111111111',
+    kind: 'promo_x',
+    status: 'pending',
+    event_id: 'EVT-20270214-TEST',
+    event_name: 'TEST SHOW 2027',
+    event_date: '2027-02-14',
+    event_date_display: '14 ก.พ. 2027',
+    venue: 'IMPACT ARENA',
+    min_price: 990,
+    lang: 'th',
+    variant_index: 0,
+    template_style: 'canva',
+    caption_text: 'ซูมชัดทุกโซน เริ่ม 990฿ #KKPhoneRental',
+    weighted_length: 37,
+    x_char_limit: 280,
+    card_preview_url: '/api/kk-telegram-growth?mode=card&event_id=EVT-20270214-TEST&lang=th&template=canva',
+    can_edit: true,
+    can_schedule: true,
+    can_approve_publish: true,
+    can_reject: true,
+    can_retry: false,
+    audit_trail: [{ at: '2026-12-15T07:00:00.000Z', event: 'ADMIN_STUDIO_DRAFT_CREATED', actor: 'admin_web_studio' }]
+  };
+
+  const { sandbox, map } = createStudioDom(async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push({ url, body });
+    if (body.action === 'studioBootstrap') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          status: { supabase_configured: true, supabase_reachable: true, x_oauth_configured: true, x_durable_tokens_stored: true, x_username: 'KK_PhoneRental', paused: false },
+          counts: { total: 1, pending: 1, scheduled: 0, published: 0, failed: 0, skipped: 0 },
+          queue: [sampleItem],
+          events: [{ event_id: 'EVT-20270214-TEST', event_name: 'TEST SHOW 2027', event_date: '2027-02-14', event_date_display: '14 ก.พ. 2027', min_price: 990, available_phones: 3, available_lenses: 2 }],
+          next_prime_slot: { iso: '2026-12-15T12:30:00.000Z', label: '19:30 น.' }
+        })
+      };
+    }
+    if (body.action === 'studioApprovePublish') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          post_id: '987654321',
+          post_url: 'https://x.com/KK_PhoneRental/status/987654321',
+          media_attached: true,
+          item: Object.assign({}, sampleItem, {
+            status: 'published',
+            x_post_id: '987654321',
+            x_post_url: 'https://x.com/KK_PhoneRental/status/987654321',
+            can_edit: false,
+            can_schedule: false,
+            can_approve_publish: false,
+            can_reject: false
+          })
+        })
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  });
+
+  await sandbox.window.KKGrowthStudio.reload();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.action, 'studioBootstrap');
+  assert.equal(map.get('growthDetailTitle').textContent, 'TEST SHOW 2027');
+  assert.equal(map.get('growthApproveBtn').disabled, false);
+
+  // Typing over 280 weighted chars disables Save & Approve buttons
+  map.get('growthCaptionInput').value = '🔥'.repeat(150);
+  map.get('growthCaptionInput').dispatch('input');
+  assert.equal(map.get('growthCharCounter').dataset.state, 'over');
+  assert.equal(map.get('growthSaveCaptionBtn').disabled, true);
+  assert.equal(map.get('growthApproveBtn').disabled, true);
+
+  // Restore saved caption
+  map.get('growthCaptionInput').value = sampleItem.caption_text;
+  map.get('growthCaptionInput').dispatch('input');
+  assert.equal(map.get('growthApproveBtn').disabled, false);
+
+  // Step 1 click on Approve opens dialog ONLY — ZERO network calls to studioApprovePublish!
+  map.get('growthApproveBtn').dispatch('click');
+  assert.equal(map.get('growthApproveDialog').open, true);
+  assert.equal(calls.filter(c => c.body.action === 'studioApprovePublish').length, 0);
+
+  // Step 2 click on Confirm inside dialog sends explicit confirm_publish: true
+  map.get('growthApproveConfirmBtn').dispatch('click');
+  await new Promise(r => setImmediate(r));
+  const pubCalls = calls.filter(c => c.body.action === 'studioApprovePublish');
+  assert.equal(pubCalls.length, 1);
+  assert.equal(pubCalls[0].body.confirm_publish, true);
+  assert.equal(pubCalls[0].body.id, sampleItem.id);
+  assert.equal(map.get('growthPublishedLink').href, 'https://x.com/KK_PhoneRental/status/987654321');
+});

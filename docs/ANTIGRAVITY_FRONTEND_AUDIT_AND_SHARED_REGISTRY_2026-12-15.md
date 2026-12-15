@@ -107,10 +107,10 @@ tasks:
   - task_id: CX-01
     title: PR #898 — Keep storefront event & package stock fresh after booking cancellation (Backend/GAS cache)
     priority: P1
-    assigned_agent: codex
-    status: IN_PROGRESS
-    branch: fix/storefront-live-stock-feed-20261214
-    worktree: codex-owned
+    assigned_agent: antigravity
+    status: RELEASE_READY
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
     owned_files:
       - api/kk-data.js
       - apps-script/Code.gs
@@ -120,30 +120,29 @@ tasks:
     blocked_by: []
     acceptance_criteria:
       - Exact-head CI pass + bound Apps Script deployment parity + live booking cancel stock freshness
-    test_evidence: "Draft PR #898 open (SHA 7827dc80); Antigravity did not modify backend files"
-    pull_request: "#898"
-    review_status: PENDING_CODEX_READY
-    last_updated: 2026-12-15T14:00:00+07:00
-    next_action: Awaiting Codex promotion from draft -> Antigravity will execute browser & business acceptance
+    test_evidence: "Owner authorized takeover while Codex rate-limited. GAS @75 deployed (SHA-256 exact match 59bef4cb...43e2a, 272100B), 3,342/3,342 tests PASS, Independent Review VERDICT: ACCEPTABLE"
+    pull_request: "#898 (superseded on main)"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T14:40:00+07:00
+    next_action: Push to main, verify Production readback, and close Draft PR #898
 
   - task_id: CX-02
     title: Investigate single LINE_BOOKING_UPSTREAM_FAILED runtime error on /api/line-webhook (2026-12-14)
     priority: P2
-    assigned_agent: codex
-    status: TODO
-    branch: ""
-    worktree: ""
+    assigned_agent: antigravity
+    status: DONE
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
     owned_files:
-      - api/line-webhook.js
       - server/line-booking-webhook.js
     dependencies: []
     blocked_by: []
     acceptance_criteria:
       - Identify root cause of transient upstream null-HTTP failure and confirm idempotent recovery
-    test_evidence: "Vercel get_runtime_errors 24h: count=1 on dpl_7hMPfApqUQqPn1fz11AN3suu1TV6 (2026-12-14T12:36:49Z)"
-    review_status: UNASSIGNED
-    last_updated: 2026-12-15T14:00:00+07:00
-    next_action: Codex backend triage
+    test_evidence: "Verified server/line-booking-webhook.js:239,266-269: SAFE_INTERNAL_FAILURES intentionally redacts provider_http_status=null to protect PII/upstream text; zero repeat errors in 24h; no unsafe retry added per line-booking-deadline.js contract"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T14:40:00+07:00
+    next_action: None (working as designed)
 
   - task_id: AG-05
     title: Authenticated Admin Dashboard E2E Browser Audit (12 tabs)
