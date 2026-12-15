@@ -317,13 +317,31 @@
     });
     return out.slice(0,14);
   }
+  const COMMAND_QUICK_LINKS=[
+    {kind:"tab",id:"today",title:"คิวงานวันนี้ (Today)",sub:"เช็กคิวรับ-คืนเครื่องประจำวัน",tag:"TAB"},
+    {kind:"tab",id:"bookings",title:"จัดการคิวทั้งหมด (Bookings)",sub:"ยืนยันคิว ชำระเงิน และส่งไฟล์ Drive",tag:"TAB"},
+    {kind:"tab",id:"growth-studio",title:"AI Content Studio",sub:"สร้างและอนุมัติโพสต์ X ประจำงาน",tag:"TAB"},
+    {kind:"tab",id:"packages",title:"ราคา & หน้าบ้าน (Event Control)",sub:"เปิด/ปิดงานบนเว็บและตรวจราคา",tag:"TAB"},
+    {kind:"tab",id:"reports",title:"รายงาน & CAPEX ROI (Reports)",sub:"ยอดรายรับจริง คาดการณ์ และคืนทุน",tag:"TAB"},
+    {kind:"tab",id:"health",title:"System Guard",sub:"ตรวจสุขภาพระบบและสถานะ API",tag:"TAB"},
+    {kind:"route",id:"/admin/operations-dashboard.html",title:"Operations Dashboard",sub:"มุมมอง Read-Only Audit 374 งาน + ปฏิทิน",tag:"PAGE"},
+    {kind:"route",id:"/admin/rental-analytics.html",title:"Rental Analytics",sub:"กราฟ Demand รายเดือน + แพ็กเกจนิยม",tag:"PAGE"},
+    {kind:"route",id:"/",title:"เปิดหน้าบ้าน Storefront",sub:"ดูตารางงานฝั่งลูกค้าจริง",tag:"EXT"},
+    {kind:"route",id:"/portal/",title:"เปิด Customer Portal",sub:"หน้าเช็กคิวและรับไฟล์ Google Drive ของลูกค้า",tag:"EXT"}
+  ];
   function renderCommandResults(){
     const box=$("#globalAdminSearchResults"), input=$("#globalAdminSearch");
     if(!box||!input)return;
-    const rows=commandSearchRows(input.value);
-    if(!String(input.value||"").trim()){box.innerHTML='<div class="command-empty">พิมพ์ชื่องาน ลูกค้า เบอร์ หรือ Event ID</div>';return;}
+    const rawQ=String(input.value||"").trim();
+    const q=rawQ.toLocaleLowerCase("th-TH");
+    const quickMatches=COMMAND_QUICK_LINKS.filter(item=>!q || [item.title,item.sub,item.id].join(" ").toLocaleLowerCase("th-TH").includes(q));
+    if(!rawQ){
+      box.innerHTML=quickMatches.map(r=>`<button class="command-result" type="button" data-command-kind="${esc(r.kind)}" data-command-id="${esc(r.id)}"><strong>${esc(r.title)}</strong><span>${esc(r.sub||"")}</span><em>${esc(r.tag||"JUMP")}</em></button>`).join("");
+      return;
+    }
+    const rows=[...quickMatches.slice(0,4),...commandSearchRows(rawQ)].slice(0,16);
     if(!rows.length){box.innerHTML='<div class="command-empty">ไม่พบรายการที่ตรงกัน</div>';return;}
-    box.innerHTML=rows.map(r=>`<button class="command-result" type="button" data-command-kind="${esc(r.kind)}" data-command-id="${esc(r.id)}"><strong>${esc(r.title)}</strong><span>${esc(r.sub||"")}</span><em>${esc(r.kind==="event"?"EVENT":r.kind==="booking"?"BOOKING":"CUSTOMER")}</em></button>`).join("");
+    box.innerHTML=rows.map(r=>`<button class="command-result" type="button" data-command-kind="${esc(r.kind)}" data-command-id="${esc(r.id)}"><strong>${esc(r.title)}</strong><span>${esc(r.sub||"")}</span><em>${esc(r.tag||(r.kind==="event"?"EVENT":r.kind==="booking"?"BOOKING":"CUSTOMER"))}</em></button>`).join("");
   }
   function openCommandPalette(){
     const overlay=$("#commandPalette");
@@ -3290,7 +3308,15 @@
       if(ev.key==="Escape") closeCommandPalette();
     });
     const commandInput=$("#globalAdminSearch");
-    if(commandInput) commandInput.addEventListener("input",renderCommandResults);
+    if(commandInput){
+      commandInput.addEventListener("input",renderCommandResults);
+      commandInput.addEventListener("keydown",ev=>{
+        if(ev.key==="Enter"){
+          const first=$("#globalAdminSearchResults .command-result");
+          if(first){ev.preventDefault();first.click();}
+        }
+      });
+    }
     const commandClose=$("#commandPaletteClose");
     if(commandClose) commandClose.addEventListener("click",closeCommandPalette);
     const commandOverlay=$("#commandPalette");
@@ -3300,7 +3326,16 @@
       if(!result)return;
       const kind=result.getAttribute("data-command-kind"), id=result.getAttribute("data-command-id");
       closeCommandPalette();
-      if(kind==="event"){
+      if(kind==="tab"){
+        activateTab(id,{scroll:true,writeHash:true});
+      }else if(kind==="route"){
+        const safePath=String(id||"");
+        const allowedRoute=COMMAND_QUICK_LINKS.some(item=>item.kind==="route" && item.id===safePath);
+        if(allowedRoute && /^\/(?!\/)[a-z0-9/_.-]*$/i.test(safePath) && !safePath.includes("..")){
+          if(safePath.startsWith("/admin/")) location.href=safePath;
+          else window.open(safePath,"_blank","noopener,noreferrer");
+        }
+      }else if(kind==="event"){
         activateTab("packages",{scroll:true,writeHash:true});
         state.eventControlSearch=String(id||"");
         const input=$("#eventControlSearch"); if(input)input.value=state.eventControlSearch;

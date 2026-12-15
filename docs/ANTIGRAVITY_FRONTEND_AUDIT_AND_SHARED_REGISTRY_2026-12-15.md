@@ -382,10 +382,42 @@ tasks:
       - Server-side session + TestAdmission + AcceptOnce Terms verification (403 TERMS_ACCEPTANCE_REQUIRED) + strict customer_contact === lineUserId isolation + zero PII/internal field leakage + HTTPS Google Drive allowlist (blocked on cancelled/no_show)
       - Strict CSP headers on /portal & /portal/(.*), zero inline scripts/handlers/innerHTML, TH/EN & Light/Dark parity, graceful LINE OA self-service fallback when web LINE Login is OFF
       - Full regression PASS, Independent Security Review ACCEPTABLE, live Production browser verification PASS
-    test_evidence: "582 syntax checks OK; 3,353/3,353 full regression PASS (3,324 main + 29 poster ACL, 0 fail, 0 skip); Independent Security Review VERDICT: ACCEPTABLE (0 P0-P3, 0 inline CSP/XSS sinks)"
+    test_evidence: "582 syntax checks OK; 3,353/3,353 full regression PASS (3,324 main + 29 poster ACL, 0 fail, 0 skip); Independent Security Review VERDICT: ACCEPTABLE (0 P0-P3, 0 inline CSP/XSS sinks); Production 9ab98d2 (dpl_6aU9m26SQutpzcDBqStSKB2ofmJY) verified live: HTTP 200, strict CSP, TH/EN, Light/Dark, 0 overflow, 0 console errors"
+    commit_sha: 9ab98d2c81dba95e6b285c3158f1890288f4e3d4
     review_status: ACCEPTABLE
-    last_updated: 2026-12-15T21:19:00+07:00
-    next_action: Verify live Production deployment READY, CSP headers, and browser QA on /portal/
+    last_updated: 2026-12-15T21:28:00+07:00
+    next_action: None (verified live on Production)
+
+  - task_id: AG-14
+    title: Autonomous KK Product Excellence Playbook (.agents/skills/kk-product-excellence), 1-tap LINE oaMessage Booking ID lookup on /portal/, desktop Storefront header portal button, and Admin Ctrl+K Quick-Jump Hub
+    priority: P2
+    assigned_agent: antigravity
+    status: DONE
+    branch: fix/antigravity-footer-frontend-qa-20261215
+    worktree: kk-antigravity-frontend-20261215
+    owned_files:
+      - .agents/skills/kk-product-excellence/SKILL.md
+      - docs/KK_PRODUCT_EXCELLENCE_BACKLOG.md
+      - portal/index.html
+      - portal/portal.css
+      - portal/portal.js
+      - index.html
+      - script.js
+      - assets/kk-storefront-polish-20261209.css
+      - admin/admin.js
+      - tests/kk-customer-portal.test.js
+    dependencies: []
+    blocked_by: []
+    acceptance_criteria:
+      - Reusable workspace skill & living backlog persisted in repo for autonomous future sessions
+      - /portal/ supports optional BK-YYYYMMDD-NNN lookup + 1-tap pre-filled LINE oaMessage link + 3-step guide (0 inline scripts/styles, 16px iOS-safe input)
+      - Storefront header exposes compact "เช็กคิว" / "My Bookings" button on >=521px without crowding 320-520px mobile
+      - Admin CRM Ctrl+K Command Palette lists instant Quick-Jump tabs & subpages with Enter shortcut and strict relative-path allowlist
+      - Full regression PASS, Independent Review ACCEPTABLE, live Production verification PASS
+    test_evidence: "582 syntax checks OK; 3,353/3,353 full regression PASS (3,324 main + 29 poster ACL, 0 fail, 0 skip); Independent Review VERDICT: ACCEPTABLE (0 P0-P3)"
+    review_status: ACCEPTABLE
+    last_updated: 2026-12-15T21:35:00+07:00
+    next_action: Verify live Production deployment READY and live browser QA on Storefront header & /portal/
 ```
 
 ---

@@ -29,10 +29,17 @@
       disabledDesc: 'ระหว่างรอเปิดเชื่อม LINE Login บนหน้าเว็บ คุณสามารถเช็กสถานะคิวและขอรับลิงก์ Google Drive ได้ทันทีผ่านแชท LINE OA ของร้าน (ฟรี ไม่มีค่าใช้จ่าย)',
       disabledTipTitle: 'วิธีเช็กคิวทันทีใน 5 วินาที',
       disabledKeyword: 'เช็คสถานะ',
-      copyBtn: 'คัดลอกคำว่า "เช็คสถานะ"',
+      quickBookingPlaceholder: 'รหัสจอง เช่น BK-20261218-001 (ไม่ใส่ก็ได้)',
+      copyBtn: 'คัดลอกคำสั่ง',
       copiedBtn: 'คัดลอกแล้ว ✓',
-      disabledLineCta: 'เปิดแชท LINE OA เช็กคิว',
+      disabledLineCta: 'เช็กคิวทันทีผ่าน LINE OA (1 คลิก)',
       disabledStorefrontCta: 'ดูตารางงานและคิวว่าง',
+      step1Title: '1. เลือกงานและเช็กคิวว่าง',
+      step1Desc: 'ดูวันคอนเสิร์ต รุ่นมือถือ และราคาจริงที่หน้าแรก',
+      step2Title: '2. จองคิวผ่าน LINE OA',
+      step2Desc: 'ไม่เก็บมัดจำล่วงหน้า จ่ายเงินตอนรับเครื่องหน้างาน',
+      step3Title: '3. รับเครื่อง & โหลดไฟล์ Drive',
+      step3Desc: 'รับ-คืนหน้างาน และรับลิงก์ Google Drive เก็บไฟล์ 30 วัน',
       guestBadge: 'ยืนยันตัวตนผ่าน LINE อย่างปลอดภัย',
       guestTitle: 'เข้าสู่ระบบด้วย LINE เพื่อดูคิวของคุณ',
       guestDesc: 'ระบบจะแสดงเฉพาะรายการจองและลิงก์ Google Drive ที่ผูกกับบัญชี LINE ของคุณเท่านั้น โดยไม่เปิดเผยเบอร์โทรหรือข้อมูลของลูกค้ารายอื่น',
@@ -90,10 +97,17 @@
       disabledDesc: 'While web LINE Login awaits channel activation, you can check your booking status and request Google Drive links immediately via our LINE OA chat (free).',
       disabledTipTitle: 'Check your booking in 5 seconds',
       disabledKeyword: 'check status',
-      copyBtn: 'Copy "check status"',
+      quickBookingPlaceholder: 'Optional Booking ID (e.g. BK-20261218-001)',
+      copyBtn: 'Copy command',
       copiedBtn: 'Copied ✓',
-      disabledLineCta: 'Open LINE OA to check status',
+      disabledLineCta: 'Check status via LINE OA (1-tap)',
       disabledStorefrontCta: 'Browse open events',
+      step1Title: '1. Pick event & check slots',
+      step1Desc: 'See real-time availability, phone models & pricing',
+      step2Title: '2. Reserve on LINE OA',
+      step2Desc: 'Zero upfront deposit — pay in person at handover',
+      step3Title: '3. Pick up & get Drive files',
+      step3Desc: 'On-site handover and 30-day Google Drive delivery',
       guestBadge: 'Verified LINE Authentication',
       guestTitle: 'Sign in with LINE to view your bookings',
       guestDesc: 'Only reservations and Google Drive links tied to your LINE account are shown. Phone numbers and other customers\' records are never exposed.',
@@ -244,6 +258,12 @@
       ['copy-keyword-btn', 'copyBtn'],
       ['disabled-line-cta', 'disabledLineCta'],
       ['disabled-storefront-cta', 'disabledStorefrontCta'],
+      ['step-1-title', 'step1Title'],
+      ['step-1-desc', 'step1Desc'],
+      ['step-2-title', 'step2Title'],
+      ['step-2-desc', 'step2Desc'],
+      ['step-3-title', 'step3Title'],
+      ['step-3-desc', 'step3Desc'],
       ['guest-badge', 'guestBadge'],
       ['guest-title', 'guestTitle'],
       ['guest-desc', 'guestDesc'],
@@ -291,9 +311,9 @@
       const exCode = document.createElement('code');
       exCode.textContent = state.lang === 'en' ? 'check status BK-20261218-001' : 'เช็คสถานะ BK-20261218-001';
       if (state.lang === 'en') {
-        tipDesc.append('Open our LINE OA chat and send ', kwCode, ' or include your booking ID like ', exCode, ' for an instant automated status reply.');
+        tipDesc.append('Enter an optional booking ID (e.g. ', exCode, ') and tap below — LINE OA opens pre-filled with ', kwCode, ' so you just tap Send.');
       } else {
-        tipDesc.append('ทักแชท LINE OA แล้วพิมพ์คำว่า ', kwCode, ' หรือพิมพ์รหัสจอง เช่น ', exCode, ' ระบบจะตอบสถานะคิวของคุณอัตโนมัติ');
+        tipDesc.append('กรอกรหัสจอง (ไม่ใส่ก็ได้ เช่น ', exCode, ') แล้วกดปุ่มด้านล่าง ระบบจะเปิดแชท LINE OA พร้อมข้อความ ', kwCode, ' ให้อัตโนมัติ แค่กดส่งก็เห็นสถานะคิวทันที');
       }
     }
 
@@ -317,7 +337,31 @@
       }
     }
 
+    if ($('quick-booking-id')) {
+      $('quick-booking-id').placeholder = t('quickBookingPlaceholder');
+    }
+    syncQuickLineLink();
+
     if (state.view === 'dashboard') renderBookings();
+  }
+
+  function sanitizeBookingCode(raw) {
+    const cleaned = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 24);
+    return /^BK-\d{8}-\d{3,4}$/.test(cleaned) ? cleaned : '';
+  }
+
+  function buildQuickLineMessage() {
+    const base = t('disabledKeyword');
+    const raw = $('quick-booking-id') ? $('quick-booking-id').value : '';
+    const bk = sanitizeBookingCode(raw);
+    return bk ? `${base} ${bk}` : base;
+  }
+
+  function syncQuickLineLink() {
+    const cta = $('disabled-line-cta');
+    if (!cta) return;
+    const msg = buildQuickLineMessage();
+    cta.setAttribute('href', 'https://line.me/R/oaMessage/@827blnmo/?' + encodeURIComponent(msg));
   }
 
   function renderBookingCard(b) {
@@ -598,9 +642,13 @@
       });
     });
 
+    if ($('quick-booking-id')) {
+      $('quick-booking-id').addEventListener('input', syncQuickLineLink);
+    }
+
     if ($('copy-keyword-btn')) {
       $('copy-keyword-btn').addEventListener('click', async () => {
-        const kw = t('disabledKeyword');
+        const kw = buildQuickLineMessage();
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             await navigator.clipboard.writeText(kw);

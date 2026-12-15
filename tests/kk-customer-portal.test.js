@@ -232,8 +232,19 @@ test('Customer Portal frontend stays CSP-clean, bilingual, and properly wired in
   assert.ok(portalHeader.headers.some(h => h.key === 'Content-Security-Policy' && h.value.includes("script-src 'self'")));
   assert.ok(vercel.rewrites.some(r => r.source === '/portal' && r.destination === '/portal/index.html'));
 
-  // Storefront footer entry link
+  // Storefront footer & desktop header entry links + 1-tap LINE oaMessage lookup
   assert.match(storefront, /id="kk-footer-portal-link" href="\/portal\/"/);
+  assert.match(storefront, /id="header-portal-btn" href="\/portal\/"/);
+  assert.match(html, /id="quick-booking-id"/);
+  assert.match(js, /https:\/\/line\.me\/R\/oaMessage\/@827blnmo\/\?/);
+  assert.match(js, /sanitizeBookingCode/);
+  const adminJs = fs.readFileSync(path.join(ROOT, 'admin', 'admin.js'), 'utf8');
+  assert.match(adminJs, /COMMAND_QUICK_LINKS/);
+  assert.match(adminJs, /\/admin\/operations-dashboard\.html/);
+  assert.match(adminJs, /\/portal\//);
+  assert.match(adminJs, /const allowedRoute=COMMAND_QUICK_LINKS\.some\(item=>item\.kind==="route" && item\.id===safePath\)/);
+  assert.match(adminJs, /!safePath\.includes\("\.\."\)/);
+  assert.match(adminJs, /\^\\\/\(\?!\\\/\)/);
 
   // Vercel Hobby <= 12 API functions invariant preserved (still 10)
   const apiFiles = fs.readdirSync(path.join(ROOT, 'api')).filter(f => f.endsWith('.js'));

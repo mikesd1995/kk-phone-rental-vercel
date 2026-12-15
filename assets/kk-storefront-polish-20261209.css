@@ -1114,6 +1114,7 @@ html .v3-header .v3-header-actions{
   align-items:center!important;
   gap:8px!important;
 }
+html .v3-header .header-portal-btn,
 html .v3-header .header-faq-btn,
 html .v3-header .theme-toggle{
   height:44px!important;
@@ -1123,11 +1124,21 @@ html .v3-header .theme-toggle{
   background:rgba(255,255,255,.82)!important;
   transition:background-color .16s ease,border-color .16s ease,color .16s ease!important;
 }
+html .v3-header .header-portal-btn,
 html .v3-header .header-faq-btn{
   min-width:44px!important;
   padding:0 14px!important;
   font-size:12.5px!important;
   font-weight:700!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  text-decoration:none!important;
+  color:var(--v6-ink,#0f172a)!important;
+  white-space:nowrap!important;
+}
+@media(max-width:520px){
+  html .v3-header .header-portal-btn{display:none!important}
 }
 html .v3-header .theme-toggle{
   width:44px!important;
@@ -1157,12 +1168,15 @@ html .v3-header .language-switch .lang-btn{
   font-size:12px!important;
   font-weight:800!important;
 }
+html[data-theme="dark"] .v3-header .header-portal-btn,
 html[data-theme="dark"] .v3-header .header-faq-btn,
 html[data-theme="dark"] .v3-header .theme-toggle,
 html[data-theme="dark"] .v3-header .language-switch{
   background:rgba(14,31,54,.76)!important;
   border-color:rgba(148,163,184,.18)!important;
 }
+html[data-theme="dark"] .v3-header .header-portal-btn{color:#f3f7fc!important}
+html[data-theme="dark"] .v3-header .header-portal-btn:hover,
 html[data-theme="dark"] .v3-header .header-faq-btn:hover,
 html[data-theme="dark"] .v3-header .theme-toggle:hover{
   background:rgba(255,255,255,.10)!important;
