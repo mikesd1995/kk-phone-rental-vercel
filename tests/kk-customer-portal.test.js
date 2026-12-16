@@ -276,24 +276,33 @@ test('AG-23 Customer Portal exposes semantic <nav>, bilingual aria-labels, guest
   // Canonical 7-step Booking Timeline + return_time + payment_status + 30-day Drive retention
   assert.match(js, /TIMELINE_ORDER = \['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded', 'completed'\]/);
   assert.match(js, /function renderBookingTimeline\(statusRaw\)/);
-  assert.match(js, /function driveRetentionInfo\(eventDateRaw, nowMs\)/);
+  assert.match(js, /function driveRetentionInfo\(bookingOrDate, nowMs\)/);
   assert.match(js, /b\.return_time/);
   assert.match(js, /paymentLabel\(b\.payment_status\)/);
   assert.match(css, /\.booking-timeline\s*\{/);
   assert.match(css, /\.booking-drive-retention\s*\{/);
 
-  // Behavioral verification of parseEventDateUtc, driveRetentionInfo, and timeline allowlist
+  // Behavioral verification of parseEventDateUtc, formatEventDateDisplay, driveRetentionInfo, and timeline allowlist
   const vm = require('node:vm');
+  const monthsDecl = js.match(/const TH_MONTHS = \[[^\]]+\];\s*const EN_MONTHS = \[[^\]]+\];/);
   const fnParse = js.match(/function parseEventDateUtc\(raw\)\s*\{[\s\S]*?\n  \}/);
-  const fnRet = js.match(/function driveRetentionInfo\(eventDateRaw, nowMs\)\s*\{[\s\S]*?\n  \}/);
+  const fnFmtLabel = js.match(/function formatUtcDateLabel\(ts\)\s*\{[\s\S]*?\n  \}/);
+  const fnFmtEvent = js.match(/function formatEventDateDisplay\(raw\)\s*\{[\s\S]*?\n  \}/);
+  const fnRet = js.match(/function driveRetentionInfo\(bookingOrDate, nowMs\)\s*\{[\s\S]*?\n  \}/);
   const timelineDecl = js.match(/const TIMELINE_ORDER = \[[^\]]+\];/);
-  assert.ok(fnParse && fnRet && timelineDecl, 'helper functions must exist in portal/portal.js');
+  assert.ok(monthsDecl && fnParse && fnFmtLabel && fnFmtEvent && fnRet && timelineDecl, 'helper functions must exist in portal/portal.js');
   const ctx = {
+    state: { lang: 'th' },
     t: k => ({ driveExpired: 'EXPIRED', driveExpiringSoon: 'SOON', driveKeepUntil: 'KEEP' }[k] || k)
   };
-  vm.runInNewContext(`${timelineDecl[0]}\n${fnParse[0]}\n${fnRet[0]}\nthis.parse=parseEventDateUtc;this.ret=driveRetentionInfo;this.order=TIMELINE_ORDER;`, ctx);
+  vm.runInNewContext(`${monthsDecl[0]}\n${timelineDecl[0]}\n${fnParse[0]}\n${fnFmtLabel[0]}\n${fnFmtEvent[0]}\n${fnRet[0]}\nthis.parse=parseEventDateUtc;this.fmtEvent=formatEventDateDisplay;this.ret=driveRetentionInfo;this.order=TIMELINE_ORDER;`, ctx);
 
-  // Strict calendar & format validation
+  // Strict calendar, Google Sheets serial & format validation
+  assert.equal(ctx.parse('46372'), Date.UTC(2026, 11, 16));
+  assert.equal(ctx.fmtEvent('46372'), '16 ธ.ค. 2569');
+  ctx.state.lang = 'en';
+  assert.equal(ctx.fmtEvent('46372'), '16 Dec 2026');
+  ctx.state.lang = 'th';
   assert.equal(ctx.parse('2026-02-31'), Number.NaN);
   assert.equal(ctx.parse('2026-02-29'), Number.NaN); // non-leap year
   assert.equal(ctx.parse('2028-02-29'), Date.UTC(2028, 1, 29)); // leap year
@@ -311,6 +320,8 @@ test('AG-23 Customer Portal exposes semantic <nav>, bilingual aria-labels, guest
   assert.equal(ctx.ret('2026-12-05', expTs - 1).cls, 'warn');
   assert.equal(ctx.ret('2026-12-05', expTs - 7 * 86400000).cls, 'warn');
   assert.equal(ctx.ret('2026-12-05', expTs - 8 * 86400000).cls, '');
+  // Prefers drive_uploaded_at over older event_date
+  assert.equal(ctx.ret({ event_date: '2026-11-01', drive_uploaded_at: '2026-12-05' }, expTs - 8 * 86400000).cls, '');
 
   // All 7 canonical timeline statuses present; cancelled/no_show/unknown excluded
   assert.deepEqual(Array.from(ctx.order), ['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded', 'completed']);
@@ -442,4 +453,64 @@ test('AG-25 Customer OAuth enforces strict allowlisted return_to (/portal/ vs /)
       else process.env[k] = envBackup[k];
     }
   }
+});
+
+test('PortalBookings normalizes Google Sheets serial dates (46372 -> 2026-12-16) and exposes clean drive_uploaded_at without leaking staff_note', () => {
+  assert.equal(PortalBookings.normalizeEventDate('46372'), '2026-12-16');
+  assert.equal(PortalBookings.normalizeEventDate(46372), '2026-12-16');
+  assert.equal(PortalBookings.normalizeEventDate('46372.75'), '2026-12-16');
+  assert.equal(PortalBookings.normalizeEventDate('2569-12-16'), '2026-12-16');
+  assert.equal(PortalBookings.normalizeEventDate('16/12/2569'), '2026-12-16');
+  assert.equal(PortalBookings.extractDriveUploadedAt('VIP private note [KK_DRIVE_UP:2026-12-17] [KK_REQ:abc]'), '2026-12-17');
+  assert.equal(PortalBookings.extractDriveUploadedAt('invalid leap [KK_DRIVE_UP:2026-02-29]'), '');
+  assert.equal(PortalBookings.extractDriveUploadedAt('x'.repeat(900) + ' [KK_DRIVE_UP:2026-12-19]'), '2026-12-19');
+
+  const csv = toCsv([
+    HEADERS,
+    csvRow({
+      booking_id: 'BK-20261216-003',
+      booking_status: 'confirmed',
+      customer_contact: USER_A,
+      event_date: '46372',
+      file_transfer_status: 'pending',
+      drive_link: 'https://drive.google.com/drive/folders/precreated',
+      staff_note: 'secret staff remark [KK_DRIVE_PRE:1] [KK_DRIVE_UP:2026-12-17]'
+    }),
+    csvRow({
+      booking_id: 'BK-20261216-004',
+      booking_status: 'uploaded',
+      customer_contact: USER_A,
+      event_date: '46372',
+      file_transfer_status: 'uploaded',
+      drive_link: 'https://drive.google.com/drive/folders/ready-004',
+      staff_note: 'top secret remark [KK_DRIVE_UP:2026-12-18]'
+    }),
+    csvRow({
+      booking_id: 'BK-20261216-005',
+      booking_status: 'completed',
+      customer_contact: USER_A,
+      event_date: '46372',
+      file_transfer_status: 'uploaded',
+      drive_link: 'https://drive.google.com/drive/folders/cleaned-005',
+      staff_note: 'archived remark [KK_DRIVE_UP:2026-11-01] [KK_DRIVE_CLEANED:2026-12-03]'
+    })
+  ]);
+
+  const owned = PortalBookings.extractOwnedBookings(PortalBookings.parseCsv(csv), USER_A);
+  assert.equal(owned.length, 3);
+  assert.equal(owned[0].event_date, '2026-12-16');
+  assert.equal(owned[0].drive_link, '');
+  assert.equal(owned[0].drive_uploaded_at, '');
+  assert.equal(owned[1].event_date, '2026-12-16');
+  assert.equal(owned[1].drive_link, 'https://drive.google.com/drive/folders/ready-004');
+  assert.equal(owned[1].drive_uploaded_at, '2026-12-18');
+  assert.equal(owned[2].drive_link, '');
+  assert.equal(owned[2].drive_cleaned_at, '2026-12-03');
+  assert.equal(JSON.stringify(owned).includes('top secret remark'), false);
+  assert.equal(JSON.stringify(owned).includes('secret staff remark'), false);
+
+  const portalJs = fs.readFileSync(path.join(ROOT, 'portal/portal.js'), 'utf8');
+  assert.match(portalJs, /Date\.UTC\(1899, 11, 30\)/);
+  assert.match(portalJs, /formatEventDateDisplay/);
+  assert.match(portalJs, /bookingOrDate\.drive_uploaded_at \|\| bookingOrDate\.event_date/);
 });

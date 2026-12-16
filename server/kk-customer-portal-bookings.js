@@ -76,21 +76,75 @@ function safeDriveUrl(raw) {
   }
 }
 
-function parseDateSortKey(raw) {
+function normalizeEventDate(raw) {
   const s = clean(raw, 40);
+  if (!s) return '';
+  if (/^\d{5}(?:\.\d+)?$/.test(s)) {
+    const serial = Number(s);
+    if (Number.isFinite(serial) && serial >= 40000 && serial <= 70000) {
+      const ts = Date.UTC(1899, 11, 30) + Math.floor(serial) * 86400000;
+      const d = new Date(ts);
+      const y = d.getUTCFullYear();
+      const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const da = String(d.getUTCDate()).padStart(2, '0');
+      return `${String(y).padStart(4, '0')}-${mo}-${da}`;
+    }
+  }
   let m = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
   if (m) {
     let y = Number(m[1]);
+    const mo = Number(m[2]);
+    const da = Number(m[3]);
     if (y > 2500) y -= 543;
-    return `${String(y).padStart(4, '0')}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    const d = new Date(Date.UTC(y, mo - 1, da));
+    if (y >= 2000 && y <= 2200 && d.getUTCFullYear() === y && d.getUTCMonth() === mo - 1 && d.getUTCDate() === da) {
+      return `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`;
+    }
   }
   m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/);
   if (m) {
+    const da = Number(m[1]);
+    const mo = Number(m[2]);
     let y = Number(m[3]);
     if (y > 2500) y -= 543;
-    return `${String(y).padStart(4, '0')}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    const d = new Date(Date.UTC(y, mo - 1, da));
+    if (y >= 2000 && y <= 2200 && d.getUTCFullYear() === y && d.getUTCMonth() === mo - 1 && d.getUTCDate() === da) {
+      return `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`;
+    }
   }
-  return '9999-99-99';
+  return s;
+}
+
+function isValidIsoDate(s) {
+  const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const da = Number(m[3]);
+  if (y < 2000 || y > 2200 || mo < 1 || mo > 12 || da < 1 || da > 31) return false;
+  const d = new Date(Date.UTC(y, mo - 1, da));
+  return d.getUTCFullYear() === y && d.getUTCMonth() === mo - 1 && d.getUTCDate() === da;
+}
+
+function extractDriveUploadedAt(rawNote) {
+  const s = clean(rawNote, 4000);
+  const m = s.match(/\[KK_DRIVE_UP:(\d{4}-\d{2}-\d{2})\]/);
+  if (!m) return '';
+  const iso = normalizeEventDate(m[1]);
+  return isValidIsoDate(iso) ? iso : '';
+}
+
+function extractDriveCleanedAt(rawNote) {
+  const s = clean(rawNote, 4000);
+  const m = s.match(/\[KK_DRIVE_CLEANED:(\d{4}-\d{2}-\d{2})\]/);
+  if (!m) return '';
+  const iso = normalizeEventDate(m[1]);
+  return isValidIsoDate(iso) ? iso : '';
+}
+
+function parseDateSortKey(raw) {
+  const norm = normalizeEventDate(raw);
+  return isValidIsoDate(norm) ? norm : '9999-99-99';
 }
 
 function extractOwnedBookings(values, lineUserId, source = 'master') {
@@ -108,6 +162,7 @@ function extractOwnedBookings(values, lineUserId, source = 'master') {
     payment_status: col('payment_status'),
     file_transfer_status: col('file_transfer_status'),
     drive_link: col('drive_link'),
+    staff_note: col('staff_note') >= 0 ? col('staff_note') : col('booking_note'),
     event_name: col('event_name'),
     event_date: col('event_date'),
     package_price: col('package_price')
@@ -125,14 +180,16 @@ function extractOwnedBookings(values, lineUserId, source = 'master') {
     if (!bookingId || !status) continue;
 
     const fileStatus = idx.file_transfer_status >= 0 ? clean(r[idx.file_transfer_status], 40).toLowerCase() : '';
-    const fileReady = !BLOCKED_FILE_STATUSES.has(status) && (FILE_READY_BOOKING_STATUSES.has(status) || FILE_READY_TRANSFER_RE.test(fileStatus));
+    const driveCleanedAt = idx.staff_note >= 0 ? extractDriveCleanedAt(r[idx.staff_note]) : '';
+    const fileReady = !BLOCKED_FILE_STATUSES.has(status) && !driveCleanedAt && (FILE_READY_BOOKING_STATUSES.has(status) || FILE_READY_TRANSFER_RE.test(fileStatus));
     const driveUrl = fileReady && idx.drive_link >= 0 ? safeDriveUrl(r[idx.drive_link]) : '';
+    const driveUploadedAt = driveUrl && idx.staff_note >= 0 ? extractDriveUploadedAt(r[idx.staff_note]) : '';
 
     out.push({
       booking_id: bookingId,
       event_id: idx.event_id >= 0 ? clean(r[idx.event_id], 120) : '',
       event_name: idx.event_name >= 0 ? clean(r[idx.event_name], 180) : '',
-      event_date: idx.event_date >= 0 ? clean(r[idx.event_date], 40) : '',
+      event_date: idx.event_date >= 0 ? normalizeEventDate(r[idx.event_date]) : '',
       booking_status: status,
       package_type: idx.package_type >= 0 ? clean(r[idx.package_type], 60).toLowerCase() : '',
       package_price: idx.package_price >= 0 ? positivePrice(r[idx.package_price]) : null,
@@ -141,6 +198,8 @@ function extractOwnedBookings(values, lineUserId, source = 'master') {
       return_time: idx.return_time >= 0 ? clean(r[idx.return_time], 60) : '',
       file_transfer_status: fileStatus,
       drive_link: driveUrl,
+      drive_uploaded_at: driveUploadedAt,
+      drive_cleaned_at: driveCleanedAt,
       source
     });
   }
@@ -202,7 +261,7 @@ async function loadCustomerBookings(lineUserId, env = process.env, options = {})
 
   let archiveRows = [];
   try {
-    const archiveCsv = await reader({ sheetId, sheet: '12_Booking_Archive', range: 'A4:X', env });
+    const archiveCsv = await reader({ sheetId, sheet: '12_Booking_Archive', range: 'A1:Z', env });
     archiveRows = extractOwnedBookings(parseCsv(archiveCsv), lineUserId, 'archive');
   } catch (_) {
     archiveRows = [];
@@ -214,6 +273,10 @@ async function loadCustomerBookings(lineUserId, env = process.env, options = {})
 module.exports = {
   ACTIVE_STATUSES,
   safeDriveUrl,
+  normalizeEventDate,
+  isValidIsoDate,
+  extractDriveUploadedAt,
+  extractDriveCleanedAt,
   parseCsv,
   positivePrice,
   extractOwnedBookings,

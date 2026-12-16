@@ -532,9 +532,18 @@
     return String(raw || '').trim();
   }
 
+  const TH_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
   function parseEventDateUtc(raw) {
     const s = String(raw || '').trim();
     if (!s) return NaN;
+    if (/^\d{5}(?:\.\d+)?$/.test(s)) {
+      const serial = Number(s);
+      if (Number.isFinite(serial) && serial >= 40000 && serial <= 70000) {
+        return Date.UTC(1899, 11, 30) + Math.floor(serial) * 86400000;
+      }
+    }
     let y = 0;
     let mo = 0;
     let da = 0;
@@ -558,15 +567,32 @@
     return ts;
   }
 
-  function driveRetentionInfo(eventDateRaw, nowMs) {
-    const ts = parseEventDateUtc(eventDateRaw);
+  function formatUtcDateLabel(ts) {
+    if (!Number.isFinite(ts)) return '';
+    const d = new Date(ts);
+    const da = d.getUTCDate();
+    const mo = d.getUTCMonth();
+    const y = d.getUTCFullYear();
+    if (state.lang === 'en') {
+      return `${da} ${EN_MONTHS[mo]} ${y}`;
+    }
+    return `${da} ${TH_MONTHS[mo]} ${y + 543}`;
+  }
+
+  function formatEventDateDisplay(raw) {
+    const ts = parseEventDateUtc(raw);
+    if (Number.isFinite(ts)) return formatUtcDateLabel(ts);
+    return String(raw || '').trim() || '—';
+  }
+
+  function driveRetentionInfo(bookingOrDate, nowMs) {
+    const basisRaw = (bookingOrDate && typeof bookingOrDate === 'object')
+      ? (bookingOrDate.drive_uploaded_at || bookingOrDate.event_date)
+      : bookingOrDate;
+    const ts = parseEventDateUtc(basisRaw);
     if (!Number.isFinite(ts)) return null;
     const expireTs = ts + 30 * 86400000;
-    const d = new Date(expireTs);
-    const dd = String(d.getUTCDate()).padStart(2, '0');
-    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-    const yyyy = d.getUTCFullYear();
-    const dateLabel = `${dd}/${mm}/${yyyy}`;
+    const dateLabel = formatUtcDateLabel(expireTs);
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     if (now >= expireTs) return { cls: 'expired', text: `${t('driveExpired')} (${dateLabel})` };
     const daysLeft = Math.ceil((expireTs - now) / 86400000);
@@ -654,7 +680,7 @@
     const meta = document.createElement('div');
     meta.className = 'booking-meta';
     const fields = [
-      [t('labelDate'), b.event_date || '—'],
+      [t('labelDate'), formatEventDateDisplay(b.event_date)],
       [t('labelPackage'), packageLabel(b.package_type)],
       [t('labelPrice'), formatPrice(b.package_price)],
       [t('labelPickup'), b.pickup_time || '—']
@@ -685,7 +711,7 @@
       a.rel = 'noopener noreferrer';
       a.textContent = t('openDrive');
       actions.appendChild(a);
-      const retention = driveRetentionInfo(b.event_date);
+      const retention = driveRetentionInfo(b);
       if (retention) {
         const retEl = document.createElement('span');
         retEl.className = 'booking-drive-retention' + (retention.cls ? ' ' + retention.cls : '');
