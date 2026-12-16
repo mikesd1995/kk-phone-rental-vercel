@@ -172,11 +172,28 @@ function makeTelegramClient({ env = process.env, fetchImpl = fetch } = {}) {
     return callJson('sendMessage', body);
   }
 
-  async function sendPhoto(chatId, pngBuffer, caption, replyMarkup) {
+  function safeTelegramSlice(str, max) {
+    const s = String(str || '');
+    if (s.length <= max) return s;
+    const cut = s.slice(0, max);
+    const lastCode = cut.charCodeAt(cut.length - 1);
+    return (lastCode >= 0xd800 && lastCode <= 0xdbff) ? cut.slice(0, -1) : cut;
+  }
+
+  async function sendPhoto(chatId, imageBuffer, caption, replyMarkup, photoMeta = {}) {
+    const rawMime = String(photoMeta && photoMeta.mime || 'image/png').trim().toLowerCase();
+    const mime = rawMime === 'image/jpg'
+      ? 'image/jpeg'
+      : (/^image\/(?:png|jpeg|webp)$/.test(rawMime) ? rawMime : 'image/png');
+    const defaultFilename = mime === 'image/jpeg'
+      ? 'kk-event-poster.jpg'
+      : (mime === 'image/webp' ? 'kk-event-poster.webp' : 'kk-promo-card.png');
+    const rawName = text(photoMeta && photoMeta.filename);
+    const filename = /^[a-zA-Z0-9._-]{1,80}$/.test(rawName) ? rawName : defaultFilename;
     const form = new FormData();
     form.append('chat_id', String(chatId));
-    form.append('photo', new Blob([pngBuffer], { type: 'image/png' }), 'kk-promo-card.png');
-    if (caption) form.append('caption', String(caption).slice(0, 1024));
+    form.append('photo', new Blob([imageBuffer], { type: mime }), filename);
+    if (caption) form.append('caption', safeTelegramSlice(caption, 1024));
     if (replyMarkup) form.append('reply_markup', JSON.stringify(replyMarkup));
     const res = await fetchWithTimeout(`${base}/sendPhoto`, {
       method: 'POST',
@@ -756,7 +773,7 @@ async function handlePromoPick({
   };
 }
 
-function buildScanApprovalCaption(item) {
+function buildScanApprovalCaption(item, { posterStatus = '' } = {}) {
   const meta = (item && item.meta) || {};
   const pkg = meta.recommended_packages || {};
   const priceHint = pkg.x500_pro_max
@@ -768,35 +785,97 @@ function buildScanApprovalCaption(item) {
   const conflictWarning = meta.booking_conflict
     ? `⚠️ วันนี้มีคิวจองอยู่แล้ว ${Number(meta.active_bookings_on_date) || 1} คิว (กรุณาตรวจสต็อกก่อนเปิด)`
     : '✅ วันงานยังไม่มี Booking ชน · ไม่ติด Owner Lock';
+  const posterNotice = posterStatus === 'missing'
+    ? '🖼️ โปสเตอร์งาน: ยังไม่มีรูปจากแหล่งที่มา (เพิ่มรูปในหลังบ้านภายหลังได้)'
+    : (posterStatus === 'unavailable'
+      ? '⚠️ โหลดรูปโปสเตอร์ต้นฉบับไม่สำเร็จ — กรุณาตรวจลิงก์ต้นทางหรือใส่รูปเองหลังอนุมัติ'
+      : '');
+  const safeEventName = clip(item.event_name, 140);
+  const safeVenue = clip(item.venue || 'Bangkok', 100);
+  const safeSourceUrl = text(meta.source_url).slice(0, 260);
   return [
     '🔍 สแกนพบงานคอนเสิร์ต/แฟนมีตใหม่!',
-    `🎤 ${item.event_name}`,
+    `🎤 ${safeEventName}`,
     `📅 ${formatDateDisplay(item.event_date)}`,
-    `📍 ${item.venue || 'Bangkok'}`,
+    `📍 ${safeVenue}`,
     demandLine,
     priceHint,
     conflictWarning,
-    meta.source_url ? `🔗 แหล่งที่มา: ${meta.source_url}` : '',
+    safeSourceUrl ? `🔗 แหล่งที่มา: ${safeSourceUrl}` : '',
+    posterNotice,
     '',
     'กดอนุมัติเพื่อเพิ่มลง 01_Events และเปิดรับจองหน้าเว็บ:'
   ].filter(Boolean).join('\n');
 }
 
-async function deliverScanApprovalCard({ item, chatId, tg, store, env, fetchImpl, renderPngFn }) {
-  const pngBuffer = await renderPngFn({
-    posterUrl: item.poster_url || '',
-    eventName: item.event_name,
-    eventDate: formatDateDisplay(item.event_date),
-    venue: item.venue || 'Bangkok',
-    minPrice: Number(item.min_price) || 590,
-    badgeLabel: (item.meta && item.meta.booking_conflict) ? 'CHECK BOOKING CONFLICT' : 'NEW EVENT FOUND',
-    lang: 'th',
-    env,
-    fetchImpl
-  });
-  const caption = buildScanApprovalCaption(item);
-  const sourceUrl = item.meta && item.meta.source_url;
-  const sentMsg = await tg.sendPhoto(chatId, pngBuffer, caption, scanApprovalKeyboard(item.id, { sourceUrl }));
+function inferScanPosterStatus(item) {
+  const media = text(item && item.meta && item.meta.delivery_media);
+  if (media === 'text_no_poster') return 'missing';
+  if (media === 'text_poster_unavailable' || media === 'text_poster_rejected') return 'unavailable';
+  if (!text(item && item.poster_url)) return 'missing';
+  return '';
+}
+
+function isTelegramPhotoMediaRejection(err) {
+  if (!err || err.code !== 'TELEGRAM_API_ERROR') return false;
+  if (Number(err.status) !== 400) return false;
+  return /PHOTO_|IMAGE_|WEBP|FILE_PARTS|WRONG_FILE|TOO_BIG|DIMENSIONS|FAILED TO GET HTTP URL CONTENT/i.test(String(err.message || ''));
+}
+
+async function deliverScanApprovalCard({
+  item,
+  chatId,
+  tg,
+  store,
+  env,
+  fetchImpl,
+  loadPosterBufferFn = PromoCard.loadPosterBuffer
+}) {
+  const sourceUrl = item && item.meta && item.meta.source_url;
+  const keyboard = scanApprovalKeyboard(item.id, { sourceUrl });
+  const rawPosterUrl = text(item && item.poster_url);
+
+  // Send the raw official event poster (NOT the X promo template) so the owner inspects
+  // the exact artwork that will be saved to 01_Events and never confuses it with an X post card.
+  let poster = null;
+  if (rawPosterUrl) {
+    try {
+      poster = await loadPosterBufferFn({
+        eventId: '',
+        posterUrl: rawPosterUrl,
+        env,
+        fetchImpl,
+        preferTelegramSafe: true
+      });
+    } catch (_) {
+      poster = null;
+    }
+  }
+
+  let sentMsg = null;
+  let deliveryMedia = 'text_no_poster';
+  if (poster && Buffer.isBuffer(poster.buf) && poster.buf.length > 0) {
+    const caption = buildScanApprovalCaption(item);
+    const mime = poster.mime || 'image/jpeg';
+    const filename = mime === 'image/png'
+      ? 'kk-event-poster.png'
+      : (mime === 'image/webp' ? 'kk-event-poster.webp' : 'kk-event-poster.jpg');
+    try {
+      sentMsg = await tg.sendPhoto(chatId, poster.buf, caption, keyboard, { mime, filename });
+      deliveryMedia = 'raw_poster';
+    } catch (photoErr) {
+      if (!isTelegramPhotoMediaRejection(photoErr)) throw photoErr;
+      const fallbackCaption = buildScanApprovalCaption(item, { posterStatus: 'unavailable' });
+      sentMsg = await tg.sendMessage(chatId, fallbackCaption, keyboard);
+      deliveryMedia = 'text_poster_rejected';
+    }
+  } else {
+    const posterStatus = rawPosterUrl ? 'unavailable' : 'missing';
+    const fallbackCaption = buildScanApprovalCaption(item, { posterStatus });
+    sentMsg = await tg.sendMessage(chatId, fallbackCaption, keyboard);
+    deliveryMedia = rawPosterUrl ? 'text_poster_unavailable' : 'text_no_poster';
+  }
+
   if (sentMsg && sentMsg.message_id) {
     await store.updateById(item.id, {
       telegram_chat_id: String(chatId),
@@ -805,6 +884,7 @@ async function deliverScanApprovalCard({ item, chatId, tg, store, env, fetchImpl
       meta: withMetaPatch(item.meta, 'SCAN_CARD_DELIVERED', {
         lifecycle_state: 'PENDING_APPROVAL',
         delivery_status: 'SENT',
+        delivery_media: deliveryMedia,
         last_delivery_error: null
       })
     });
@@ -1403,6 +1483,7 @@ async function handleTelegramUpdate(update, options = {}) {
   const tg = options.tg || makeTelegramClient({ env, fetchImpl });
   const renderPngFn = options.renderPngFn || PromoCard.renderPromoCardPng;
   const renderWeeklyPngFn = options.renderWeeklyPngFn || PromoCard.renderWeeklyCalendarCardPng;
+  const loadPosterBufferFn = options.loadPosterBufferFn || PromoCard.loadPosterBuffer;
   const publishXFn = options.publishXFn || XPublisher.publishToX;
   const checkXFn = options.checkXFn || XPublisher.checkXAuthStatus;
   const createEventFn = options.createEventFn || createEventViaGas;
@@ -1481,9 +1562,9 @@ async function handleTelegramUpdate(update, options = {}) {
       }
       for (const cand of pending) {
         if (!cand.telegram_message_id) {
-          await deliverScanApprovalCard({ item: cand, chatId, tg, store, env, fetchImpl, renderPngFn });
+          await deliverScanApprovalCard({ item: cand, chatId, tg, store, env, fetchImpl, loadPosterBufferFn });
         } else {
-          const msg = buildScanApprovalCaption(cand);
+          const msg = buildScanApprovalCaption(cand, { posterStatus: inferScanPosterStatus(cand) });
           const sourceUrl = cand.meta && cand.meta.source_url;
           await tg.sendMessage(chatId, msg, scanApprovalKeyboard(cand.id, { sourceUrl }));
         }
@@ -2159,10 +2240,10 @@ async function handleTelegramUpdate(update, options = {}) {
     }
     for (const cand of pending) {
       if (!cand.telegram_message_id) {
-        await deliverScanApprovalCard({ item: cand, chatId, tg, store, env, fetchImpl, renderPngFn });
+        await deliverScanApprovalCard({ item: cand, chatId, tg, store, env, fetchImpl, loadPosterBufferFn });
       } else {
         const sourceUrl = cand.meta && cand.meta.source_url;
-        await tg.sendMessage(chatId, buildScanApprovalCaption(cand), scanApprovalKeyboard(cand.id, { sourceUrl }));
+        await tg.sendMessage(chatId, buildScanApprovalCaption(cand, { posterStatus: inferScanPosterStatus(cand) }), scanApprovalKeyboard(cand.id, { sourceUrl }));
       }
     }
     return { ok: true, action: 'cmd:scans', count: pending.length };
@@ -2260,6 +2341,7 @@ async function handleCronTask(payload = {}, options = {}) {
   const store = options.store || GrowthStore.createGrowthStore({ env, fetchImpl });
   const renderPngFn = options.renderPngFn || PromoCard.renderPromoCardPng;
   const renderWeeklyPngFn = options.renderWeeklyPngFn || PromoCard.renderWeeklyCalendarCardPng;
+  const loadPosterBufferFn = options.loadPosterBufferFn || PromoCard.loadPosterBuffer;
   const publishXFn = options.publishXFn || XPublisher.publishToX;
 
   // Scenario E: Emergency Pause halts scheduled writers cleanly (fail-closed if pause state store errors).
@@ -2373,7 +2455,7 @@ async function handleCronTask(payload = {}, options = {}) {
     const deliveryErrors = [];
     for (const item of toDeliver) {
       try {
-        await deliverScanApprovalCard({ item, chatId: ownerChatId, tg, store, env, fetchImpl, renderPngFn });
+        await deliverScanApprovalCard({ item, chatId: ownerChatId, tg, store, env, fetchImpl, loadPosterBufferFn });
         sentItems.push({ id: item.id, event_name: item.event_name, event_date: item.event_date });
       } catch (err) {
         const errMsg = text(err && err.message).slice(0, 200);
@@ -2557,6 +2639,8 @@ module.exports = {
   fetchGovernanceContext,
   fetchLiveEventsIndex,
   revalidatePromoItemBeforePublish,
+  buildScanApprovalCaption,
+  deliverScanApprovalCard,
   handleTelegramUpdate,
   handleCronTask
 };

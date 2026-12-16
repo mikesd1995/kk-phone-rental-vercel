@@ -422,61 +422,86 @@ async function fetchRemotePosterBuffer(url, fetchImpl = fetch) {
   if (buf.length < MIN_POSTER_BYTES || buf.length > MAX_POSTER_BYTES) return null;
   const magicMime = detectMimeFromMagic(buf);
   if (!magicMime) return null;
-  const resolvedMime = ALLOWED_IMAGE_MIME.has(headerMime)
-    ? (headerMime === 'image/jpg' ? 'image/jpeg' : headerMime)
-    : magicMime;
   return {
-    mime: resolvedMime,
+    mime: magicMime,
     buf,
     dimensions: detectImageDimensions(buf)
   };
 }
 
-async function loadPosterAsset({ eventId, posterUrl, env = process.env, fetchImpl = fetch } = {}) {
+async function loadPosterBuffer({ eventId, posterUrl, env = process.env, fetchImpl = fetch, preferTelegramSafe = false } = {}) {
   // 1) Fast path: local storefront asset checked into /assets/ (zero network latency)
   const localAsset = loadLocalPosterBuffer(posterUrl);
   if (localAsset) {
     return {
-      dataUri: `data:${localAsset.mime};base64,${localAsset.buf.toString('base64')}`,
-      dimensions: localAsset.dimensions
+      buf: localAsset.buf,
+      mime: localAsset.mime,
+      dimensions: localAsset.dimensions,
+      source: 'local'
     };
   }
 
   // 2) Direct storefront poster URL candidates (HD upgrade -> direct origin -> Drive mirrors -> wsrv.nl CDN fallback)
+  let webpFallback = null;
   for (const candidateUrl of buildPosterUrlCandidates(posterUrl)) {
     if (candidateUrl.startsWith('/assets/')) continue;
     try {
       const fetched = await fetchRemotePosterBuffer(candidateUrl, fetchImpl);
       if (fetched) {
+        if (preferTelegramSafe && fetched.mime === 'image/webp') {
+          if (!webpFallback) {
+            webpFallback = {
+              buf: fetched.buf,
+              mime: fetched.mime,
+              dimensions: fetched.dimensions,
+              source: 'remote'
+            };
+          }
+          continue;
+        }
         return {
-          dataUri: `data:${fetched.mime};base64,${fetched.buf.toString('base64')}`,
-          dimensions: fetched.dimensions
+          buf: fetched.buf,
+          mime: fetched.mime,
+          dimensions: fetched.dimensions,
+          source: 'remote'
         };
       }
     } catch (_) {
       // Try next candidate URL.
     }
   }
+  if (webpFallback) return webpFallback;
 
   // 3) Fallback: LinePoster lookup by eventId when posterUrl was missing or all direct/proxy fetches failed
   try {
     if (eventId && /^EVT-[A-Z0-9-]{3,180}$/i.test(String(eventId))) {
       const out = await LinePoster.fetchPoster(String(eventId), fetchImpl, env);
-      if (out && out.status === 200 && Buffer.isBuffer(out.body) && out.body.length >= MIN_POSTER_BYTES && out.body.length <= MAX_POSTER_BYTES && isValidImageMagic(out.body)) {
-        const mime = String(out.type || 'image/jpeg').split(';')[0].trim().toLowerCase();
-        if (ALLOWED_IMAGE_MIME.has(mime)) {
+      if (out && out.status === 200 && Buffer.isBuffer(out.body) && out.body.length >= MIN_POSTER_BYTES && out.body.length <= MAX_POSTER_BYTES) {
+        const magicMime = detectMimeFromMagic(out.body);
+        if (magicMime && ALLOWED_IMAGE_MIME.has(magicMime)) {
           return {
-            dataUri: `data:${mime === 'image/jpg' ? 'image/jpeg' : mime};base64,${out.body.toString('base64')}`,
-            dimensions: detectImageDimensions(out.body)
+            buf: out.body,
+            mime: magicMime,
+            dimensions: detectImageDimensions(out.body),
+            source: 'line_poster'
           };
         }
       }
     }
   } catch (_) {
-    // Graceful fallback to typography slot.
+    // Graceful fallback to caller.
   }
 
-  return { dataUri: '', dimensions: null };
+  return null;
+}
+
+async function loadPosterAsset({ eventId, posterUrl, env = process.env, fetchImpl = fetch } = {}) {
+  const loaded = await loadPosterBuffer({ eventId, posterUrl, env, fetchImpl });
+  if (!loaded) return { dataUri: '', dimensions: null };
+  return {
+    dataUri: `data:${loaded.mime};base64,${loaded.buf.toString('base64')}`,
+    dimensions: loaded.dimensions
+  };
 }
 
 async function loadPosterDataUri(options = {}) {
@@ -826,6 +851,7 @@ module.exports = {
   resolveLocalStorefrontAssetPath,
   buildPosterUrlCandidates,
   computeZeroCropPosterBox,
+  loadPosterBuffer,
   loadPosterAsset,
   loadPosterDataUri,
   buildCanvaPromoCardSvg,

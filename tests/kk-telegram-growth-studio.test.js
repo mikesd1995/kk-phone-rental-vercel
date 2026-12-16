@@ -72,9 +72,9 @@ function makeFakeTg() {
       log.push({ method: 'sendMessage', chatId, text, replyMarkup, message_id });
       return { message_id };
     },
-    async sendPhoto(chatId, pngBuffer, caption, replyMarkup) {
+    async sendPhoto(chatId, pngBuffer, caption, replyMarkup, photoMeta) {
       const message_id = ++msgSeq;
-      log.push({ method: 'sendPhoto', chatId, bytes: pngBuffer.length, caption, replyMarkup, message_id });
+      log.push({ method: 'sendPhoto', chatId, bytes: pngBuffer.length, buf: pngBuffer, caption, replyMarkup, photoMeta, message_id });
       return { message_id };
     },
     async editMessageCaption(chatId, messageId, caption, replyMarkup) {
@@ -1316,4 +1316,176 @@ test('AG-25 Creative, X Copy & Telegram QA fixes: no hardcoded X500 Pro Max on n
   assert.doesNotMatch(capNoPkgs, /X500 Pro Max/i);
   assert.doesNotMatch(capNoPkgs, /ตั้งค่าถ่$/m);
   assert.ok(XPublisher.estimateXWeightedLength(capNoPkgs) <= 280);
+});
+
+test('AG-29 Scan Approval Card sends raw event poster (never X promo template), handles WebP->JPEG upgrade, and falls back to explicit text warning on failure', async () => {
+  const OWNER_CHAT = '777888999';
+  const env = { KK_TELEGRAM_BOT_TOKEN: '123456:TEST_TOKEN', KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT };
+  const fakeJpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2048, 0x22)]);
+  const fakeWebp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4, 0x10), Buffer.from('WEBP'), Buffer.alloc(2048, 0x33)]);
+
+  // 1) Valid poster_url -> sends raw poster bytes directly via tg.sendPhoto without calling renderPromoCardPng
+  const store1 = makeMemoryStore();
+  const tg1 = makeFakeTg();
+  let renderCalled = false;
+  const cronRes1 = await GrowthBot.handleCronTask(
+    {
+      task: 'scan_events',
+      candidates: [
+        {
+          event_name: 'ULLAVEE LOVE BEYOND TIME CONCERT',
+          event_date: '2027-02-28',
+          venue: 'ไบเทค บางนา (ฮอลล์ 98-99)',
+          poster_url: 'https://www.thaiticketmajor.com/img/ullavee-poster.jpg',
+          source_url: 'https://www.thaiticketmajor.com/concert/ullavee-love-beyond-time-concert.html'
+        }
+      ]
+    },
+    {
+      env,
+      store: store1,
+      tg: tg1,
+      now: NOW_BKK,
+      readValuesBatchFn: async () => [[], [], []],
+      renderPngFn: async () => { renderCalled = true; throw new Error('renderPngFn must not be called for scan approval'); },
+      loadPosterBufferFn: async ({ posterUrl, preferTelegramSafe }) => {
+        assert.equal(posterUrl, 'https://www.thaiticketmajor.com/img/ullavee-poster.jpg');
+        assert.equal(preferTelegramSafe, true);
+        return { buf: fakeJpeg, mime: 'image/jpeg', dimensions: { width: 800, height: 1000 }, source: 'remote' };
+      }
+    }
+  );
+  assert.equal(cronRes1.sent, 1);
+  assert.equal(renderCalled, false, 'Scan approval card must never invoke X promo template renderer');
+  assert.equal(tg1.log.length, 1);
+  assert.equal(tg1.log[0].method, 'sendPhoto');
+  assert.equal(tg1.log[0].bytes, fakeJpeg.length);
+  assert.deepEqual(tg1.log[0].photoMeta, { mime: 'image/jpeg', filename: 'kk-event-poster.jpg' });
+  assert.doesNotMatch(tg1.log[0].caption, /โหลดรูปโปสเตอร์ต้นฉบับไม่สำเร็จ|ยังไม่มีรูปจากแหล่งที่มา/);
+  assert.equal((await store1.getById(cronRes1.items[0].id)).meta.delivery_media, 'raw_poster');
+
+  // 2) Missing poster_url -> sends text card with explicit no-poster notice (never X promo template)
+  const store2 = makeMemoryStore();
+  const item2 = await store2.upsertItem({
+    kind: 'scan_event',
+    dedup_key: 'scan:noposter:2027-03-01',
+    event_name: 'No Poster Showcase',
+    event_date: '2027-03-01',
+    venue: 'Union Hall',
+    poster_url: '',
+    status: 'pending',
+    meta: { source_url: 'https://www.thaiticketmajor.com/concert/no-poster.html' }
+  });
+  const tg2 = makeFakeTg();
+  await GrowthBot.deliverScanApprovalCard({ item: item2, chatId: OWNER_CHAT, tg: tg2, store: store2, env });
+  assert.equal(tg2.log[0].method, 'sendMessage');
+  assert.match(tg2.log[0].text, /ยังไม่มีรูปจากแหล่งที่มา/);
+  assert.equal((await store2.getById(item2.id)).meta.delivery_media, 'text_no_poster');
+
+  // 3) Broken/unreachable poster_url -> falls back to explicit unavailable warning text card
+  const store3 = makeMemoryStore();
+  const item3 = await store3.upsertItem({
+    kind: 'scan_event',
+    dedup_key: 'scan:brokenposter:2027-03-02',
+    event_name: 'Broken Poster Show',
+    event_date: '2027-03-02',
+    venue: 'IMPACT Arena',
+    poster_url: 'https://cdn.example.com/404-poster.jpg',
+    status: 'pending',
+    meta: {}
+  });
+  const tg3 = makeFakeTg();
+  await GrowthBot.deliverScanApprovalCard({
+    item: item3,
+    chatId: OWNER_CHAT,
+    tg: tg3,
+    store: store3,
+    env,
+    loadPosterBufferFn: async () => null
+  });
+  assert.equal(tg3.log[0].method, 'sendMessage');
+  assert.match(tg3.log[0].text, /โหลดรูปโปสเตอร์ต้นฉบับไม่สำเร็จ/);
+  assert.equal((await store3.getById(item3.id)).meta.delivery_media, 'text_poster_unavailable');
+
+  // 4) Telegram 400 photo media rejection -> gracefully falls back to text card; 429 transient error rethrows
+  const store4 = makeMemoryStore();
+  const item4 = await store4.upsertItem({
+    kind: 'scan_event',
+    dedup_key: 'scan:rejectedphoto:2027-03-03',
+    event_name: 'Weird Ratio Poster Show',
+    event_date: '2027-03-03',
+    venue: 'Paragon Hall',
+    poster_url: 'https://cdn.example.com/tall-banner.jpg',
+    status: 'pending',
+    meta: {}
+  });
+  const tg4 = makeFakeTg();
+  tg4.sendPhoto = async () => {
+    throw Object.assign(new Error('Telegram sendPhoto failed (400): Bad Request: PHOTO_INVALID_DIMENSIONS'), { code: 'TELEGRAM_API_ERROR', status: 400 });
+  };
+  await GrowthBot.deliverScanApprovalCard({
+    item: item4,
+    chatId: OWNER_CHAT,
+    tg: tg4,
+    store: store4,
+    env,
+    loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' })
+  });
+  assert.equal(tg4.log[0].method, 'sendMessage');
+  assert.match(tg4.log[0].text, /โหลดรูปโปสเตอร์ต้นฉบับไม่สำเร็จ/);
+  assert.equal((await store4.getById(item4.id)).meta.delivery_media, 'text_poster_rejected');
+
+  const tg429 = makeFakeTg();
+  tg429.sendPhoto = async () => {
+    throw Object.assign(new Error('Telegram sendPhoto failed (429): Too Many Requests'), { code: 'TELEGRAM_API_ERROR', status: 429 });
+  };
+  await assert.rejects(
+    () => GrowthBot.deliverScanApprovalCard({
+      item: item4,
+      chatId: OWNER_CHAT,
+      tg: tg429,
+      store: store4,
+      env,
+      loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' })
+    }),
+    err => err && err.status === 429
+  );
+
+  // 5) PromoCard.loadPosterBuffer with preferTelegramSafe upgrades WebP origin via wsrv.nl JPEG fallback
+  // even when origin CDN mislabels Content-Type: image/jpeg around RIFF....WEBP magic bytes!
+  const fetchedUrls = [];
+  const upgraded = await PromoCard.loadPosterBuffer({
+    posterUrl: 'https://www.thaiticketmajor.com/img/webp-poster.jpg',
+    preferTelegramSafe: true,
+    fetchImpl: async (url) => {
+      fetchedUrls.push(String(url));
+      if (String(url).startsWith('https://wsrv.nl/')) {
+        return { ok: true, status: 200, url, headers: { get: k => k.toLowerCase() === 'content-type' ? 'image/jpeg' : '' }, arrayBuffer: async () => fakeJpeg };
+      }
+      return { ok: true, status: 200, url, headers: { get: k => k.toLowerCase() === 'content-type' ? 'image/jpeg' : '' }, arrayBuffer: async () => fakeWebp };
+    }
+  });
+  assert.equal(fetchedUrls.length, 2);
+  assert.match(fetchedUrls[1], /^https:\/\/wsrv\.nl\//);
+  assert.equal(upgraded.mime, 'image/jpeg');
+  assert.equal(upgraded.buf.length, fakeJpeg.length);
+
+  // 6) makeTelegramClient().sendPhoto sets matching photo MIME & sanitized filename in multipart FormData
+  const sentForms = [];
+  const tgClient = GrowthBot.makeTelegramClient({
+    env,
+    fetchImpl: async (url, init) => {
+      sentForms.push({ url: String(url), photo: init.body.get('photo') });
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 999 } }) };
+    }
+  });
+  await tgClient.sendPhoto(OWNER_CHAT, fakeJpeg, 'Raw poster', null, { mime: 'image/jpeg', filename: 'kk-event-poster.jpg' });
+  await tgClient.sendPhoto(OWNER_CHAT, fakeJpeg, 'Sanitized filename', null, { mime: 'image/jpeg', filename: 'bad"\r\nInject: 1.jpg' });
+  await tgClient.sendPhoto(OWNER_CHAT, fakeJpeg, 'Default promo', null);
+  assert.equal(sentForms[0].photo.type, 'image/jpeg');
+  assert.equal(sentForms[0].photo.name, 'kk-event-poster.jpg');
+  assert.equal(sentForms[1].photo.type, 'image/jpeg');
+  assert.equal(sentForms[1].photo.name, 'kk-event-poster.jpg');
+  assert.equal(sentForms[2].photo.type, 'image/png');
+  assert.equal(sentForms[2].photo.name, 'kk-promo-card.png');
 });
