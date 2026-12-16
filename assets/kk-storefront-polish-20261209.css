@@ -1863,6 +1863,9 @@ html .v3-header .header-portal-btn:focus-visible{
   }
 }
 @media(max-width:1024px){
+  html input,
+  html select,
+  html textarea,
   html .event-search,
   html .month-select,
   html .status-filter-bar .month-select{
@@ -1870,9 +1873,19 @@ html .v3-header .header-portal-btn:focus-visible{
   }
 }
 @media(max-width:700px){
+  html .v3-header{
+    padding-block:4px!important;
+    min-height:48px!important;
+  }
   html .kk-mock-hero{
-    padding:12px 12px 10px!important;
-    margin-bottom:8px!important;
+    padding:10px 12px 8px!important;
+    margin-bottom:6px!important;
+  }
+  html .kk-mock-hero h1{
+    margin:0 0 4px!important;
+  }
+  html .kk-mock-hero .v3-hero-copy>p{
+    margin:3px 0 6px!important;
   }
   html .kk-mock-hero .v3-hero-actions{
     display:grid!important;
@@ -1882,7 +1895,7 @@ html .v3-header .header-portal-btn:focus-visible{
     position:relative!important;
     z-index:2!important;
     gap:6px!important;
-    margin-top:10px!important;
+    margin-top:8px!important;
   }
   html .kk-mock-hero .v3-hero-actions .v3-primary,
   html .kk-mock-hero .v3-hero-actions .v3-line-login,
@@ -1899,14 +1912,22 @@ html .v3-header .header-portal-btn:focus-visible{
     text-overflow:ellipsis!important;
   }
   html .kk-mock-hero .kk-hero-trust{
-    margin-top:10px!important;
-    padding-top:8px!important;
+    margin-top:8px!important;
+    padding-top:6px!important;
   }
   html .kk-benefit-grid{
-    margin:8px 0!important;
+    margin:5px 0!important;
+    gap:5px!important;
+  }
+  html .kk-benefit-grid>div{
+    min-height:40px!important;
+    padding:4px 7px!important;
   }
   html .v3-events-heading{
-    margin:6px 0 6px!important;
+    margin:4px 0!important;
+  }
+  html .browse-controls-shell{
+    margin-bottom:6px!important;
   }
   html[lang="en"] .status-filter-bar{
     grid-template-columns:minmax(118px,34fr) 23fr 23fr 20fr!important;
@@ -1921,8 +1942,8 @@ html .v3-header .header-portal-btn:focus-visible{
 @media(max-width:360px){
   html .v3-header{
     padding-inline:8px!important;
-    padding-block:4px!important;
-    min-height:48px!important;
+    padding-block:3px!important;
+    min-height:46px!important;
     gap:4px!important;
   }
   html .v3-header .v3-brand-copy strong{
@@ -1933,26 +1954,26 @@ html .v3-header .header-portal-btn:focus-visible{
     gap:2px!important;
   }
   html .v3-hero.kk-mock-hero{
-    padding:8px 8px 6px!important;
-    margin-bottom:4px!important;
+    padding:6px 8px 4px!important;
+    margin-bottom:2px!important;
   }
   html .v3-hero.kk-mock-hero .v3-eyebrow{
-    margin-bottom:2px!important;
+    margin-bottom:1px!important;
     font-size:10px!important;
-    line-height:1.15!important;
+    line-height:1.12!important;
   }
   html .v3-hero.kk-mock-hero .v3-eyebrow br{
     display:none!important;
   }
   html .v3-hero.kk-mock-hero h1{
-    font-size:20px!important;
-    line-height:1.06!important;
-    margin:0 0 3px!important;
+    font-size:19px!important;
+    line-height:1.05!important;
+    margin:0 0 2px!important;
   }
   html .v3-hero.kk-mock-hero .v3-hero-copy>p{
-    font-size:11px!important;
-    line-height:1.22!important;
-    margin:0 0 5px!important;
+    font-size:10.5px!important;
+    line-height:1.18!important;
+    margin:0 0 4px!important;
   }
   html .v3-hero.kk-mock-hero .v3-hero-actions{
     grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.85fr)!important;
@@ -1960,7 +1981,7 @@ html .v3-header .header-portal-btn:focus-visible{
     max-width:280px!important;
     position:relative!important;
     z-index:2!important;
-    margin-top:5px!important;
+    margin-top:4px!important;
     gap:5px!important;
   }
   html .v3-hero.kk-mock-hero .v3-hero-actions .v3-primary,
@@ -1972,31 +1993,31 @@ html .v3-header .header-portal-btn:focus-visible{
     font-size:10px!important;
   }
   html .v3-hero.kk-mock-hero .kk-hero-trust{
-    margin-top:5px!important;
-    padding-top:4px!important;
+    margin-top:4px!important;
+    padding-top:3px!important;
     gap:3px!important;
   }
   html .v3-hero.kk-mock-hero .kk-hero-trust-item small{
     display:none!important;
   }
   html .kk-benefit-grid{
-    margin:4px 0!important;
-    gap:4px!important;
+    margin:2px 0!important;
+    gap:3px!important;
   }
   html .kk-benefit-grid>div{
-    min-height:32px!important;
-    padding:3px 5px!important;
+    min-height:28px!important;
+    padding:2px 4px!important;
     font-size:9.5px!important;
-    line-height:1.15!important;
+    line-height:1.12!important;
   }
   html .v3-events-heading{
-    margin:4px 0 4px!important;
+    margin:2px 0!important;
     padding:0!important;
   }
   html .browse-controls-shell{
     padding:6px 6px 7px!important;
     gap:4px!important;
-    margin-bottom:4px!important;
+    margin-bottom:2px!important;
   }
   html .browse-controls-shell .event-search-count{
     position:absolute!important;
