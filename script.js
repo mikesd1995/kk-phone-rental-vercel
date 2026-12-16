@@ -1672,9 +1672,9 @@ function renderConcerts(concerts){
     var venueEl=document.createElement("div"); venueEl.className="pi-venue"; venueEl.textContent=tr("card_venue",{venue:c.venue||tr("unspecified")});
     var priceEl=document.createElement("div"); priceEl.className="pi-price"; priceEl.textContent=cardPriceText(c);
     metaEl.appendChild(venueEl); metaEl.appendChild(priceEl);
-    var availEl=document.createElement("div"); availEl.className="pi-avail"+(avail?(lowStock?" low":""):" none"); availEl.textContent=availText+pkgHint;
+    var availEl=avail?(function(){ var d=document.createElement("div"); d.className="pi-avail"+(lowStock?" low":""); d.textContent=availText+pkgHint; return d; })():null;
     var tap=document.createElement("div"); tap.className="pi-tap"+(avail?"":" full"); tap.textContent=avail?tr("tap_available"):tr("tap_waitlist");
-    info.appendChild(dateEl); info.appendChild(nameEl); info.appendChild(metaEl); info.appendChild(availEl); info.appendChild(tap);
+    info.appendChild(dateEl); info.appendChild(nameEl); info.appendChild(metaEl); if(availEl) info.appendChild(availEl); info.appendChild(tap);
     card.appendChild(imgWrap); card.appendChild(info); grid.appendChild(card);
   });
   el.appendChild(grid);

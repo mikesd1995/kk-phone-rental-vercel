@@ -1883,6 +1883,8 @@ html .v3-header .header-portal-btn:focus-visible{
 @media(max-width:360px){
   html .v3-header{
     padding-inline:8px!important;
+    padding-block:4px!important;
+    min-height:50px!important;
     gap:4px!important;
   }
   html .v3-header .v3-brand-copy strong{
@@ -1892,9 +1894,53 @@ html .v3-header .header-portal-btn:focus-visible{
   html .v3-header .v3-header-actions{
     gap:2px!important;
   }
+  html .v3-hero.kk-mock-hero{
+    padding:10px 10px 8px!important;
+    margin-bottom:6px!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-eyebrow{
+    margin-bottom:4px!important;
+    font-size:10.5px!important;
+    line-height:1.2!important;
+  }
+  html .v3-hero.kk-mock-hero h1{
+    font-size:21px!important;
+    line-height:1.08!important;
+    margin:0 0 4px!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-hero-copy>p{
+    font-size:11.5px!important;
+    line-height:1.28!important;
+    margin:0 0 6px!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-hero-actions{
+    margin-top:6px!important;
+    gap:6px!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-primary,
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-line-login,
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-secondary{
+    min-height:44px!important;
+    height:44px!important;
+  }
+  html .v3-hero.kk-mock-hero .kk-hero-trust{
+    margin-top:8px!important;
+    padding-top:6px!important;
+    gap:4px!important;
+  }
+  html .kk-benefit-grid{
+    margin:6px 0!important;
+    gap:5px!important;
+  }
+  html .kk-benefit-grid>div{
+    min-height:40px!important;
+    padding:4px 6px!important;
+    line-height:1.22!important;
+  }
   html .browse-controls-shell{
     padding:6px 6px 7px!important;
-    gap:5px!important;
+    gap:4px!important;
+    margin-bottom:6px!important;
   }
   html .browse-controls-shell .event-search-count{
     position:absolute!important;
