@@ -1247,3 +1247,73 @@ test('Storefront poster loader mirrors 3-tier Google Drive candidates, resolves 
   assert.match(asset.dataUri, /^data:image\/jpeg;base64,/);
   assert.deepEqual(asset.dimensions, { width: 1024, height: 1024 });
 });
+
+test('AG-25 Creative, X Copy & Telegram QA fixes: no hardcoded X500 Pro Max on non-X500 cards/captions, pure EN editorial card, intact Thai hooks, and owner stock summary', async () => {
+  // 1) Dark Editorial SVG & Weekly Calendar must never hardcode Vivo X500 Pro Max when openPackages only offers X300 Pro or is empty
+  const x300Svg = PromoCard.buildPromoCardSvg({
+    eventName: 'Bangkok Indie Showcase',
+    eventDate: '20/12/2026',
+    venue: 'Union Hall',
+    minPrice: 690,
+    phones: 2,
+    lenses: 0,
+    templateStyle: 'urgency',
+    lang: 'th',
+    openPackages: [{ model_display: 'Vivo X300 Pro', lens_display: '' }],
+    posterDataUri: ''
+  });
+  assert.doesNotMatch(x300Svg, /X500 Pro Max/i);
+  assert.match(x300Svg, /Vivo X300 Pro/);
+  assert.match(x300Svg, /ไม่มีมัดจำ\u00A0 •  ฟรีประกันเครื่อง/);
+
+  // 1b) Standalone 2027+ sunset & available_count=0 defense-in-depth inside PromoCard renderer
+  const sunset2027Svg = PromoCard.buildPromoCardSvg({
+    eventName: 'Jan 2027 Concert',
+    eventDate: '15/01/2027',
+    venue: 'IMPACT Arena',
+    minPrice: 1290,
+    phones: 1,
+    lenses: 1,
+    templateStyle: 'urgency',
+    lang: 'th',
+    openPackages: [
+      { model_display: 'Vivo X300 Pro', available_count: 1 },
+      { model_display: 'Vivo X500 Pro Max', available_count: 0 }
+    ],
+    posterDataUri: ''
+  });
+  assert.doesNotMatch(sunset2027Svg, /X300/i);
+  assert.doesNotMatch(sunset2027Svg, /X500/i);
+
+  // 2) EN card with default templateStyle:'canva' renders pure English 1080x1350 Dark Editorial (no Thai Canva base bleed)
+  const enSvg = PromoCard.buildPromoCardSvg({
+    eventName: 'Bangkok Fancon 2026',
+    eventDate: '20/12/2026',
+    venue: 'IMPACT Arena',
+    minPrice: 1290,
+    phones: 2,
+    lenses: 1,
+    templateStyle: 'canva',
+    lang: 'en',
+    posterDataUri: ''
+  });
+  assert.match(enSvg, /width="1080" height="1350"/);
+  assert.doesNotMatch(enSvg, /X500 Pro Max/i);
+
+  // 3) Weekly Calendar uses neutral subtitle when packages absent and clips cleanly at word boundary
+  const calSvg = PromoCard.buildWeeklyCalendarSvg({
+    events: [{ event_name: 'NINE 2026 9TH MOMENT ASIA TOUR IN BANGKOK EXTRA', event_date: '2026-12-19', venue: 'SiamPic Hall', min_price: 990, phones: 2 }],
+    lang: 'th'
+  });
+  assert.doesNotMatch(calSvg, /X500 Pro Max/i);
+  assert.match(calSvg, /NINE 2026 9TH MOMENT ASIA TOUR…/);
+
+  // 4) XPublisher never hardcodes X500 Pro Max when open_packages is absent & never slices Thai hooks mid-word
+  const capNoPkgs = XPublisher.buildPromoCaption(
+    { event_id: 'EVT-20261220-DEMO', event_name: 'Super Long Concert Festival Showcase Encore Bangkok 2026', event_date: '2026-12-20', venue: 'Phenix Grand Ballroom', min_price: 890 },
+    { lang: 'th', variantIndex: 1 }
+  );
+  assert.doesNotMatch(capNoPkgs, /X500 Pro Max/i);
+  assert.doesNotMatch(capNoPkgs, /ตั้งค่าถ่$/m);
+  assert.ok(XPublisher.estimateXWeightedLength(capNoPkgs) <= 280);
+});

@@ -270,7 +270,73 @@ function escXml(s) {
 function clip(s, max) {
   const str = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   if (!str) return '';
-  return str.length > max ? `${str.slice(0, max - 1)}…` : str;
+  const cps = Array.from(str);
+  if (cps.length <= max) return str;
+  const cut = cps.slice(0, Math.max(1, max - 1)).join('')
+    .replace(/[\u0E31\u0E34-\u0E3A\u0E40-\u0E44\u0E47-\u0E4E]+$/u, '')
+    .trimEnd();
+  return `${cut || cps[0]}…`;
+}
+
+function clipSmart(s, max) {
+  const str = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  if (!str) return '';
+  const cps = Array.from(str);
+  if (cps.length <= max) return str;
+  const raw = cps.slice(0, Math.max(1, max - 1)).join('');
+  const lastSpace = raw.lastIndexOf(' ');
+  const candidate = lastSpace >= Math.floor(raw.length * 0.55) ? raw.slice(0, lastSpace) : raw;
+  const clean = candidate
+    .replace(/[\u0E31\u0E34-\u0E3A\u0E40-\u0E44\u0E47-\u0E4E]+$/u, '')
+    .replace(/[\s\-·•|/]+$/, '')
+    .trimEnd();
+  return `${clean || raw.trimEnd()}…`;
+}
+
+function parseIsoYear(rawDate) {
+  const s = String(rawDate || '').trim();
+  let m = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
+  if (m) {
+    let y = Number(m[1]);
+    if (y > 2500) y -= 543;
+    return y;
+  }
+  m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/);
+  if (m) {
+    let y = Number(m[3]);
+    if (y > 2500) y -= 543;
+    return y;
+  }
+  return 0;
+}
+
+function summarizeOfferedTagline(openPackages, en, eventDate = '') {
+  const pkgs = Array.isArray(openPackages) ? openPackages : [];
+  const year = parseIsoYear(eventDate);
+  const sunsetX300 = year >= 2027;
+  const models = [];
+  const lenses = [];
+  for (const p of pkgs) {
+    if (!p) continue;
+    if (p.available_count !== undefined && p.available_count !== '' && Number(p.available_count) <= 0) continue;
+    const m = String(p.model_display || p.model_group || '').trim();
+    const l = String(p.lens_display || p.lens_group || '').trim();
+    if (sunsetX300 && /x\s*300/i.test(`${m} ${p.model_group || ''}`)) continue;
+    if (m && !models.some(x => x.toLowerCase() === m.toLowerCase())) models.push(m);
+    if (l && !/^none$/i.test(l) && !lenses.some(x => x.toLowerCase() === l.toLowerCase())) lenses.push(l);
+  }
+  if (models.length) {
+    const modelPart = models.slice(0, 2).join(' / ');
+    if (lenses.length) {
+      return en
+        ? `${modelPart} · ${lenses.slice(0, 2).join(' / ')} Lens`
+        : `${modelPart} · เลนส์ ${lenses.slice(0, 2).join(' / ')}`;
+    }
+    return en ? `${modelPart} · Concert Camera Rental` : `${modelPart} · เช่ามือถือถ่ายคอนเสิร์ต`;
+  }
+  return en
+    ? 'Concert Camera Phone & Telephoto Lens Rental'
+    : 'เช่ามือถือซูมคอนเสิร์ต · รับ-คืนหน้างาน';
 }
 
 function wrapLines(text, maxCharsPerLine = 28, maxLines = 2) {
@@ -507,7 +573,8 @@ function buildCanvaPromoCardSvg({
 
 function buildPromoCardSvg(options = {}) {
   const styleKey = String(options.templateStyle || 'canva').toLowerCase();
-  if ((styleKey === 'canva' || styleKey === 'standard') && getCanvaTemplateDataUri()) {
+  const isEn = String(options.lang || 'th').toLowerCase() === 'en';
+  if (!isEn && (styleKey === 'canva' || styleKey === 'standard') && getCanvaTemplateDataUri()) {
     return buildCanvaPromoCardSvg(options);
   }
   return buildDarkEditorialPromoCardSvg(options);
@@ -525,7 +592,8 @@ function buildDarkEditorialPromoCardSvg({
   templateStyle = 'standard',
   lang = 'th',
   badgeLabel = '',
-  posterDataUri = ''
+  posterDataUri = '',
+  openPackages = []
 } = {}) {
   const en = String(lang || 'th').toLowerCase() === 'en';
   const titleLines = wrapLines(eventName, 29, 2);
@@ -546,12 +614,13 @@ function buildDarkEditorialPromoCardSvg({
     || (phones === 1 ? (en ? 'LAST DEVICE LEFT' : 'เหลือคิวสุดท้าย · ด่วน!') : '')
     || (en ? 'OPEN FOR BOOKING' : 'เปิดรับจองคิว · LIVE');
   const topPill = clip(resolvedBadge, 26);
+  const deviceTagline = clip(summarizeOfferedTagline(openPackages, en, eventDate), 58);
   const perks = en
-    ? 'Zero Deposit   |   Free Device Insurance   |   Venue Handover   |   30-Day Drive'
-    : 'ไม่มีมัดจำ   |   ฟรีประกันเครื่อง   |   รับ-คืนหน้างาน   |   เก็บไฟล์ Drive ฟรี 30 วัน';
+    ? 'Zero Deposit  •  Free Device Insurance  •  Venue Handover  •  30-Day Drive'
+    : 'ไม่มีมัดจำ\u00A0 •  ฟรีประกันเครื่อง  •  รับ-คืนหน้างาน  •  เก็บไฟล์ Drive ฟรี 30 วัน';
   const ctaLine = en
-    ? 'Book now at kk-phone-rental.vercel.app   |   LINE @827blnmo   |   X @KK_PhoneRental'
-    : 'จองคิวที่ kk-phone-rental.vercel.app   |   LINE @827blnmo   |   X @KK_PhoneRental';
+    ? 'Book now at kk-phone-rental.vercel.app  •  LINE @827blnmo  •  X @KK_PhoneRental'
+    : 'จองคิวที่ kk-phone-rental.vercel.app  •  LINE @827blnmo  •  X @KK_PhoneRental';
 
   const posterBlock = posterDataUri
     ? `
@@ -565,7 +634,7 @@ function buildDarkEditorialPromoCardSvg({
       <circle cx="540" cy="460" r="150" fill="#2563EB" opacity="0.18"/>
       <text x="540" y="450" text-anchor="middle" fill="#E2E8F0" font-family="Noto Sans, Noto Sans Thai" font-size="88" font-weight="700">KK</text>
       <text x="540" y="520" text-anchor="middle" fill="#93C5FD" font-family="Noto Sans, Noto Sans Thai" font-size="30" font-weight="700">CONCERT CAMERA PHONE RENTAL</text>
-      <text x="540" y="566" text-anchor="middle" fill="#94A3B8" font-family="Noto Sans Thai, Noto Sans" font-size="24">${escXml(en ? 'Vivo X500 Pro Max · 200mm / 400mm Telephoto Lens' : 'Vivo X500 Pro Max · เลนส์ซูม 200mm / 400mm')}</text>
+      <text x="540" y="566" text-anchor="middle" fill="#94A3B8" font-family="Noto Sans Thai, Noto Sans" font-size="24">${escXml(deviceTagline)}</text>
     `;
 
   const titleSvg = titleLines.length === 1
@@ -606,7 +675,7 @@ function buildDarkEditorialPromoCardSvg({
   <rect x="64" y="46" width="54" height="54" rx="14" fill="url(#accentBtn)"/>
   <text x="91" y="83" text-anchor="middle" fill="#FFFFFF" font-family="Noto Sans" font-size="26" font-weight="700">KK</text>
   <text x="136" y="72" fill="#FFFFFF" font-family="Noto Sans" font-size="26" font-weight="700">KK PHONE RENTAL</text>
-  <text x="136" y="98" fill="#93C5FD" font-family="Noto Sans Thai, Noto Sans" font-size="18">${escXml(en ? 'Concert Camera Phone &amp; Telephoto Lens' : 'เช่ามือถือซูมคอนเสิร์ต · Vivo X500 Pro Max + เลนส์ 400mm')}</text>
+  <text x="136" y="98" fill="#93C5FD" font-family="Noto Sans Thai, Noto Sans" font-size="18">${escXml(deviceTagline)}</text>
 
   <rect x="720" y="50" width="296" height="48" rx="24" fill="#10B981" fill-opacity="0.18" stroke="#34D399" stroke-width="1.5"/>
   <text x="868" y="81" text-anchor="middle" fill="#6EE7B7" font-family="Noto Sans Thai, Noto Sans" font-size="21" font-weight="700">${escXml(topPill)}</text>
@@ -647,7 +716,8 @@ async function renderPromoCardPng(options = {}) {
     posterDimensions = detectImageDimensions(Buffer.from(b64, 'base64'));
   }
   const styleKey = String(options.templateStyle || 'canva').toLowerCase();
-  const useCanva = (styleKey === 'canva' || styleKey === 'standard') && Boolean(getCanvaTemplateDataUri());
+  const isEn = String(options.lang || 'th').toLowerCase() === 'en';
+  const useCanva = !isEn && (styleKey === 'canva' || styleKey === 'standard') && Boolean(getCanvaTemplateDataUri());
   const svg = buildPromoCardSvg(Object.assign({}, options, { posterDataUri, posterDimensions }));
   const targetWidth = Number(options.width) || (useCanva ? 1024 : 1080);
   const resvg = new Resvg(svg, {
@@ -666,16 +736,21 @@ function buildWeeklyCalendarSvg({ events = [], headerLabel = '', lang = 'th' } =
   const en = String(lang || 'th').toLowerCase() === 'en';
   const rows = (Array.isArray(events) ? events : []).slice(0, 6);
   const topTitle = en ? 'UPCOMING OPEN CONCERTS' : 'ปฏิทินงานคอนเสิร์ตที่ยังเปิดรับจอง';
-  const subTitle = clip(
-    headerLabel || (en ? 'Vivo X500 Pro Max + 200mm / 400mm Lens · Venue Handover' : 'Vivo X500 Pro Max + เลนส์ซูม 200mm / 400mm · รับ-คืนหน้างาน'),
-    64
-  );
+  const allOpenPkgs = rows.flatMap(ev => {
+    const y = parseIsoYear(ev && ev.event_date);
+    const pkgs = Array.isArray(ev && ev.open_packages) ? ev.open_packages : [];
+    return y >= 2027 ? pkgs.filter(p => !/x\s*300/i.test(`${p && p.model_display || ''} ${p && p.model_group || ''}`)) : pkgs;
+  });
+  const defaultSubTitle = allOpenPkgs.length
+    ? `${summarizeOfferedTagline(allOpenPkgs, en)} · ${en ? 'Venue Handover' : 'รับ-คืนหน้างาน'}`
+    : (en ? 'Concert Camera Phone Rental · Zero Deposit · Venue Handover' : 'เช่ามือถือซูมคอนเสิร์ต · ไม่มีมัดจำ\u00A0 · รับ-คืนหน้างาน');
+  const subTitle = clip(headerLabel || defaultSubTitle, 64);
 
   const rowBlocks = rows.map((ev, idx) => {
     const y = 248 + idx * 146;
     const dateStr = clip(ev.date_display || ev.event_date || '-', 14);
-    const nameStr = clip(ev.event_name || ev.event_id || 'Concert', 34);
-    const venueStr = clip(ev.venue || 'Bangkok', 36);
+    const nameStr = clipSmart(ev.event_name || ev.event_id || 'Concert', 34);
+    const venueStr = clipSmart(ev.venue || 'Bangkok', 36);
     const minP = Number(ev.min_price) || 0;
     const pText = minP > 0 ? `${minP.toLocaleString('en-US')}฿` : (en ? 'Open' : 'ว่าง');
     const phones = Number(ev.available_phones ?? ev.phones) || 0;
@@ -695,9 +770,9 @@ function buildWeeklyCalendarSvg({ events = [], headerLabel = '', lang = 'th' } =
   }).join('\n');
 
   const perks = en
-    ? 'Zero Deposit   |   Free Device Insurance   |   Venue Handover   |   30-Day Drive'
-    : 'ไม่มีมัดจำ   |   ฟรีประกันเครื่อง   |   รับ-คืนหน้างาน   |   เก็บไฟล์ Drive ฟรี 30 วัน';
-  const cta = 'kk-phone-rental.vercel.app   |   LINE @827blnmo   |   X @KK_PhoneRental';
+    ? 'Zero Deposit  •  Free Device Insurance  •  Venue Handover  •  30-Day Drive'
+    : 'ไม่มีมัดจำ\u00A0 •  ฟรีประกันเครื่อง  •  รับ-คืนหน้างาน  •  เก็บไฟล์ Drive ฟรี 30 วัน';
+  const cta = 'kk-phone-rental.vercel.app  •  LINE @827blnmo  •  X @KK_PhoneRental';
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">

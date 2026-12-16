@@ -32,7 +32,13 @@ const REGISTRY=Object.freeze({
     {source_id:'thai-summit-tower-events',label:'Thai Summit Tower artist events',required:true},
     {source_id:'smooth-life-tower-events',label:'Smooth Life Tower artist events',required:true},
     {source_id:'pmcu-siam-square',label:'PMCU Siam Square seasonal free music festivals and stages',domain:'pmcu.co.th',required:true},
-    {source_id:'siam-center-free-stage',label:'Siam Center public plaza and POP-Pah free T-Pop programmes',required:true}
+    {source_id:'siam-center-free-stage',label:'Siam Center public plaza and POP-Pah free T-Pop programmes',required:true},
+    {source_id:'sf-cinema-fan-screenings',label:'SF World Cinema CentralWorld and SF Cinema Bangkok fan screenings and BL GL final episodes',domain:'sfcinemacity.com',required:true},
+    {source_id:'major-cineplex-siam-pavalai',label:'Major Cineplex and Siam Pavalai Royal Grand Theatre fan meetings and final episode screenings',domain:'majorcineplex.com',required:true},
+    {source_id:'siampic-hall',label:'KBank Siam Pic-Ganesha Theatre SiamPic Hall fan meetings and concerts',required:true},
+    {source_id:'phenix-grand-ballroom',label:'Phenix Grand Ballroom Pratunam concerts and fan meetings',required:true},
+    {source_id:'national-stadium-supachalasai',label:'National Stadium Supachalasai and Rajamangala Stadium major concerts',required:true},
+    {source_id:'emlive-emsphere',label:'UOB LIVE EMSPHERE and Sphere Gallery Bangkok concerts and fan events',required:true}
   ]),
   ARTIST_AGENCY:Object.freeze([
     {source_id:'gmmtv',label:'GMMTV',domain:'gmmtv.com',required:true},
@@ -51,7 +57,11 @@ const REGISTRY=Object.freeze({
     {source_id:'international-promoters',label:'International promoters',required:true},
     {source_id:'flex1045-radio-promoter',label:'Flex 104.5 / FlexConnect official radio-organized concert and festival announcements',domain:'flexconnect.net',required:true},
     {source_id:'cat-radio-free-festivals',label:'CAT Radio and other station-hosted public music festivals',required:true},
-    {source_id:'xoxo-jmnk',label:'XOXO Entertainment and JMNK official concert schedule',required:true}
+    {source_id:'xoxo-jmnk',label:'XOXO Entertainment and JMNK official concert schedule',required:true},
+    {source_id:'be-on-cloud',label:'Be On Cloud official concerts fan meetings and showcases',required:true},
+    {source_id:'me-mind-y',label:'Me Mind Y BL artist fan meetings and final episode screenings',required:true},
+    {source_id:'sonray-music-tpop',label:'SONRAY MUSIC BUS T-POP concerts and fancons',required:true},
+    {source_id:'livenation-tero',label:'Live Nation Tero official Bangkok concerts and world tours',domain:'livenationtero.co.th',required:true}
   ]),
   BRAND_SPONSOR:Object.freeze([
     {source_id:'watsons-campaigns',label:'Watsons campaigns',required:true},
@@ -159,7 +169,17 @@ function buildUniversePlan(input={}){
       'theconcert-ticketing':['site:theconcert.com fancon fan meeting artist '+labels.en,'TheConcert เปิดขายบัตร แฟนคอน ศิลปิน '+labels.th,'site:theconcert.com Ngern Midnight concert fanmeeting'],
       'aksra-theatre-king-power':['Aksra Theatre King Power fancon '+labels.en,'อักษราเธียเตอร์ คิง เพาเวอร์ แฟนคอน '+labels.th,'Aksra Theatre King Power artist fan meeting'],
       'thai-summit-tower-events':['Thai Summit Tower artist event '+labels.en,'อาคารไทยซัมมิท ทาวเวอร์ ศิลปิน '+labels.th,'Thai Summit Tower fan meeting ticket'],
-      'smooth-life-tower-events':['Smooth Life Tower artist workshop '+labels.en,'สมูท ไลฟ์ ทาวเวอร์ ศิลปิน ลัคกี้แฟน '+labels.th,'Smooth Life Tower artist campaign workshop']
+      'smooth-life-tower-events':['Smooth Life Tower artist workshop '+labels.en,'สมูท ไลฟ์ ทาวเวอร์ ศิลปิน ลัคกี้แฟน '+labels.th,'Smooth Life Tower artist campaign workshop'],
+      'sf-cinema-fan-screenings':['site:sfcinemacity.com fan screening final episode artist '+labels.en,'SF World Cinema CentralWorld แฟนมีต รอบพิเศษ ซีรีส์ '+labels.th,'SF World Cinema Bangkok fan screening ticket'],
+      'major-cineplex-siam-pavalai':['site:majorcineplex.com Siam Pavalai fan meeting final episode '+labels.en,'สยามภาวลัย พารากอน ซีนีเพล็กซ์ แฟนมีต ซีรีส์ '+labels.th,'Siam Pavalai Royal Grand Theatre fan screening ticket'],
+      'siampic-hall':['Siam Pic-Ganesha SiamPic Hall fan meeting concert '+labels.en,'โรงละครเคแบงก์สยามพิฆเนศ แฟนมีต คอนเสิร์ต '+labels.th,'KBank Siam Pic-Ganesha Theatre Bangkok ticket'],
+      'phenix-grand-ballroom':['Phenix Grand Ballroom Bangkok concert fan meeting '+labels.en,'ฟีนิกซ์ แกรนด์ บอลรูม คอนเสิร์ต แฟนมีต '+labels.th,'Phenix Grand Ballroom Pratunam ticketmelon concert'],
+      'national-stadium-supachalasai':['National Stadium Supachalasai Rajamangala concert Bangkok '+labels.en,'สนามศุภชลาศัย ราชมังคลากีฬาสถาน คอนเสิร์ต '+labels.th,'National Stadium Bangkok world tour concert ticket'],
+      'emlive-emsphere':['UOB LIVE EMSPHERE concert fancon Bangkok '+labels.en,'ยูโอบี ไลฟ์ เอ็มสเฟียร์ คอนเสิร์ต แฟนคอน '+labels.th,'UOB LIVE EMSPHERE Bangkok concert schedule'],
+      'be-on-cloud':['Be On Cloud concert fan meeting Bangkok '+labels.en,'บี ออน คลาวด์ คอนเสิร์ต แฟนมีต '+labels.th,'Be On Cloud official ticket announcement Bangkok'],
+      'me-mind-y':['Me Mind Y fan meeting final episode Bangkok '+labels.en,'มี มายด์ วาย แฟนมีต ซีรีส์ '+labels.th,'Me Mind Y official artist event ticket Bangkok'],
+      'sonray-music-tpop':['SONRAY MUSIC BUS fancon concert Bangkok '+labels.en,'ซันเรย์ มิวสิค บัส แฟนคอน คอนเสิร์ต '+labels.th,'SONRAY MUSIC T-POP official concert ticket'],
+      'livenation-tero':['site:livenationtero.co.th concert Bangkok '+labels.en,'ไลฟ์ เนชั่น เทโร คอนเสิร์ต กรุงเทพ '+labels.th,'Live Nation Tero Bangkok world tour ticket']
     };
     const queries=[
       ...(namedRecallQueries[row.source_id]||[]),

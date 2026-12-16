@@ -2208,6 +2208,9 @@
     if(!b){
       ["booking_status","customer_name","customer_contact","customer_phone","contact_channel","payment_status","amount_received","pickup_time","phone_asset_id","lens_asset_id","return_status","file_transfer_status","drive_link","damage_fee","booking_note"].forEach(k=>set(k,""));
       if(priceHint) priceHint.textContent="เลือก Booking เพื่อคำนวณยอดรับเงินและส่วนลด";
+      if(form.elements.drive_link) form.elements.drive_link.dispatchEvent(new Event("change"));
+      const pfInput=$("#editDrivePreFlightInput");
+      if(pfInput){ pfInput.value=""; pfInput.dispatchEvent(new Event("change")); }
       return;
     }
     set("booking_status", b.booking_status || "confirmed");
@@ -2223,6 +2226,9 @@
     set("return_status", b.return_status || "");
     set("file_transfer_status", b.file_transfer_status || "");
     set("drive_link", b.drive_link || "");
+    if(form.elements.drive_link) form.elements.drive_link.dispatchEvent(new Event("change"));
+    const pfInput=$("#editDrivePreFlightInput");
+    if(pfInput){ pfInput.value=""; pfInput.dispatchEvent(new Event("change")); }
     set("damage_fee", b.damage_fee || 0);
     set("booking_note", b.note || "");
     const quoted=bookingQuotedPrice(b);
@@ -3770,10 +3776,110 @@
       if(el) el.addEventListener("input", updateBookingCustomerTierHint);
     });
     const openDriveBtn=$("#editOpenDriveBtn");
+    const driveValidationBadge=$("#editDriveValidationBadge");
+    const driveDropzone=$("#editDriveDropzone");
+    const drivePreFlightInput=$("#editDrivePreFlightInput");
+    const drivePreFlightSummary=$("#editDrivePreFlightSummary");
+    const driveMarkUploadedBtn=$("#editDriveMarkUploadedBtn");
+    let drivePreFlightStats=null;
+
+    function isStrictGoogleDriveUrl(raw){
+      const s=String(raw || "").trim();
+      if(!s) return false;
+      try{
+        const u=new URL(s);
+        if(u.protocol!=="https:" || u.username || u.password) return false;
+        const h=u.hostname.toLowerCase();
+        return h==="drive.google.com" || h==="docs.google.com";
+      }catch(_){ return false; }
+    }
+    function updateDriveValidationBadge(){
+      if(!driveValidationBadge) return;
+      const form=$("#bookingEditForm");
+      const url=String(form && form.elements.drive_link && form.elements.drive_link.value || "").trim();
+      driveValidationBadge.classList.remove("is-ok","is-warn");
+      if(!url){
+        driveValidationBadge.textContent="";
+        return;
+      }
+      if(isStrictGoogleDriveUrl(url)){
+        driveValidationBadge.classList.add("is-ok");
+        driveValidationBadge.textContent="✓ ลิงก์ Google Drive ผ่านเกณฑ์ HTTPS Allowlist ของ Customer Portal";
+      }else{
+        driveValidationBadge.classList.add("is-warn");
+        driveValidationBadge.textContent="⚠ ลิงก์นี้ไม่ใช่ https://drive.google.com หรือ docs.google.com (Customer Portal จะซ่อนลิงก์เพื่อความปลอดภัย)";
+      }
+    }
+    function summarizeLocalUploadFiles(fileList){
+      const files=Array.from(fileList || []);
+      if(!files.length){
+        drivePreFlightStats=null;
+        if(drivePreFlightSummary) drivePreFlightSummary.textContent="ลากรูป/วิดีโอมาวางเพื่อเช็กจำนวนไฟล์ ขนาดรวม (MB/GB) และตรวจชื่อไฟล์ซ้ำในเครื่องก่อนอัปโหลดขึ้น Google Drive (ไม่มีการส่งไฟล์ออกนอกเครื่อง)";
+        return;
+      }
+      let photos=0, videos=0, others=0, totalBytes=0, dupes=0;
+      const seen=new Set();
+      for(const f of files){
+        const name=String(f && f.name || "").trim();
+        const type=String(f && f.type || "").toLowerCase();
+        const key=name.toLowerCase();
+        if(key){
+          if(seen.has(key)) dupes++;
+          else seen.add(key);
+        }
+        totalBytes+=Math.max(0, Number(f && f.size) || 0);
+        if(type.startsWith("video/") || /\.(mp4|mov|mkv|avi|webm)$/i.test(name)) videos++;
+        else if(type.startsWith("image/") || /\.(jpe?g|png|heic|heif|webp|dng|raw)$/i.test(name)) photos++;
+        else others++;
+      }
+      const mb=totalBytes/(1024*1024);
+      const sizeText=mb>=1024 ? `${(mb/1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
+      drivePreFlightStats={ count: files.length, photos, videos, others, totalBytes, sizeText, dupes };
+      if(drivePreFlightSummary){
+        const dupeNote=dupes>0 ? ` · ⚠ พบชื่อไฟล์ซ้ำ ${dupes} ไฟล์` : " · ไม่พบชื่อไฟล์ซ้ำ";
+        drivePreFlightSummary.textContent=`พร้อมอัปโหลด: รูป ${photos} · วิดีโอ ${videos}${others ? ` · อื่นๆ ${others}` : ""} (รวม ${files.length} ไฟล์ / ${sizeText}${dupeNote}) — เก็บไฟล์ให้ลูกค้า 30 วันหลังจบงาน`;
+      }
+    }
+    const editDriveInput=$("#bookingEditForm input[name='drive_link']");
+    if(editDriveInput){
+      editDriveInput.addEventListener("input", updateDriveValidationBadge);
+      editDriveInput.addEventListener("change", updateDriveValidationBadge);
+    }
+    if(drivePreFlightInput){
+      drivePreFlightInput.addEventListener("change", ()=>summarizeLocalUploadFiles(drivePreFlightInput.files));
+    }
+    if(driveDropzone){
+      ["dragenter","dragover"].forEach(evName=>driveDropzone.addEventListener(evName, e=>{
+        e.preventDefault();
+        driveDropzone.classList.add("is-dragover");
+      }));
+      ["dragleave","drop"].forEach(evName=>driveDropzone.addEventListener(evName, e=>{
+        e.preventDefault();
+        driveDropzone.classList.remove("is-dragover");
+      }));
+      driveDropzone.addEventListener("drop", e=>{
+        if(e.dataTransfer && e.dataTransfer.files) summarizeLocalUploadFiles(e.dataTransfer.files);
+      });
+    }
+    if(driveMarkUploadedBtn){
+      driveMarkUploadedBtn.addEventListener("click", ()=>{
+        const form=$("#bookingEditForm");
+        if(!form) return;
+        const url=String(form.elements.drive_link && form.elements.drive_link.value || "").trim();
+        if(!isStrictGoogleDriveUrl(url)){
+          updateDriveValidationBadge();
+          return showNotice("กรุณาใส่ลิงก์ https://drive.google.com/... ให้ถูกต้องก่อนตั้งสถานะ uploaded", "warn");
+        }
+        if(form.elements.file_transfer_status) form.elements.file_transfer_status.value="uploaded";
+        updateDriveValidationBadge();
+        const extra=drivePreFlightStats ? ` (ตรวจไฟล์แล้ว ${drivePreFlightStats.count} ไฟล์ / ${drivePreFlightStats.sizeText})` : "";
+        showNotice(`ตั้งสถานะส่งไฟล์เป็น uploaded แล้ว${extra} — กด "บันทึกการแก้ Booking" เพื่อยืนยัน`);
+      });
+    }
     if(openDriveBtn) openDriveBtn.addEventListener("click", ()=>{
       const form=$("#bookingEditForm");
       const url=String(form && form.elements.drive_link && form.elements.drive_link.value || "").trim();
-      if(!/^https:\/\//i.test(url)) return showNotice("กรุณากรอกลิงก์ Google Drive ที่ขึ้นต้นด้วย https:// ก่อน", "warn");
+      if(!isStrictGoogleDriveUrl(url)) return showNotice("กรุณากรอกลิงก์ Google Drive (https://drive.google.com/...) ก่อน", "warn");
       window.open(url, "_blank", "noopener,noreferrer");
     });
     const copyDriveMsg=async lang=>{

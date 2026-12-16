@@ -250,3 +250,196 @@ test('Customer Portal frontend stays CSP-clean, bilingual, and properly wired in
   const apiFiles = fs.readdirSync(path.join(ROOT, 'api')).filter(f => f.endsWith('.js'));
   assert.ok(apiFiles.length <= 12, `Vercel Hobby limit exceeded: ${apiFiles.length}`);
 });
+
+test('AG-23 Customer Portal exposes semantic <nav>, bilingual aria-labels, guest self-service helper, canonical 7-step timeline, and 30-day Drive retention notice', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'portal', 'portal.css'), 'utf8');
+  const js = fs.readFileSync(path.join(ROOT, 'portal', 'portal.js'), 'utf8');
+
+  // Strict CSP preserved: zero inline script, zero inline handlers, zero innerHTML, zero element.style
+  assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/i);
+  assert.doesNotMatch(html, /\son[a-z]+=/i);
+  assert.doesNotMatch(js, /\.innerHTML\s*=|insertAdjacentHTML|\.style\./i);
+
+  // Semantic <nav> landmark & shared guest companion section
+  assert.match(html, /<nav class="portal-footer-links" id="portal-footer-nav" aria-label="/);
+  assert.match(html, /<section id="portal-guest-helper" class="portal-card portal-helper"/);
+  assert.match(js, /helper\.hidden = !\(name === 'disabled' \|\| name === 'guest'\)/);
+
+  // Localized EN aria-labels
+  assert.match(js, /themeToggleAria: 'Toggle dark or light theme'/);
+  assert.match(js, /langGroupAria: 'Choose language'/);
+  assert.match(js, /footerNavAria: 'Portal links'/);
+  assert.match(js, /setAttribute\('aria-label', t\('themeToggleAria'\)\)/);
+  assert.match(js, /setAttribute\('aria-label', t\('langGroupAria'\)\)/);
+
+  // Canonical 7-step Booking Timeline + return_time + payment_status + 30-day Drive retention
+  assert.match(js, /TIMELINE_ORDER = \['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded', 'completed'\]/);
+  assert.match(js, /function renderBookingTimeline\(statusRaw\)/);
+  assert.match(js, /function driveRetentionInfo\(eventDateRaw, nowMs\)/);
+  assert.match(js, /b\.return_time/);
+  assert.match(js, /paymentLabel\(b\.payment_status\)/);
+  assert.match(css, /\.booking-timeline\s*\{/);
+  assert.match(css, /\.booking-drive-retention\s*\{/);
+
+  // Behavioral verification of parseEventDateUtc, driveRetentionInfo, and timeline allowlist
+  const vm = require('node:vm');
+  const fnParse = js.match(/function parseEventDateUtc\(raw\)\s*\{[\s\S]*?\n  \}/);
+  const fnRet = js.match(/function driveRetentionInfo\(eventDateRaw, nowMs\)\s*\{[\s\S]*?\n  \}/);
+  const timelineDecl = js.match(/const TIMELINE_ORDER = \[[^\]]+\];/);
+  assert.ok(fnParse && fnRet && timelineDecl, 'helper functions must exist in portal/portal.js');
+  const ctx = {
+    t: k => ({ driveExpired: 'EXPIRED', driveExpiringSoon: 'SOON', driveKeepUntil: 'KEEP' }[k] || k)
+  };
+  vm.runInNewContext(`${timelineDecl[0]}\n${fnParse[0]}\n${fnRet[0]}\nthis.parse=parseEventDateUtc;this.ret=driveRetentionInfo;this.order=TIMELINE_ORDER;`, ctx);
+
+  // Strict calendar & format validation
+  assert.equal(ctx.parse('2026-02-31'), Number.NaN);
+  assert.equal(ctx.parse('2026-02-29'), Number.NaN); // non-leap year
+  assert.equal(ctx.parse('2028-02-29'), Date.UTC(2028, 1, 29)); // leap year
+  assert.equal(ctx.parse('2026-12-16 extra'), Number.NaN); // trailing text rejected
+  assert.equal(ctx.parse('2569-12-16'), Date.UTC(2026, 11, 16)); // Buddhist Era YYYY-MM-DD
+  assert.equal(ctx.parse('16/12/2569'), Date.UTC(2026, 11, 16)); // Buddhist Era DD/MM/YYYY
+  assert.equal(ctx.ret('2026-02-31', Date.UTC(2026, 2, 1)), null);
+
+  // Exact expiration boundary: at expireTs, +1ms, +23h must ALL be expired (never 24h late)
+  const evTs = Date.UTC(2026, 11, 5); // 2026-12-05 -> expire 2027-01-04 00:00:00Z
+  const expTs = evTs + 30 * 86400000;
+  assert.equal(ctx.ret('2026-12-05', expTs).cls, 'expired');
+  assert.equal(ctx.ret('2026-12-05', expTs + 1).cls, 'expired');
+  assert.equal(ctx.ret('2026-12-05', expTs + 23 * 3600000).cls, 'expired');
+  assert.equal(ctx.ret('2026-12-05', expTs - 1).cls, 'warn');
+  assert.equal(ctx.ret('2026-12-05', expTs - 7 * 86400000).cls, 'warn');
+  assert.equal(ctx.ret('2026-12-05', expTs - 8 * 86400000).cls, '');
+
+  // All 7 canonical timeline statuses present; cancelled/no_show/unknown excluded
+  assert.deepEqual(Array.from(ctx.order), ['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded', 'completed']);
+  assert.equal(ctx.order.includes('cancelled'), false);
+  assert.equal(ctx.order.includes('no_show'), false);
+
+  // AG-24: Factual Store Benefits + Help Center FAQ + Copy Booking ID + Error Recovery retry
+  assert.match(html, /<section id="portal-benefits" class="portal-card portal-info-section"/);
+  assert.match(html, /<section id="portal-faq" class="portal-card portal-info-section"/);
+  assert.match(html, /<details class="portal-faq-item">/);
+  assert.match(js, /booking-copy-id-btn/);
+  assert.match(js, /portal-alert-retry-btn/);
+  assert.match(js, /benefitsNote:/);
+  assert.match(js, /faqQ4:/);
+  assert.match(css, /\.portal-benefits-grid\s*\{/);
+  assert.match(css, /\.portal-faq-item\s*summary\s*\{/);
+
+  // AG-25: Portal LINE Login starts with allowlisted return_to=/portal/ & handles cancelled/denied auth errors cleanly
+  assert.match(html, /href="\/api\/kk-customer-auth\?action=start&amp;return_to=\/portal\/"/);
+  assert.match(js, /consumeAuthErrorParam/);
+  assert.match(js, /errLoginCancelled:/);
+  assert.match(js, /errAccessDenied:/);
+});
+
+test('AG-25 Customer OAuth enforces strict allowlisted return_to (/portal/ vs /), blocks open redirects, and redirects cancelled portal logins cleanly', async () => {
+  // 1) Pure allowlist check — never allow external or non-allowlisted paths
+  assert.equal(OAuth.normalizeReturnTo('/portal/'), '/portal/');
+  assert.equal(OAuth.normalizeReturnTo('/portal'), '/portal/');
+  assert.equal(OAuth.normalizeReturnTo('/'), '/');
+  assert.equal(OAuth.normalizeReturnTo('https://evil.example/portal/'), '/');
+  assert.equal(OAuth.normalizeReturnTo('//evil.example/portal/'), '/');
+  assert.equal(OAuth.normalizeReturnTo('/admin/'), '/');
+  assert.equal(OAuth.normalizeReturnTo('/portal/../admin'), '/');
+
+  // 2) Buddhist Era YYYY-MM-DD sort order consistency in PortalBookings
+  const csv = toCsv([
+    HEADERS,
+    csvRow({ booking_id: 'BK-BE', booking_status: 'confirmed', customer_contact: USER_A, event_date: '2569-12-18' }),
+    csvRow({ booking_id: 'BK-CE-LATER', booking_status: 'confirmed', customer_contact: USER_A, event_date: '2026-12-25' })
+  ]);
+  const shaped = PortalBookings.shapePortalPayload(PortalBookings.extractOwnedBookings(PortalBookings.parseCsv(csv), USER_A), []);
+  assert.equal(shaped.active_bookings[0].booking_id, 'BK-BE', '2569-12-18 (2026-12-18) must sort before 2026-12-25');
+  assert.equal(shaped.active_bookings[1].booking_id, 'BK-CE-LATER');
+
+  // 3) End-to-end /api/kk-customer-auth return_to=/portal/ success & cancel flows
+  const envBackup = {};
+  const overrides = {
+    KK_CUSTOMER_LOGIN_ENABLED: 'true',
+    KK_LINE_LOGIN_PROVIDER_VERIFIED: 'true',
+    KK_CUSTOMER_AUTH_MIGRATION_VERIFIED: 'true',
+    KK_LINE_LOGIN_CHANNEL_ID: '1234567890',
+    KK_LINE_LOGIN_CHANNEL_SECRET: 'synthetic-line-secret',
+    KK_LINE_LOGIN_PROVIDER_ID: 'kk-synthetic-provider',
+    KK_LINE_LOGIN_CALLBACK_URL: 'https://kk-phone-rental.vercel.app/api/kk-customer-auth?action=callback',
+    KK_CUSTOMER_AUTH_SESSION_SECRET: 'synthetic-super-long-server-session-secret-kk-123456',
+    KK_CUSTOMER_AUTH_SUPABASE_URL: 'https://example.supabase.co',
+    KK_CUSTOMER_AUTH_SUPABASE_SERVICE_ROLE_KEY: 'synthetic-server-only-supabase-key'
+  };
+  const fetchBefore = global.fetch;
+  for (const k of Object.keys(overrides)) { envBackup[k] = process.env[k]; process.env[k] = overrides[k]; }
+  try {
+    global.fetch = async (url, options) => {
+      if (url.endsWith('/oauth2/v2.1/token')) return { ok: true, json: async () => ({ id_token: 'fake-id' }) };
+      if (url.endsWith('/oauth2/v2.1/verify')) {
+        const form = new URLSearchParams(options.body);
+        return {
+          ok: true,
+          json: async () => ({
+            iss: 'https://access.line.me', aud: '1234567890', sub: USER_A, nonce: form.get('nonce'),
+            exp: Math.floor(Date.now() / 1000) + 600, iat: Math.floor(Date.now() / 1000)
+          })
+        };
+      }
+      if (url.endsWith('/kk_customer_session_create')) return { ok: true, json: async () => true };
+      throw new Error('Unexpected fetch: ' + url);
+    };
+
+    const makeRes = () => ({
+      statusCode: 200, headers: {}, body: '',
+      setHeader(k, v) { this.headers[k.toLowerCase()] = v; },
+      end(v = '') { this.body = v; }
+    });
+
+    // Start from /portal/
+    const startRes = makeRes();
+    await AuthAPI({ method: 'GET', url: '/api/kk-customer-auth?action=start&return_to=/portal/', headers: { host: 'kk-phone-rental.vercel.app' } }, startRes);
+    assert.equal(startRes.statusCode, 303);
+    const flowCookie = startRes.headers['set-cookie'].split(';')[0];
+    const state = new URL(startRes.headers.location).searchParams.get('state');
+
+    // User cancels LINE Login -> clean redirect to /portal/?auth_error=cancelled (with flow cookie cleared)
+    const cancelRes = makeRes();
+    await AuthAPI({
+      method: 'GET',
+      url: '/api/kk-customer-auth?action=callback&state=' + encodeURIComponent(state) + '&error=access_denied',
+      headers: { host: 'kk-phone-rental.vercel.app', cookie: flowCookie }
+    }, cancelRes);
+    assert.equal(cancelRes.statusCode, 303);
+    assert.equal(cancelRes.headers.location, '/portal/?auth_error=cancelled');
+    assert.match(String(cancelRes.headers['set-cookie']), /Max-Age=0/);
+
+    // Successful login from /portal/ -> redirects directly back to /portal/
+    const okRes = makeRes();
+    await AuthAPI({
+      method: 'GET',
+      url: '/api/kk-customer-auth?action=callback&state=' + encodeURIComponent(state) + '&code=synthetic-code',
+      headers: { host: 'kk-phone-rental.vercel.app', cookie: flowCookie }
+    }, okRes);
+    assert.equal(okRes.statusCode, 303);
+    assert.equal(okRes.headers.location, '/portal/');
+
+    // Forged open redirect return_to=https://evil.com -> must normalize safely to '/'
+    const evilStart = makeRes();
+    await AuthAPI({ method: 'GET', url: '/api/kk-customer-auth?action=start&return_to=https://evil.example', headers: { host: 'kk-phone-rental.vercel.app' } }, evilStart);
+    const evilCookie = evilStart.headers['set-cookie'].split(';')[0];
+    const evilState = new URL(evilStart.headers.location).searchParams.get('state');
+    const evilCb = makeRes();
+    await AuthAPI({
+      method: 'GET',
+      url: '/api/kk-customer-auth?action=callback&state=' + encodeURIComponent(evilState) + '&code=synthetic-code',
+      headers: { host: 'kk-phone-rental.vercel.app', cookie: evilCookie }
+    }, evilCb);
+    assert.equal(evilCb.statusCode, 303);
+    assert.equal(evilCb.headers.location, '/');
+  } finally {
+    global.fetch = fetchBefore;
+    for (const k of Object.keys(overrides)) {
+      if (envBackup[k] === undefined) delete process.env[k];
+      else process.env[k] = envBackup[k];
+    }
+  }
+});

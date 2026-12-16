@@ -429,3 +429,25 @@ test('AG-21 Front-door Storefront LINE Login button, non-blocking frontDoorLineL
   assert.equal(faq.matchFaqQuery('BK-20261217-003'), null);
   assert.equal(faq.matchFaqQuery('สนใจเช่ามือถือ งาน: Concert'), null);
 });
+
+test('AG-23 Storefront responsive closure fixes 320px header/TH pill clipping, EN month chevron overlap, EN benefit minus wrap, and 44px tablet search target', () => {
+  const polishCss = fs.readFileSync(path.join(ROOT, 'assets', 'kk-storefront-polish-20261209.css'), 'utf8');
+  const scriptSrc = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+
+  // 768px/1024px desktop/tablet search input strictly >=44px
+  assert.match(polishCss, /html \.browse-controls-shell \.event-search-wrap\{[\s\S]*?min-height:46px!important;[\s\S]*?height:46px!important;/);
+  assert.match(polishCss, /html \.browse-controls-shell \.event-search\{[\s\S]*?min-height:44px!important;[\s\S]*?height:44px!important;/);
+
+  // EN month select column widened to prevent chevron overlapping "All months"
+  assert.match(polishCss, /html\[lang="en"\] \.status-filter-bar\{[\s\S]*?grid-template-columns:minmax\(118px,34fr\) 23fr 23fr 20fr!important;/);
+
+  // <=360px (320px) header brand + TH pill unclipped fit, compact sticky shell <=22% height, >=150px card width (<=340px), and iOS 16px select font-size
+  assert.match(polishCss, /@media\(max-width:360px\)\{[\s\S]*?html \.v3-header \.v3-brand-copy strong\{[\s\S]*?font-size:11\.5px!important;/);
+  assert.match(polishCss, /@media\(max-width:360px\)\{[\s\S]*?html \.browse-controls-shell\{[\s\S]*?padding:6px 6px 7px!important;/);
+  assert.match(polishCss, /@media\(max-width:360px\)\{[\s\S]*?html \.status-filter-bar\{[\s\S]*?grid-template-columns:minmax\(84px,28fr\) 21fr 24fr 27fr!important;/);
+  assert.match(polishCss, /@media\(max-width:340px\)\{[\s\S]*?html \.poster-grid\{[\s\S]*?grid-template-columns:minmax\(0,1fr\)!important;/);
+  assert.match(polishCss, /html \.status-filter-bar \.month-select\{[\s\S]*?font-size:16px!important;/);
+
+  // EN benefit strip inserts Word Joiner U+2060 at render time so minus sign never splits from ฿40 / ฿100
+  assert.match(scriptSrc, /benefits\[index\]\.textContent=tr\(key\)\.replace\(\/−฿\/g,"−\\u2060฿"\);/);
+});

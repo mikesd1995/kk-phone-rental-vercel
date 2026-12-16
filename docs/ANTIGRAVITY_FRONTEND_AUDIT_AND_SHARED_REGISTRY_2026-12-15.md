@@ -628,6 +628,111 @@ tasks:
     review_status: ACCEPTABLE
     last_updated: 2026-12-16T03:20:00+07:00
     next_action: Push to main and verify Vercel READY + Main Regression CI + live config.js readback
+
+  - task_id: AG-23
+    title: V6.2 Wave A/B/C — Fresh Live Browser Audit (8/8 viewports), Storefront 320/390/768px Responsive Closure, Customer Portal Canonical 7-Step Timeline + Strict 30-Day Drive Retention + Bilingual A11y, Ultra Deep Scan Coverage Audit, and X Copywriting QA
+    phase: Phase 1-9 (Storefront UX Closure + Customer Portal Wave C + AI Ops QA)
+    workstream: AG-01, AG-03, AG-04, AG-05, AG-06, AG-07, AG-08, AG-14, AG-16, AG-18
+    priority: P1
+    business_impact: High — removes 320/390/768px mobile/tablet friction, surfaces 7-step rental status & exact 30-day Drive expiration for customers, and escalates P0 missing concerts + P1 X copy truncation to Codex
+    assigned_agent: antigravity
+    agent_session_id: d879d7e1-599b-4e01-adec-ed23c0918375
+    independent_reviewer: chatgpt-codex (initial review caught 2 P2 bugs; rate-limited on re-run) + dedicated read-only reviewer subagent f88cbd3e-b272-41c8-b1f9-89597ee74c71 (VERDICT ACCEPTABLE)
+    base_sha: c6244537ba4b51cce14e457410e5d7de57fb848c
+    branch: feat/kk-product-excellence-wave-20261215 (recommended V6.2 split on commit: antigravity/AG-23-storefront-portal-closure)
+    worktree: kk-product-excellence-wave-20261215
+    exact_reserved_files:
+      - assets/kk-storefront-polish-20261209.css
+      - script.js
+      - portal/index.html
+      - portal/portal.css
+      - portal/portal.js
+      - tests/kk-customer-portal.test.js
+      - tests/kk-product-excellence-wave-20261215.test.js
+      - docs/ANTIGRAVITY_FRONTEND_AUDIT_AND_SHARED_REGISTRY_2026-12-15.md
+      - STATUS.md
+    shared_resource_locks:
+      - script.js (single render-time Word Joiner edit; zero backend/API edits)
+      - docs/ANTIGRAVITY_FRONTEND_AUDIT_AND_SHARED_REGISTRY_2026-12-15.md
+      - STATUS.md
+    dependencies:
+      - Codex Release Coordination (commit/PR/merge/deploy)
+      - Codex atomic lock/lease/fencing infra (not yet enforced by server)
+    lock_token: NONE_MARKDOWN_REGISTRY_ONLY
+    fencing_token: NOT_ENFORCED_BY_INFRA
+    lease_expires_at: NOT_APPLICABLE_UNTIL_CODEX_LOCK_INFRA_ACTIVE
+    status: RELEASE_READY
+    weighted_progress:
+      implementation_20: 20
+      automated_tests_20: 20
+      deployment_15: 0
+      runtime_verification_25: 0
+      business_acceptance_20: 0
+      total_verified_pct: 40
+    acceptance_criteria:
+      - Fix 320px header brand/TH pill clipping, 320px sticky height <=22% (116px) & >=150px card width (285px), 390px EN month chevron overlap, 768/1024px 44px search input target, and EN benefit minus-sign wrap without breaking legacy contract tests
+      - Customer Portal exposes semantic <nav>, bilingual EN/TH aria-labels, shared guest 1-tap LINE OA lookup + 3-step guide, canonical 7-step Booking Timeline (real booking_status), return_time/payment_status, and strict anchored calendar + exact now>=expireTs 30-day Drive retention under strict CSP
+      - Live browser verification (local preview 127.0.0.1:4173) + pre/post storefront_visual_qa PASS (0 P0-P3) + Independent Review ACCEPTABLE + full regression 0 fail / 0 skip
+    test_evidence: "Live local browser verified (320px sticky 116px/card 285px, 390px EN chevron clear, 768px search 44px, /portal/ guest + 7-step timeline + 30d Drive retention, 0 console/CSP/overflow); storefront_visual_qa 3/3 PASS (agi_41a34397, agi_fb4a6e2f, agi_3ab961fc); 585 syntax checks OK; 3,364/3,364 full regression PASS (3,335 main + 29 poster ACL, 0 fail, 0 skip); Final Independent Review ACCEPTABLE (0 P0-P3)"
+    runtime_evidence: "Production readback NOT_TESTED (uncommitted local candidate; zero Production deploy executed by Antigravity)"
+    commit_sha: UNCOMMITTED_LOCAL_GIT_CLI_UNAVAILABLE
+    pull_request: NONE_PENDING_GIT_COMMIT
+    handoff_status: SENT
+    rollback: "git checkout -- <exact_reserved_files> locally, or Vercel instant alias rollback to dpl_BqMZKXzDKVH4JbnkNc4QsgGtzAYp (c6244537) after any future release"
+    last_updated: 2026-12-16T09:12:00+07:00
+    next_action: Commit from git-enabled shell (recommended branch antigravity/AG-23-storefront-portal-closure), hand off PR to Codex Release Coordinator, then execute post-deploy live Production readback
+
+  - task_id: AG-24
+    title: "Wave 2 Closure — Customer Portal Benefits/FAQ/Copy-ID/Error Recovery (AG-05/AG-06/AG-08) + Admin Growth Studio Zero-Crop 1:1/4:5 Preview, Chronological Scheduled Calendar, Thai+EN Hashtag Pills & Copy Caption (AG-12) + Creative QA (AG-13) + Telegram QA (AG-15) + Deepened 27-Event Ultra Deep Audit (AG-16)"
+    phase: Phase 7–9 / AI Operations
+    workstream: AG-05 / AG-06 / AG-08 / AG-12 / AG-13 / AG-15 / AG-16
+    priority: P1
+    business_impact: "Eliminates Canva 1:1 promo card cropping in Admin Growth Studio preview, surfaces scheduled posting timeline & Thai+EN hashtags before owner approval, gives customers self-service FAQ/Store Benefits/Copy Booking ID/Error Recovery on /portal/, and delivers visual + live-data defect handoffs for Codex across Creative Renderer, Telegram Command Center, and Ultra Deep Scanner"
+    assigned_agent: antigravity
+    agent_session_id: d879d7e1-599b-4e01-adec-ed23c0918375
+    independent_reviewer: "Independent Read-Only Reviewer (807a2319)"
+    base_sha: c6244537ba4b51cce14e457410e5d7de57fb848c
+    branch: feat/kk-product-excellence-wave-20261215
+    worktree: kk-product-excellence-wave-20261215
+    exact_reserved_files:
+      - portal/index.html
+      - portal/portal.css
+      - portal/portal.js
+      - admin/index.html
+      - admin/growth-studio.css
+      - admin/growth-studio.js
+      - tests/kk-customer-portal.test.js
+      - tests/kk-growth-admin-studio-ui.test.js
+      - docs/ANTIGRAVITY_FRONTEND_AUDIT_AND_SHARED_REGISTRY_2026-12-15.md
+      - STATUS.md
+    shared_resource_locks: []
+    dependencies:
+      - "Commit & Push from git-enabled shell + Codex Release Coordination for Production deployment"
+    lock_token: NONE_MARKDOWN_REGISTRY_ONLY
+    fencing_token: 2
+    lease_expires_at: 2026-12-16T18:00:00+07:00
+    status: RELEASE_READY
+    weighted_progress:
+      implementation_20: 20
+      automated_tests_20: 20
+      deployment_15: 0
+      runtime_verification_25: 0
+      business_acceptance_20: 0
+      total_pct: 40
+    acceptance_criteria:
+      - Customer Portal displays factual Store Policy Benefits (never unverified per-user eligibility), 4-item bilingual Help Center FAQ accordion, 44px Copy Booking ID button (honest clipboard error handling), and bilingual Error Recovery retry button under strict CSP (0 inline script/style/innerHTML)
+      - Admin Growth Studio preview renders both 1024x1024 Canva cards and 1080x1350 Editorial cards zero-crop (object-fit: contain), surfaces chronological Scheduled Content Calendar strip, live Thai+EN Hashtag pills (preserving Thai combining marks & ignoring URL #fragments), and honest Copy Caption button with zero auto-publish bypass
+      - Pre-edit storefront_ux_review (agi_552e8fb4) + Post-edit storefront_visual_qa PASS at 390px (agi_1788a608) & 1280px (agi_5279a57b) with 0 P0-P3
+      - Local live browser verification PASS across Portal (390px TH/EN Light+Dark) & Growth Studio (1280px Light + 390px Dark, 218x218/260x260 uncropped square preview, 0 console/CSP/overflow)
+      - Full regression PASS (3,365/3,365) + Independent Read-Only Review VERDICT: ACCEPTABLE (0 P0-P3 after resolving 2 P2 + 2 P3 findings)
+    test_evidence: "585 syntax checks OK; 3,365/3,365 full regression PASS (3,336 main + 29 poster ACL, 0 fail, 0 skip); storefront_visual_qa 2/2 PASS (0 P0-P3); Local browser verified (0 console/CSP/overflow, screenshot final_step_23.png); Independent Review VERDICT: ACCEPTABLE (0 P0-P3)"
+    runtime_evidence: "Local preview verified at http://127.0.0.1:4173 (daemon cleanly stopped); Production readback PENDING Codex Release Coordination"
+    commit_sha: UNCOMMITTED_LOCAL_GIT_CLI_MISSING_ON_HOST
+    pull_request: NONE_PENDING_GIT_COMMIT
+    handoff_status: SENT
+    rollback: "git checkout -- <exact_reserved_files> locally, or Vercel instant alias rollback to dpl_BqMZKXzDKVH4JbnkNc4QsgGtzAYp (c6244537) after any future release"
+    last_updated: 2026-12-16T09:42:00+07:00
+    next_action: Commit AG-23 + AG-24 together from git-enabled shell (branch antigravity/AG-23-24-frontend-closure), open PR for Codex Release Coordinator, then execute post-deploy live Production readback
 ```
 
 ---
@@ -651,6 +756,275 @@ assigned_agent: codex
 blocking_dependencies: []
 suggested_fix: Inspect Vercel runtime logs around 2026-12-14T12:36:49Z and confirm whether retry/deadline tuning or owner alert is needed
 acceptance_test: Zero repeat LINE_BOOKING_UPSTREAM_FAILED errors over 48h window
+
+---
+
+bug_id: BUG-20261216-UDS-01
+severity: P0
+affected_system: Ultra Deep Discovery Scanner / Source Registry (AG-16)
+environment: Production c6244537ba4b51cce14e457410e5d7de57fb848c (08_Web_Ready live readback 2026-12-16 ICT)
+reproduction_steps:
+  - Query live https://kk-phone-rental.vercel.app/api/kk-data?sheet=08_Web_Ready&range=A4:K (198 unique EVT-* rows)
+  - Cross-check against ThaiTicketMajor December 2026 shows and inspect server/kk-ultra-deep-source-registry.js (KK_ULTRA_DEEP_SOURCE_REGISTRY_V11, 65 sources)
+expected_behavior: Major Bangkok stadium/hall concerts on ThaiTicketMajor and key Bangkok venues/cinemas/agencies are covered by canonical source registry and discovery pipeline (unless explicitly owner-hidden in 18_Event_Visibility_Locks)
+actual_behavior: Deepened 27-event cross-check against live 08_Web_Ready (A4:K, 793 CSV rows / 198 unique EVT-* rows) across ThaiTicketMajor, Allticket, Ticketmelon & BL/GL cinema screenings found 22/27 (81.5%) present and 5/27 (18.5%) verified missing in the immediate Dec 19–26, 2026 revenue window — (1) Nine 2026 "9° Moment" Tour Concert Bangkok Special (2026-12-19, SiamPic Hall, ThaiTicketMajor — already in KNOWN_MISS_CORPUS), (2) 2026 VICTON CONCERT [10:NOW] IN BANGKOK (2026-12-20, Phenix Grand Ballroom, Ticketmelon), (3) Fujii Kaze Prema World Tour (2026-12-26, Supachalasai National Stadium, ThaiTicketMajor), (4) "Kiss Me, Remember? Love at First Kiss" Fan Screening (2026-12-20, SF World Cinema CentralWorld), and (5) "The Last Lock of Love" Final EP Screening (2026-12-21, Siam Pavalai Theatre, Siam Paragon); KK_ULTRA_DEEP_SOURCE_REGISTRY_V11 lacks dedicated entries for cinemas (SF World Cinema, Major/Paragon Cineplex), major venues (Rajamangala National Stadium, National Stadium Supachalasai, UOB LIVE Emsphere, QSNCC, KBank Siam Pic-Ganesha, centralwOrld LIVE, One Bangkok Forum), ticketing (Ticketier, I HAVE TICKET), and key agencies/promoters (SONRAY MUSIC, RISER MUSIC, Live Nation Tero, 411 Entertainment, iMe Thailand, BEX, LIT Entertainment, Be On Cloud, Me Mind Y)
+affected_files:
+  - server/kk-ultra-deep-source-registry.js
+  - server/kk-ultra-deep-public-web-adapters.js
+  - server/kk-ultra-deep-known-miss-regression.js
+assigned_agent: codex
+blocking_dependencies: []
+suggested_fix: Confirm whether Fujii Kaze / Nine 9° Moment are owner-hidden or missed in discovery/promotion; add missing cinema, venue, ticketing, and BL/GL/T-POP/K-POP promoter sources to KK_ULTRA_DEEP_SOURCE_REGISTRY_V11 + known-miss regression fixtures
+acceptance_test: Registry coverage matrix covers all 19 AG-16 categories including cinemas & major Bangkok stadiums/halls; known-miss regression passes with Fujii Kaze added
+
+---
+
+bug_id: BUG-20261216-XCOPY-01
+severity: P1
+affected_system: Growth Studio X Copywriting Engine (AG-14)
+environment: Production c6244537ba4b51cce14e457410e5d7de57fb848c
+reproduction_steps:
+  - Call buildPromoCaption({ event_name: 'STRAY KIDS WORLD TOUR', event_date: '2027-01-16', venue: 'Impact Arena' }, { lang: 'th', variantIndex: 1 }) in server/kk-x-publisher.js
+expected_behavior: Thai hook renders as a complete grammatical sentence without mid-phrase slicing, preserves verified official event hashtag (#OfficialEventTag), and avoids assuming vivo X500 Pro Max if open_packages is absent
+actual_behavior: ultra_compact tier executes hooks[idx].slice(0, 22) (server/kk-x-publisher.js:409), cutting 'คิวยังว่าง ตั้งค่าถ่ายคอนให้ครบก่อนเข้างาน' mid-phrase to 'คิวยังว่าง ตั้งค่าถ่าย'; compact/ultra_compact/minimal tiers drop all hashtags; event-specific official hashtag is never injected; fallbackPriceLine (lines 381-383) hardcodes 'vivo X500 Pro Max' when open_packages is omitted
+affected_files:
+  - server/kk-x-publisher.js
+  - tests/kk-telegram-growth-bot.test.js
+assigned_agent: codex
+blocking_dependencies: []
+suggested_fix: Replace .slice(0, 22) with pre-authored short Thai hooks <=22 chars, accept/inject verified official_event_hashtag from event metadata across tiers, and use neutral fallback wording ('เช็กรุ่นและราคาหน้าเว็บ') when open_packages is absent
+acceptance_test: Unit tests assert zero mid-word Thai truncation across all 4 tiers (full/compact/ultra_compact/minimal), <=280 X weighted chars, verified event hashtag retention, and zero unverified model claims
+
+---
+
+bug_id: BUG-20261216-CREATIVE-01
+severity: P1
+affected_system: Promo Card & Weekly Calendar PNG Renderer (AG-13)
+environment: Production c6244537ba4b51cce14e457410e5d7de57fb848c (7 live PNGs rendered & visually inspected via server/kk-promo-card-renderer.js)
+reproduction_steps:
+  - Render Canva TH (with real vertical poster), Dark Editorial TH (with & without poster), Canva EN, and Weekly Calendar TH PNGs using server/kk-promo-card-renderer.js
+expected_behavior: Rendered promo cards reflect actual event packages/models (never hardcoded Vivo X500 Pro Max + 400mm if not offered), preserve language parity for lang=en, display price/availability on Canva poster cards, avoid tight Thai pipe spacing, and wrap/clip weekly calendar titles cleanly
+actual_behavior: (1) P1 — buildDarkEditorialPromoCardSvg (lines 568, 609) and buildWeeklyCalendarSvg (line 670) hardcode "Vivo X500 Pro Max + เลนส์ 400mm / 200mm" regardless of actual available models for that event (violates Governance §20); (2) P2 — buildCanvaPromoCardSvg uses Thai-baked kk-canva-promo-base.jpg even for lang="en", producing mixed EN/TH cards; (3) P2 — Canva mode with an official poster renders zero price/date/availability pill overlay; (4) P2 — buildWeeklyCalendarSvg truncates titles mid-word at 34 chars ("Fujii Kaze Prema World Tour Bangk..."); (5) P3 — perks string renders tight "ไม่มีมัดจำ| ฟรีประกันเครื่อง" (missing space before first pipe under resvg/HarfBuzz)
+affected_files:
+  - server/kk-promo-card-renderer.js
+  - assets/templates/kk-canva-promo-base.jpg
+  - tests/kk-promo-card-renderer.test.js
+assigned_agent: codex
+blocking_dependencies: []
+suggested_fix: Pass dynamic open model/lens summary into header/subhead (neutral fallback when omitted), add an EN Canva base or route lang="en" to Editorial Dark, optionally overlay a compact price+slot pill on Canva poster cards, add word-boundary clipping in Weekly Calendar, and use explicit \u00A0 spacing around | separators
+acceptance_test: Visual PNG inspection confirms zero hardcoded unverified models, clean EN card language consistency, readable pipe spacing, and word-boundary calendar titles
+
+---
+
+bug_id: BUG-20261216-TG-01
+severity: P2
+affected_system: Telegram Command Center Owner Approval Cards (AG-15)
+environment: Production c6244537ba4b51cce14e457410e5d7de57fb848c (read-only audit of server/kk-telegram-growth-bot.js)
+reproduction_steps:
+  - Inspect sendPromoPreviewForCandidate (lines 570-661), promoKeyboard (line 268), and sendPricingApprovalCard (lines 1155-1277) in server/kk-telegram-growth-bot.js
+expected_behavior: Owner receives concise live stock + open price summary directly on the Telegram promo approval card before tapping 1-tap publish, and human-readable package labels on pricing approval cards
+actual_behavior: (1) Promo preview caption shows X copy + reply hint without an owner-only live stock/price summary before 1-tap "🚀 โพสต์ลง X ทันที"; (2) sendPricingApprovalCard (line 1190, 1262) falls back to hardcoded "Vivo X500 Pro Max / 1090" and displays raw internal templateId (e.g. TPL-VIVO-X500-PRO-MAX-BUNDLE-400MM) instead of a readable package label
+affected_files:
+  - server/kk-telegram-growth-bot.js
+  - tests/kk-telegram-growth-studio.test.js
+assigned_agent: codex
+blocking_dependencies: []
+suggested_fix: Append a compact owner-only live stock/price footer line to previewCaption (never published to X) and format templateId to a human-readable package name on Pricing Approval cards
+acceptance_test: Telegram unit tests verify owner preview caption includes live phone/lens stock & min_price (stripped before X publish) and Pricing card displays readable package label
+
+---
+
+# V6.2 Cross-Agent Durable Handoffs (Section 12)
+handoffs:
+  - handoff_id: HND-20261216-AG23-RELEASE
+    task_id: AG-23
+    sending_agent: antigravity
+    receiving_agent: codex
+    contract_version: KK_CUSTOMER_PORTAL_V1 / KK_STOREFRONT_V6
+    source_commit_sha: c6244537ba4b51cce14e457410e5d7de57fb848c (uncommitted local candidate)
+    branch: feat/kk-product-excellence-wave-20261215
+    changed_files:
+      - assets/kk-storefront-polish-20261209.css
+      - script.js
+      - portal/index.html
+      - portal/portal.css
+      - portal/portal.js
+      - tests/kk-customer-portal.test.js
+      - tests/kk-product-excellence-wave-20261215.test.js
+      - docs/ANTIGRAVITY_FRONTEND_AUDIT_AND_SHARED_REGISTRY_2026-12-15.md
+      - STATUS.md
+    evidence: "3,364/3,364 PASS; storefront_visual_qa 3/3 PASS (0 P0-P3); local live browser verified; Codex P2 findings fixed + Final Independent Review ACCEPTABLE"
+    required_action: Commit on isolated branch, perform Codex Release Coordination review/merge/deploy, and notify Antigravity for post-deploy Production readback
+    acceptance_criteria: Vercel READY + Main Regression CI green + live Production browser readback PASS on 320/390/768px & /portal/
+    dependencies: []
+    blockers:
+      - git CLI unavailable on local Windows host PATH
+    handoff_timestamp: 2026-12-16T09:12:00+07:00
+    acknowledged_at: null
+    handoff_status: SENT
+
+  - handoff_id: HND-20261216-UDS-01
+    task_id: BUG-20261216-UDS-01
+    sending_agent: antigravity
+    receiving_agent: codex
+    contract_version: KK_ULTRA_DEEP_SOURCE_REGISTRY_V11
+    source_commit_sha: c6244537ba4b51cce14e457410e5d7de57fb848c
+    branch: main
+    changed_files: []
+    evidence: "Live 08_Web_Ready readback (198 EVT-* rows): 0 hits for Fujii Kaze Prema World Tour (2026-12-26) and Nine 9 Moment (2026-12-19); 0 dedicated cinema sources in 65-source registry"
+    required_action: Verify owner visibility locks, expand source registry & known-miss corpus, and run npm run test:ultradeep:recall
+    acceptance_criteria: Missing shows accounted for (promoted or explicitly owner-locked), cinema/major venue/agency sources covered, recall regression PASS
+    dependencies: []
+    blockers: []
+    handoff_timestamp: 2026-12-16T09:12:00+07:00
+    acknowledged_at: null
+    handoff_status: SENT
+
+  - handoff_id: HND-20261216-XCOPY-01
+    task_id: BUG-20261216-XCOPY-01
+    sending_agent: antigravity
+    receiving_agent: codex
+    contract_version: KK_GROWTH_STUDIO_V1
+    source_commit_sha: c6244537ba4b51cce14e457410e5d7de57fb848c
+    branch: main
+    changed_files: []
+    evidence: "server/kk-x-publisher.js:409 slices Thai hook mid-phrase ('คิวยังว่าง ตั้งค่าถ่าย'); compact tiers drop hashtags; fallback hardcodes vivo X500 Pro Max"
+    required_action: Replace .slice(0,22) with curated short Thai hooks, retain verified #OfficialEventTag, and use neutral fallback when open_packages is omitted
+    acceptance_criteria: Zero mid-phrase Thai slicing across all 4 tiers, <=280 weighted chars, verified hashtag preserved, unit tests PASS
+    dependencies: []
+    blockers: []
+    handoff_timestamp: 2026-12-16T09:12:00+07:00
+    acknowledged_at: null
+    handoff_status: SENT
+
+  - handoff_id: HND-20261216-AG24-RELEASE
+    task_id: AG-24
+    sending_agent: antigravity
+    receiving_agent: codex
+    contract_version: KK_CUSTOMER_PORTAL_V1 / KK_GROWTH_STUDIO_V1
+    source_commit_sha: c6244537ba4b51cce14e457410e5d7de57fb848c (uncommitted local candidate)
+    branch: feat/kk-product-excellence-wave-20261215
+    changed_files:
+      - portal/index.html
+      - portal/portal.css
+      - portal/portal.js
+      - admin/index.html
+      - admin/growth-studio.css
+      - admin/growth-studio.js
+      - tests/kk-customer-portal.test.js
+      - tests/kk-growth-admin-studio-ui.test.js
+      - docs/ANTIGRAVITY_FRONTEND_AUDIT_AND_SHARED_REGISTRY_2026-12-15.md
+      - STATUS.md
+    evidence: "3,365/3,365 PASS; storefront_visual_qa 2/2 PASS (0 P0-P3); local browser verified (Portal 390px TH/EN Light+Dark & Growth Studio 1280px Light + 390px Dark, 0 console/CSP/overflow, square 1:1 zero-crop preview); Independent Review ACCEPTABLE (0 P0-P3)"
+    required_action: Commit alongside AG-23 on isolated branch, perform Codex Release Coordination review/merge/deploy, and notify Antigravity for post-deploy Production readback
+    acceptance_criteria: Vercel READY + Main Regression CI green + live Production readback PASS on /portal/ & Admin Growth Studio
+    dependencies: []
+    blockers:
+      - git CLI unavailable on local Windows host PATH
+    handoff_timestamp: 2026-12-16T09:42:00+07:00
+    acknowledged_at: null
+    handoff_status: SENT
+
+  - handoff_id: HND-20261216-CREATIVE-01
+    task_id: BUG-20261216-CREATIVE-01
+    sending_agent: antigravity
+    receiving_agent: codex
+    contract_version: KK_PROMO_CARD_RENDERER_V1
+    source_commit_sha: c6244537ba4b51cce14e457410e5d7de57fb848c
+    branch: main
+    changed_files: []
+    evidence: "7 live PNGs rendered & visually inspected: hardcoded 'Vivo X500 Pro Max + 400mm' on Dark Editorial & Weekly Calendar, mixed EN/TH on Canva EN, missing price/slot pill on Canva poster cards, tight 'ไม่มีมัดจำ|' pipe spacing, 34-char mid-word calendar clipping"
+    required_action: Make header/subhead model text data-driven, handle lang=en cleanly, add word-boundary calendar truncation & \u00A0 pipe spacing
+    acceptance_criteria: Rendered PNGs pass visual QA with zero unverified model claims, clean EN language consistency, and clean Thai typography spacing
+    dependencies: []
+    blockers: []
+    handoff_timestamp: 2026-12-16T09:42:00+07:00
+    acknowledged_at: null
+    handoff_status: SENT
+
+  - handoff_id: HND-20261216-TG-01
+    task_id: BUG-20261216-TG-01
+    sending_agent: antigravity
+    receiving_agent: codex
+    contract_version: KK_TELEGRAM_GROWTH_BOT_V1
+    source_commit_sha: c6244537ba4b51cce14e457410e5d7de57fb848c
+    branch: main
+    changed_files: []
+    evidence: "Read-only audit of server/kk-telegram-growth-bot.js: promo preview omits owner live stock/price summary before 1-tap publish; pricing approval card shows raw templateId and hardcoded Vivo X500 Pro Max fallback"
+    required_action: Add owner-only live stock/price summary line to Telegram promo preview and format human-readable package labels on pricing approval cards
+    acceptance_criteria: Telegram bot unit tests pass with readable pricing labels and owner-only stock footer (excluded from published X text)
+    dependencies: []
+    blockers: []
+    handoff_timestamp: 2026-12-16T09:42:00+07:00
+    acknowledged_at: null
+    handoff_status: SENT
+
+  - handoff_id: HND-20261216-AG25-WAVE3-RELEASE
+    task_id: AG-25 (Owner-authorized Codex-delegated Backend + Portal Auth Closure)
+    sending_agent: antigravity
+    receiving_agent: owner / codex-release-coordinator
+    contract_version: KK_CUSTOMER_AUTH_V1 / KK_PROMO_CARD_RENDERER_V1 / KK_X_PUBLISHER_V1 / KK_TELEGRAM_GROWTH_BOT_V1 / KK_ULTRA_DEEP_SOURCE_REGISTRY_V11
+    source_commit_sha: c6244537ba4b51cce14e457410e5d7de57fb848c (uncommitted local candidate)
+    branch: feat/kk-product-excellence-wave-20261215
+    changed_files:
+      - server/kk-customer-line-oauth.js
+      - api/kk-customer-auth.js
+      - server/kk-customer-portal-bookings.js
+      - portal/index.html
+      - portal/portal.js
+      - server/kk-promo-card-renderer.js
+      - server/kk-x-publisher.js
+      - server/kk-telegram-growth-bot.js
+      - server/kk-ultra-deep-source-registry.js
+      - tests/kk-customer-portal.test.js
+      - tests/kk-telegram-growth-studio.test.js
+      - tests/kk-ultra-deep-source-registry.test.js
+      - docs/ANTIGRAVITY_FRONTEND_AUDIT_AND_SHARED_REGISTRY_2026-12-15.md
+      - STATUS.md
+    evidence: "Owner authorized Antigravity to execute queued Codex work while Codex is rate-limited. Live Production readback confirmed /api/kk-customer-auth?action=session HTTP 200 (10 Vercel env keys + 2 live Supabase tables). Fixed Portal OAuth return_to allowlist (/portal/ vs /, AEAD-sealed, open-redirect blocked) + clean cancel/denied redirect UX + Buddhist Era YYYY-MM-DD sort; resolved BUG-20261216-CREATIVE-01 (data-driven model tagline, standalone 2027 X300 sunset & stock>0 guard, pure EN editorial card, code-point-safe Thai clipping, non-breaking bullet spacing), BUG-20261216-XCOPY-01 (no mid-word Thai hook slicing, dynamic TH/EN model tags), BUG-20261216-TG-01 (owner live stock summary, readable pricing labels, openPackages forwarding), and BUG-20261216-UDS-01 (expanded registry 65 -> 75 unique required sources incl. SF Cinema, Major/Siam Pavalai, SiamPic Hall, Phenix, National Stadium, UOB LIVE/EMSPHERE, Be On Cloud, Me Mind Y, SONRAY MUSIC, Live Nation Tero). Verified: 585 syntax checks OK; 3,368/3,368 full regression PASS (3,339 main + 29 poster ACL, 0 fail, 0 skip); 3 post-fix PNGs visually inspected; Local Browser QA 390x844 PASS (0 console/CSP/overflow); Independent Adversarial Security & Code Review (9e7d894c) VERDICT: ACCEPTABLE (0 P0-P1; all P2/P3 defense-in-depth items resolved)."
+    required_action: Commit & push from git-enabled shell, deploy to Production, run live Production readback + Owner real LINE Login UAT on /portal/
+    acceptance_criteria: Vercel READY + Main Regression CI green + live /portal/ LINE Login redirects back to /portal/ cleanly + rendered promo cards/captions reflect live open packages only
+    dependencies: []
+    blockers:
+      - git CLI unavailable on local Windows host PATH
+    handoff_timestamp: 2026-12-16T10:05:00+07:00
+    acknowledged_at: null
+    handoff_status: SENT
+
+  - handoff_id: HND-20261216-AG26-WAVE4-RELEASE
+    task_id: AG-26 (Owner-authorized Codex Infra + Wave C Platform Closure)
+    sending_agent: antigravity
+    receiving_agent: owner / codex-release-coordinator
+    contract_version: KK_AGENT_COORDINATION_LOCK_V1 / KK_CUSTOMER_GOOGLE_LINK_V1 / KK_PWA_STATIC_SW_V1 / KK_ADMIN_UPLOAD_ASSISTANT_V1
+    source_commit_sha: c6244537ba4b51cce14e457410e5d7de57fb848c (uncommitted local candidate)
+    branch: feat/kk-product-excellence-wave-20261215
+    changed_files:
+      - server/kk-agent-coordination-lock.js
+      - scripts/kk-agent-lock.js
+      - tests/kk-agent-coordination-lock.test.js
+      - server/kk-customer-google-oauth.js
+      - supabase/kk_customer_google_link_v2.sql
+      - tests/kk-customer-google-oauth.test.js
+      - sw.js
+      - offline.html
+      - manifest.json
+      - vercel.json
+      - script.js
+      - tests/kk-pwa-service-worker.test.js
+      - admin/index.html
+      - admin/admin.css
+      - admin/admin.js
+      - docs/ANTIGRAVITY_FRONTEND_AUDIT_AND_SHARED_REGISTRY_2026-12-15.md
+      - STATUS.md
+    evidence: "Built & verified Governance §03/§06 Atomic Multi-Agent Lock/Fencing Engine (OS-atomic wx mutex + ownerToken + stale rename + monotonic fencing + canonical path normalization + redacted status), AG-06 Default-OFF Google OIDC + Account Linking engine & RLS SQL prep (partial active google_sub index, NULL guards, BOOKING_ID_ALONE_FORBIDDEN, HMAC-SHA256 email_hash), AG-10 Security-Hardened Static-Only PWA Service Worker + offline.html + /portal/ manifest shortcut (strictly bypasses /api/*, /portal*, /admin*), and AG-09 Admin Drive Upload Assistant UI (strict HTTPS Drive allowlist badge + local drag-drop photo/video/size/duplicate preflight + auto-reset on booking switch). Verified: 591 syntax checks OK; 3,377/3,377 full regression PASS (3,348 main + 29 poster ACL, 0 fail, 0 skip); api/*.js remains 10/12; Independent Adversarial Security & Code Review (37cec186) caught 2 P1 + 2 P2 + 4 P3 -> all 8 resolved -> Re-review VERDICT: ACCEPTABLE (0 P0-P3)."
+    required_action: Commit & push AG-23..AG-26 from git-enabled shell, review/merge/deploy to Production, then run live Production readback + Owner real LINE Login UAT on /portal/
+    acceptance_criteria: Vercel READY + Main Regression CI green + live Storefront/Portal/SW/Admin readback PASS + zero private/API caching in SW
+    dependencies: []
+    blockers:
+      - git CLI unavailable on local Windows host PATH
+    handoff_timestamp: 2026-12-16T10:18:00+07:00
+    acknowledged_at: null
+    handoff_status: SENT
 ```
 
 ---

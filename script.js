@@ -494,7 +494,7 @@ function applyStaticLanguage(){
   setText(".v3-secondary","hero_secondary");
   var benefits=document.querySelectorAll(".kk-benefit-grid>div>span:last-child");
   ["benefit_insurance","benefit_onsite","benefit_drive","benefit_discount"].forEach(function(key,index){
-    if(benefits[index])benefits[index].textContent=tr(key);
+    if(benefits[index])benefits[index].textContent=tr(key).replace(/−฿/g,"−\u2060฿");
   });
   var heroTrustItems=document.querySelectorAll(".kk-hero-trust .kk-hero-trust-item");
   [["hero_trust_1_title","hero_trust_1_body"],["hero_trust_2_title","hero_trust_2_body"],["hero_trust_3_title","hero_trust_3_body"]].forEach(function(keys,i){
@@ -1672,9 +1672,9 @@ function renderConcerts(concerts){
     var venueEl=document.createElement("div"); venueEl.className="pi-venue"; venueEl.textContent=tr("card_venue",{venue:c.venue||tr("unspecified")});
     var priceEl=document.createElement("div"); priceEl.className="pi-price"; priceEl.textContent=cardPriceText(c);
     metaEl.appendChild(venueEl); metaEl.appendChild(priceEl);
-    var availEl=document.createElement("div"); availEl.className="pi-avail"+(avail?(lowStock?" low":""):" none"); availEl.textContent=availText+pkgHint;
+    var availEl=avail?(function(){ var d=document.createElement("div"); d.className="pi-avail"+(lowStock?" low":""); d.textContent=availText+pkgHint; return d; })():null;
     var tap=document.createElement("div"); tap.className="pi-tap"+(avail?"":" full"); tap.textContent=avail?tr("tap_available"):tr("tap_waitlist");
-    info.appendChild(dateEl); info.appendChild(nameEl); info.appendChild(metaEl); info.appendChild(availEl); info.appendChild(tap);
+    info.appendChild(dateEl); info.appendChild(nameEl); info.appendChild(metaEl); if(availEl) info.appendChild(availEl); info.appendChild(tap);
     card.appendChild(imgWrap); card.appendChild(info); grid.appendChild(card);
   });
   el.appendChild(grid);
@@ -2553,3 +2553,16 @@ document.addEventListener("keydown",function(e){
     else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
   }
 });
+
+// AG-10: Register static-asset-only PWA Service Worker (never caches /api/*, /portal*, /admin*)
+if(typeof window!=="undefined"&&"serviceWorker" in navigator){
+  window.addEventListener("load",function(){
+    try{
+      var proto=window.location&&window.location.protocol;
+      var host=window.location&&window.location.hostname;
+      if(proto==="https:"||host==="localhost"||host==="127.0.0.1"){
+        navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(function(){});
+      }
+    }catch(_){}
+  });
+}

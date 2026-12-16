@@ -171,3 +171,33 @@ test('Star Hunter, MGI Hall and iQIYI each require separate source coverage',()=
  assert.equal(R.buildUniverseProof(receipts).complete,true);
  assert.equal(plan.production_writes,0);
 });
+
+test('AG-25 UDS expansion covers cinema fan screenings, major Bangkok halls, and core agencies',()=>{
+ const ids=[
+  ['sf-cinema-fan-screenings','VENUE'],
+  ['major-cineplex-siam-pavalai','VENUE'],
+  ['siampic-hall','VENUE'],
+  ['phenix-grand-ballroom','VENUE'],
+  ['national-stadium-supachalasai','VENUE'],
+  ['emlive-emsphere','VENUE'],
+  ['be-on-cloud','ARTIST_AGENCY'],
+  ['me-mind-y','ARTIST_AGENCY'],
+  ['sonray-music-tpop','ARTIST_AGENCY'],
+  ['livenation-tero','ARTIST_AGENCY']
+ ];
+ const plan=R.buildUniversePlan({month:'2026-12',location:'Bangkok Thailand'});
+ const receipts=R.allSources().map(x=>({source_id:x.source_id,status:'NO_EVIDENCE',executed:true}));
+ for(const [id,tier] of ids){
+  const task=plan.tasks.find(t=>t.source_id===id);
+  assert.ok(task,id);
+  assert.equal(task.source_tier,tier,id);
+  assert.equal(task.required,true,id);
+  assert.ok(task.query.includes('December 2026'),id);
+  assert.ok(task.query_variants.some(q=>q.includes('ธันวาคม 2569')),id);
+  const proof=R.buildUniverseProof(receipts.filter(x=>x.source_id!==id));
+  assert.equal(proof.complete,false,id);
+  assert.ok(proof.missing_required_sources.includes(id),id);
+ }
+ assert.equal(new Set(plan.tasks.map(t=>t.source_id)).size,plan.tasks.length);
+ assert.equal(R.buildUniverseProof(receipts).complete,true);
+});

@@ -265,8 +265,12 @@ function estimateXWeightedLength(input = '') {
 
 function clipText(s, maxChars) {
   const clean = text(s).replace(/\s+/g, ' ');
-  if (clean.length <= maxChars) return clean;
-  return `${clean.slice(0, Math.max(1, maxChars - 1))}…`;
+  const cps = Array.from(clean);
+  if (cps.length <= maxChars) return clean;
+  const cut = cps.slice(0, Math.max(1, maxChars - 1)).join('')
+    .replace(/[\u0E31\u0E34-\u0E3A\u0E40-\u0E44\u0E47-\u0E4E]+$/u, '')
+    .trimEnd();
+  return `${cut || cps[0]}…`;
 }
 
 function formatOpenPackagePriceLines(event = {}, normDate = '') {
@@ -332,9 +336,14 @@ function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
   const idx = ((Number(variantIndex) || 0) % 3 + 3) % 3;
 
   if (en) {
+    const enPkgLines = formatOpenPackagePriceLines(event, normDate);
+    const enJoined = enPkgLines.join(' ');
+    const enModelTag = /x\s*500/i.test(enJoined)
+      ? '#VivoX500ProMax'
+      : (/x\s*300/i.test(enJoined) ? '#VivoX300Pro' : '#ConcertCameraRental');
     const priceStr = minPrice > 0 ? `From ${minPrice.toLocaleString('en-US')} THB/day` : 'Check live packages';
     const hooks = [
-      'Zoom crisp from any seat with Vivo X500 Pro Max + 200mm/400mm lens!',
+      'Zoom crisp from any seat with our concert camera phone & telephoto lens!',
       'Open slots available! Zero deposit, free insurance & venue handover.',
       'Capture stage moments clearly — venue pickup & 30-day free Drive.'
     ];
@@ -347,7 +356,7 @@ function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
           `📅 ${dateDisplay} ✅ Open · ${vEn}`,
           `💰 ${priceStr} · Zero deposit`,
           `👉 ${shareUrl}`,
-          '#ConcertBangkok #VivoX500ProMax'
+          `#ConcertBangkok ${enModelTag}`
         ].join('\n');
       }
       return [
@@ -357,7 +366,7 @@ function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
         `💰 ${priceStr} · Zero deposit`,
         hooks[idx],
         `👉 Book: ${shareUrl}`,
-        '#ConcertBangkok #PhoneRentalBKK #VivoX500ProMax'
+        `#ConcertBangkok #PhoneRentalBKK ${enModelTag}`
       ].join('\n');
     };
     for (const cfg of [
@@ -379,14 +388,23 @@ function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
 
   const pkgLines = formatOpenPackagePriceLines(event, normDate);
   const fallbackPriceLine = minPrice > 0
-    ? `📸 vivo X500 Pro Max เริ่ม ${minPrice.toLocaleString('en-US')}฿`
-    : '📸 vivo X500 Pro Max เช็กราคาหน้าเว็บ';
+    ? `📸 เช่ามือถือถ่ายคอน เริ่ม ${minPrice.toLocaleString('en-US')}฿`
+    : '📸 เช็กรุ่นและราคาว่างหน้าเว็บ';
   const priceBlock = pkgLines.length ? pkgLines : [fallbackPriceLine];
+  const joinedPkgs = pkgLines.join(' ');
+  const modelTag = /x\s*500/i.test(joinedPkgs)
+    ? '#VivoX500ProMax'
+    : (/x\s*300/i.test(joinedPkgs) ? '#VivoX300Pro' : '#เช่ามือถือถ่ายคอนเสิร์ต');
 
   const hooks = [
     'ดอยแค่ไหนก็ซูมชัดถึงหน้าเวที!',
     'คิวยังว่าง ตั้งค่าถ่ายคอนให้ครบก่อนเข้างาน',
-    'เก็บโมเมนต์เมนคมชัดทุกช็อต ซูม 200mm/400mm'
+    'เก็บโมเมนต์เมนคมชัดทุกช็อต ซูมไกลชัดเป๊ะ'
+  ];
+  const shortHooks = [
+    'ซูมชัดถึงหน้าเวที!',
+    'คิวว่าง ตั้งค่าครบพร้อมถ่าย',
+    'เก็บทุกช็อตเมนคมชัด!'
   ];
 
   const assembleTh = ({ titleMax = 48, venueMax = 28, tier = 'full' } = {}) => {
@@ -406,7 +424,7 @@ function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
         `🎤 ${clipText(rawName, titleMax)}`,
         ...priceBlock,
         `${dateDisplay} ✅ ว่าง · ${vShort}`,
-        hooks[idx].slice(0, 22),
+        shortHooks[idx],
         shareUrl,
         '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน·Drive30วัน·ลด40/100'
       ].join('\n');
@@ -424,7 +442,7 @@ function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
         '💙 ฟอล X ฟรีประกันเครื่อง·ไม่มีมัดจำ',
         '📱 รับ–คืนหน้างาน · ☁️ Drive ฟรี 30 วัน',
         '🎁 ลูกค้าใหม่ลด40 / ลูกค้าเก่ามีรีวิวลด100',
-        '#เช่ามือถือคอนเสิร์ต #VivoX500ProMax'
+        `#เช่ามือถือคอนเสิร์ต ${modelTag}`
       );
     } else {
       lines.push(

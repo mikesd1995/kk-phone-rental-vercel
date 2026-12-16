@@ -97,6 +97,23 @@ function estimateXWeightedLength(input){
   return total;
 }
 
+function extractHashtags(input){
+  const text = String(input || '').replace(/https?:\/\/\S+/gi, ' ');
+  const seen = new Set();
+  const out = [];
+  const re = /(?:^|[\s(])#([\p{L}\p{M}\p{N}_]{1,64})/gu;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const tag = '#' + m[1];
+    const key = tag.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(tag);
+    }
+  }
+  return out;
+}
+
 function fmtBangkokDateTime(iso){
   const raw = String(iso || '').trim();
   if (!raw) return '—';
@@ -313,6 +330,21 @@ function updateCharCounter(){
   counter.textContent = `${weighted} / ${X_LIMIT} weighted chars`;
   counter.dataset.state = over ? 'over' : (warn ? 'warn' : 'ok');
 
+  const tagWrap = $('#growthHashtagPreview');
+  if (tagWrap) {
+    const tags = extractHashtags(box.value);
+    if (!tags.length) {
+      tagWrap.hidden = true;
+      tagWrap.innerHTML = '';
+    } else {
+      tagWrap.hidden = false;
+      tagWrap.innerHTML = tags.map(tag => `<span class="growth-hashtag-pill">${esc(tag)}</span>`).join('');
+    }
+  }
+
+  const copyBtn = $('#growthCopyCaptionBtn');
+  if (copyBtn) copyBtn.disabled = !box.value.trim();
+
   if (saveBtn) {
     saveBtn.disabled = state.busy || !item || !item.can_edit || !box.value.trim() || over;
   }
@@ -462,9 +494,40 @@ function renderEditor(){
   updateCharCounter();
 }
 
+function renderScheduledCalendar(){
+  const card = $('#growthCalendarCard');
+  const list = $('#growthCalendarList');
+  const countEl = $('#growthCalendarCount');
+  if (!card || !list) return;
+  const scheduled = state.queue
+    .filter(q => q && q.status === 'scheduled')
+    .slice()
+    .sort((a, b) => {
+      const ta = new Date(a.scheduled_for || 0).getTime() || 0;
+      const tb = new Date(b.scheduled_for || 0).getTime() || 0;
+      return ta - tb;
+    });
+  if (!scheduled.length) {
+    card.hidden = true;
+    list.innerHTML = '';
+    if (countEl) countEl.textContent = '0 โพสต์ในตารางเวลา';
+    return;
+  }
+  card.hidden = false;
+  if (countEl) countEl.textContent = `${scheduled.length} โพสต์ในตารางเวลา`;
+  list.innerHTML = scheduled.map(item => {
+    const isSel = item.id === state.selectedId;
+    return `<button type="button" class="growth-calendar-slot${isSel ? ' selected' : ''}" data-queue-id="${esc(item.id)}" aria-pressed="${isSel ? 'true' : 'false'}">
+      <span class="growth-calendar-time">⏰ ${esc(fmtBangkokDateTime(item.scheduled_for))}</span>
+      <span class="growth-calendar-title">${esc(item.event_name || item.event_id || 'Untitled')}</span>
+    </button>`;
+  }).join('');
+}
+
 function renderAll(){
   renderStatusBar();
   renderStats();
+  renderScheduledCalendar();
   renderEventPicker();
   renderQueueList();
   renderEditor();
@@ -745,8 +808,37 @@ function bind(){
     const btn = e.target && e.target.closest ? e.target.closest('[data-queue-id]') : null;
     if (!btn) return;
     state.selectedId = btn.getAttribute('data-queue-id') || '';
+    renderScheduledCalendar();
     renderQueueList();
     renderEditor();
+  });
+
+  $('#growthCalendarList')?.addEventListener('click', e => {
+    const btn = e.target && e.target.closest ? e.target.closest('[data-queue-id]') : null;
+    if (!btn) return;
+    state.selectedId = btn.getAttribute('data-queue-id') || '';
+    renderScheduledCalendar();
+    renderQueueList();
+    renderEditor();
+  });
+
+  $('#growthCopyCaptionBtn')?.addEventListener('click', async () => {
+    const text = ($('#growthCaptionInput')?.value || '').trim();
+    if (!text) return;
+    const btn = $('#growthCopyCaptionBtn');
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        throw new Error('CLIPBOARD_UNAVAILABLE');
+      }
+      await navigator.clipboard.writeText(text);
+      if (btn) {
+        btn.textContent = 'คัดลอกแล้ว ✓';
+        setTimeout(() => { if (btn) btn.textContent = 'คัดลอกแคปชัน'; }, 1800);
+      }
+      setFeedback('คัดลอกแคปชันไปยังคลิปบอร์ดแล้ว', 'ok');
+    } catch (_) {
+      setFeedback('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาคัดลอกจากช่องข้อความโดยตรง', 'warn');
+    }
   });
 
   $('#growthCaptionInput')?.addEventListener('input', updateCharCounter);
@@ -798,6 +890,7 @@ window.KKGrowthStudio = Object.freeze({
   X_LIMIT,
   autoPublish: false,
   estimateXWeightedLength,
+  extractHashtags,
   reload: () => loadBootstrap({ silent: false })
 });
 })();

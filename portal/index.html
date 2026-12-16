@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal/portal.css?v=20261215-v3">
+  <link rel="stylesheet" href="/portal/portal.css?v=20261216-v6">
 </head>
 <body>
   <a class="skip-link" href="#portal-main">ข้ามไปเนื้อหาหลัก</a>
@@ -55,24 +55,9 @@
         <span class="portal-badge warn" id="disabled-badge">LINE OA Self-Service พร้อมใช้งานทันที</span>
         <h2 id="disabled-title">ระบบเข้าสู่ระบบผ่านเว็บ (LINE Login) กำลังเตรียมเปิดให้บริการ</h2>
         <p id="disabled-desc">ระหว่างรอเปิดเชื่อม LINE Login บนหน้าเว็บ คุณสามารถเช็กสถานะคิวและขอรับลิงก์ Google Drive ได้ทันทีผ่านแชท LINE OA ของร้าน (ฟรี ไม่มีค่าใช้จ่าย)</p>
-        <div class="portal-callout">
-          <strong id="disabled-tip-title">วิธีเช็กคิวทันทีใน 5 วินาที</strong>
-          <p id="disabled-tip-desc">กรอกรหัสจอง (ไม่ใส่ก็ได้) แล้วกดปุ่มด้านล่าง ระบบจะเปิดแชท LINE OA พร้อมข้อความ <code id="disabled-keyword">เช็คสถานะ</code> ให้อัตโนมัติ แค่กดส่งก็เห็นสถานะคิวทันที</p>
-          <div class="portal-quick-lookup">
-            <label class="portal-sr-only" for="quick-booking-id" id="quick-booking-label">รหัสจอง (ไม่บังคับ)</label>
-            <input id="quick-booking-id" class="portal-input" type="text" maxlength="24" autocomplete="off" inputmode="text" placeholder="เช่น BK-20261218-001 (ไม่ใส่ก็ได้)">
-            <button class="portal-mini-btn" id="copy-keyword-btn" type="button">คัดลอกคำว่า "เช็คสถานะ"</button>
-          </div>
-        </div>
         <div class="portal-actions">
-          <a class="portal-btn line" id="disabled-line-cta" href="https://line.me/R/oaMessage/@827blnmo/?%E0%B9%80%E0%B8%8A%E0%B9%87%E0%B8%84%E0%B8%AA%E0%B8%96%E0%B8%B2%E0%B8%99%E0%B8%B0" target="_blank" rel="noopener noreferrer">เช็กคิวทันทีผ่าน LINE OA (1 คลิก)</a>
           <a class="portal-btn secondary" id="disabled-storefront-cta" href="/">ดูตารางงานและคิวว่าง</a>
         </div>
-        <ol class="portal-steps" aria-label="ขั้นตอนใช้งานบริการ">
-          <li><strong id="step-1-title">1. เลือกงานและเช็กคิวว่าง</strong><span id="step-1-desc">ดูวันคอนเสิร์ต รุ่นมือถือ และราคาจริงที่หน้าแรก</span></li>
-          <li><strong id="step-2-title">2. จองคิวผ่าน LINE OA</strong><span id="step-2-desc">ไม่เก็บมัดจำล่วงหน้า จ่ายเงินตอนรับเครื่องหน้างาน</span></li>
-          <li><strong id="step-3-title">3. รับเครื่อง &amp; โหลดไฟล์ Drive</strong><span id="step-3-desc">รับ-คืนหน้างาน และรับลิงก์ Google Drive เก็บไฟล์ 30 วัน</span></li>
-        </ol>
       </section>
 
       <!-- Guest login card (when LINE Login is enabled) -->
@@ -86,9 +71,30 @@
           <li id="trust-3">ออกจากระบบได้ทุกเมื่อ และไม่โพสต์แทนคุณ</li>
         </ul>
         <div class="portal-actions">
-          <a class="portal-btn line" id="line-login-btn" href="/api/kk-customer-auth?action=start">เข้าสู่ระบบด้วย LINE</a>
+          <a class="portal-btn line" id="line-login-btn" href="/api/kk-customer-auth?action=start&amp;return_to=/portal/">เข้าสู่ระบบด้วย LINE</a>
           <a class="portal-btn secondary" id="guest-line-oa-cta" href="https://line.me/R/ti/p/%40827blnmo" target="_blank" rel="noopener noreferrer">ติดต่อแอดมินทาง LINE OA</a>
         </div>
+      </section>
+
+      <!-- Shared Guest Self-Service Companion (LINE OA 1-tap lookup + 3-step guide; never exposes PII) -->
+      <section id="portal-guest-helper" class="portal-card portal-helper" aria-labelledby="disabled-tip-title" hidden>
+        <div class="portal-callout">
+          <strong id="disabled-tip-title">วิธีเช็กคิวทันทีใน 5 วินาที</strong>
+          <p id="disabled-tip-desc">กรอกรหัสจอง (ไม่ใส่ก็ได้) แล้วกดปุ่มด้านล่าง ระบบจะเปิดแชท LINE OA พร้อมข้อความ <code id="disabled-keyword">เช็คสถานะ</code> ให้อัตโนมัติ แค่กดส่งก็เห็นสถานะคิวทันที</p>
+          <div class="portal-quick-lookup">
+            <label class="portal-sr-only" for="quick-booking-id" id="quick-booking-label">รหัสจอง (ไม่บังคับ)</label>
+            <input id="quick-booking-id" class="portal-input" type="text" maxlength="24" autocomplete="off" inputmode="text" placeholder="เช่น BK-20261218-001 (ไม่ใส่ก็ได้)">
+            <button class="portal-mini-btn" id="copy-keyword-btn" type="button">คัดลอกคำสั่ง</button>
+          </div>
+        </div>
+        <div class="portal-actions">
+          <a class="portal-btn line" id="disabled-line-cta" href="https://line.me/R/oaMessage/@827blnmo/?%E0%B9%80%E0%B8%8A%E0%B9%87%E0%B8%84%E0%B8%AA%E0%B8%96%E0%B8%B2%E0%B8%99%E0%B8%B0" target="_blank" rel="noopener noreferrer">เช็กคิวทันทีผ่าน LINE OA (1 คลิก)</a>
+        </div>
+        <ol class="portal-steps" id="portal-steps-list" aria-label="ขั้นตอนใช้งานบริการ">
+          <li><strong id="step-1-title">1. เลือกงานและเช็กคิวว่าง</strong><span id="step-1-desc">ดูวันคอนเสิร์ต รุ่นมือถือ และราคาจริงที่หน้าแรก</span></li>
+          <li><strong id="step-2-title">2. จองคิวผ่าน LINE OA</strong><span id="step-2-desc">ไม่เก็บมัดจำล่วงหน้า จ่ายเงินตอนรับเครื่องหน้างาน</span></li>
+          <li><strong id="step-3-title">3. รับเครื่อง &amp; โหลดไฟล์ Drive</strong><span id="step-3-desc">รับ-คืนหน้างาน และรับลิงก์ Google Drive เก็บไฟล์ 30 วัน</span></li>
+        </ol>
       </section>
 
       <!-- Authenticated Terms Acceptance Gate -->
@@ -147,18 +153,70 @@
           <p id="drive-tip-desc">Google Drive Preview อาจลดความคมชัด กรุณากดดาวน์โหลดลงเครื่องเพื่อความชัดเต็ม 100% ทางร้านเก็บไฟล์ไว้ให้ประมาณ 30 วันหลังจบงาน</p>
         </aside>
       </section>
+
+      <!-- Static Store Policy Benefits & Help Center FAQ (zero PII, strictly factual store policy) -->
+      <section id="portal-benefits" class="portal-card portal-info-section" aria-labelledby="benefits-title">
+        <div class="portal-section-head">
+          <span class="portal-badge info" id="benefits-badge">สิทธิประโยชน์มาตรฐานของร้าน</span>
+          <h2 id="benefits-title">สิ่งที่ลูกค้าทุกคนได้รับเมื่อเช่ากับ KK Phone Rental</h2>
+          <p class="portal-section-note" id="benefits-note">เงื่อนไขส่วนลดรายบุคคลจะยืนยันตามประวัติการจองจริงในระบบของร้าน</p>
+        </div>
+        <ul class="portal-benefits-grid" id="portal-benefits-list">
+          <li class="portal-benefit-item">
+            <strong id="ben-1-title">ไม่มีมัดจำ · ฟรีประกันเครื่อง</strong>
+            <span id="ben-1-desc">เพียงฟอล X ของร้าน จองคิวล่วงหน้าได้ทันทีและชำระตอนรับเครื่องหน้างาน</span>
+          </li>
+          <li class="portal-benefit-item">
+            <strong id="ben-2-title">ลูกค้าใหม่ลด ฿40 / ลูกค้าเก่ามีรีวิวลด ฿100</strong>
+            <span id="ben-2-desc">แจ้งแอดมินตอนจองเพื่อตรวจสอบสิทธิ์ส่วนลดตามประวัติการเช่าจริง</span>
+          </li>
+          <li class="portal-benefit-item">
+            <strong id="ben-3-title">รับ–คืนหน้างาน + สอนใช้งาน</strong>
+            <span id="ben-3-desc">พร้อมกระเป๋า แบตสำรอง พัดลม และทีมงานช่วยตั้งค่าถ่ายคอนเสิร์ต</span>
+          </li>
+          <li class="portal-benefit-item">
+            <strong id="ben-4-title">เก็บไฟล์ Google Drive ฟรี 30 วัน</strong>
+            <span id="ben-4-desc">หลังคืนเครื่อง ทางร้านอัปโหลดไฟล์เต็มความละเอียดให้ดาวน์โหลดปลอดภัย</span>
+          </li>
+        </ul>
+      </section>
+
+      <section id="portal-faq" class="portal-card portal-info-section" aria-labelledby="faq-title">
+        <div class="portal-section-head">
+          <span class="portal-badge info" id="faq-badge">ศูนย์ช่วยเหลือ</span>
+          <h2 id="faq-title">คำถามที่พบบ่อย (Help Center)</h2>
+        </div>
+        <div class="portal-faq-list">
+          <details class="portal-faq-item">
+            <summary id="faq-q1">ยังเข้าสู่ระบบ LINE บนหน้าเว็บไม่ได้ เช็กคิวอย่างไร?</summary>
+            <p id="faq-a1">กดปุ่ม "เช็กคิวทันทีผ่าน LINE OA" ด้านบน หรือพิมพ์คำว่า เช็คสถานะ ในแชท LINE @827blnmo เพื่อดูสถานะคิวและลิงก์ไฟล์ได้ทันที</p>
+          </details>
+          <details class="portal-faq-item">
+            <summary id="faq-q2">ไฟล์ Google Drive จะได้รับเมื่อไร และเก็บไว้นานกี่วัน?</summary>
+            <p id="faq-a2">หลังคืนเครื่องหน้างาน ทางร้านจะทยอยอัปโหลดไฟล์เต็มความละเอียดขึ้น Google Drive และเก็บไว้ให้ประมาณ 30 วัน แนะนำกดดาวน์โหลดลงเครื่องทันที</p>
+          </details>
+          <details class="portal-faq-item">
+            <summary id="faq-q3">ต้องโอนมัดจำก่อนไหม และชำระเงินตอนไหน?</summary>
+            <p id="faq-a3">ไม่เก็บมัดจำล่วงหน้าครับ ลูกค้าสามารถตรวจเช็กสภาพเครื่องและชำระค่าเช่าตอนรับเครื่องที่หน้างานได้เลย</p>
+          </details>
+          <details class="portal-faq-item">
+            <summary id="faq-q4">เปลี่ยนบัญชี LINE หรือไม่พบรายการจองในพอร์ทัล ต้องทำอย่างไร?</summary>
+            <p id="faq-a4">เพื่อความปลอดภัย ข้อมูลคิวจะผูกกับบัญชี LINE ที่ใช้จองเท่านั้น หากเปลี่ยนบัญชีกรุณาแจ้งรหัสจองให้แอดมินตรวจสอบผ่าน LINE OA @827blnmo</p>
+          </details>
+        </div>
+      </section>
     </main>
 
     <footer class="portal-footer">
-      <div class="portal-footer-links">
+      <nav class="portal-footer-links" id="portal-footer-nav" aria-label="ลิงก์สำคัญ">
         <a id="footer-storefront" href="/">หน้าหลัก / ตารางงาน</a>
         <a id="footer-terms" href="/terms/">เงื่อนไขการใช้บริการ</a>
         <a id="footer-privacy" href="/privacy/">นโยบายความเป็นส่วนตัว</a>
         <a id="footer-line" href="https://line.me/R/ti/p/%40827blnmo" target="_blank" rel="noopener noreferrer">LINE OA</a>
-      </div>
+      </nav>
       <p class="portal-footer-copy">© 2026 KK Phone Rental · Read-only Customer Portal</p>
     </footer>
   </div>
-  <script src="/portal/portal.js?v=20261215-v3" defer></script>
+  <script src="/portal/portal.js?v=20261216-v6" defer></script>
 </body>
 </html>
