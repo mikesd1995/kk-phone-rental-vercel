@@ -1867,6 +1867,8 @@ html .v3-header .header-portal-btn:focus-visible{
   html select,
   html textarea,
   html .event-search,
+  html .browse-controls-shell .event-search,
+  html .browse-controls-shell .month-select,
   html .month-select,
   html .status-filter-bar .month-select{
     font-size:16px!important;
@@ -1878,14 +1880,14 @@ html .v3-header .header-portal-btn:focus-visible{
     min-height:48px!important;
   }
   html .kk-mock-hero{
-    padding:10px 12px 8px!important;
-    margin-bottom:6px!important;
+    padding:8px 12px 6px!important;
+    margin-bottom:4px!important;
   }
   html .kk-mock-hero h1{
-    margin:0 0 4px!important;
+    margin:0 0 3px!important;
   }
   html .kk-mock-hero .v3-hero-copy>p{
-    margin:3px 0 6px!important;
+    margin:2px 0 5px!important;
   }
   html .kk-mock-hero .v3-hero-actions{
     display:grid!important;
@@ -1895,7 +1897,7 @@ html .v3-header .header-portal-btn:focus-visible{
     position:relative!important;
     z-index:2!important;
     gap:6px!important;
-    margin-top:8px!important;
+    margin-top:6px!important;
   }
   html .kk-mock-hero .v3-hero-actions .v3-primary,
   html .kk-mock-hero .v3-hero-actions .v3-line-login,
@@ -1912,22 +1914,22 @@ html .v3-header .header-portal-btn:focus-visible{
     text-overflow:ellipsis!important;
   }
   html .kk-mock-hero .kk-hero-trust{
-    margin-top:8px!important;
-    padding-top:6px!important;
+    margin-top:6px!important;
+    padding-top:5px!important;
   }
   html .kk-benefit-grid{
-    margin:5px 0!important;
-    gap:5px!important;
+    margin:4px 0!important;
+    gap:4px!important;
   }
   html .kk-benefit-grid>div{
-    min-height:40px!important;
-    padding:4px 7px!important;
+    min-height:36px!important;
+    padding:3px 6px!important;
   }
   html .v3-events-heading{
-    margin:4px 0!important;
+    margin:2px 0!important;
   }
   html .browse-controls-shell{
-    margin-bottom:6px!important;
+    margin-bottom:4px!important;
   }
   html[lang="en"] .status-filter-bar{
     grid-template-columns:minmax(118px,34fr) 23fr 23fr 20fr!important;
