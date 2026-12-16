@@ -903,10 +903,10 @@
       if(type==='pickup') return `Hello ${name}, confirming equipment handover for ${event} on ${date} at ${pickup}. See you there!`;
       if(type==='return') return `Hello ${name}, after ${event}, please return the device at our meeting point so our staff can inspect the phone/lens before closing your booking.`;
       if(type==='upload') return drive
-        ? `Hello ${name}, your files from ${event} (${date}) are ready on Google Drive:\n${drive}\nPlease download within 30 days. Thank you for renting with KK Phone Rental!`
+        ? `Hello ${name}, your files from ${event} (${date}) are ready on Google Drive:\n${drive}\nYou can also re-open your link anytime via LINE login at https://kk-phone-rental.vercel.app/portal/\nPlease download within 30 days (files are auto-cleaned after 31 days). Thank you for renting with KK Phone Rental!`
         : `Hello ${name}, we are uploading your photos/videos from ${event} (${date}). We will send your Google Drive link as soon as it is ready.`;
       if(type==='close') return drive
-        ? `Hello ${name}, your Google Drive link for ${event} is ready:\n${drive}\nPlease download within 30 days. Thank you so much for renting with KK Phone Rental!`
+        ? `Hello ${name}, your Google Drive link for ${event} is ready:\n${drive}\nYou can also view your booking & link anytime at https://kk-phone-rental.vercel.app/portal/\nPlease download within 30 days (files are auto-cleaned after 31 days). Thank you so much for renting with KK Phone Rental!`
         : `Hello ${name}, we have sent the Google Drive file link for ${event}. Thank you so much for renting with KK Phone Rental!`;
       if(type==='prep') return `Hello ${name}, confirming your booking for ${event} on ${date} (pick-up time: ${pickup}).`;
       return `Hello ${name}, booking summary for ${event} on ${date} (pick-up time: ${pickup}).`;
@@ -915,10 +915,10 @@
     if(type==='pickup') return `สวัสดีค่ะ ${name} ยืนยันนัดรับเครื่องสำหรับงาน ${event} วันที่ ${date} เวลา ${pickup} นะคะ`;
     if(type==='return') return `สวัสดีค่ะ ${name} หลังจบงาน ${event} รบกวนคืนเครื่องตามจุดนัดหมาย และรอแอดมินตรวจเครื่อง/เลนส์ก่อนปิดงานนะคะ`;
     if(type==='upload') return drive
-      ? `สวัสดีค่ะ ${name} ไฟล์ภาพ/วิดีโองาน ${event} วันที่ ${date} อัปโหลดเรียบร้อยแล้วนะคะ:\n${drive}\nรบกวนดาวน์โหลดภายใน 30 วันนะคะ ขอบคุณที่ใช้บริการ KK Phone Rental ค่ะ`
+      ? `สวัสดีค่ะ ${name} ไฟล์ภาพ/วิดีโองาน ${event} วันที่ ${date} อัปโหลดเรียบร้อยแล้วนะคะ:\n${drive}\nสามารถเปิดดูลิงก์ย้อนหลังผ่าน LINE ได้ที่ https://kk-phone-rental.vercel.app/portal/\nรบกวนดาวน์โหลดภายใน 30 วันนะคะ (ระบบลบไฟล์อัตโนมัติหลัง 31 วัน) ขอบคุณที่ใช้บริการ KK Phone Rental ค่ะ`
       : `สวัสดีค่ะ ${name} แอดมินกำลังอัปโหลดไฟล์จากงาน ${event} วันที่ ${date} ให้นะคะ หากเสร็จแล้วจะส่งลิงก์ Google Drive ให้ค่ะ`;
     if(type==='close') return drive
-      ? `สวัสดีค่ะ ${name} แอดมินส่งลิงก์ไฟล์งาน ${event} เรียบร้อยแล้วนะคะ:\n${drive}\nรบกวนดาวน์โหลดภายใน 30 วันนะคะ ขอบคุณมากค่ะ`
+      ? `สวัสดีค่ะ ${name} แอดมินส่งลิงก์ไฟล์งาน ${event} เรียบร้อยแล้วนะคะ:\n${drive}\nสามารถเปิดดูคิวและลิงก์ย้อนหลังผ่าน LINE ได้ที่ https://kk-phone-rental.vercel.app/portal/\nรบกวนดาวน์โหลดภายใน 30 วันนะคะ (ระบบลบไฟล์อัตโนมัติหลัง 31 วัน) ขอบคุณมากค่ะ`
       : `สวัสดีค่ะ ${name} แอดมินส่งลิงก์ไฟล์งาน ${event} เรียบร้อยแล้วค่ะ ขอบคุณมากนะคะ`;
     if(type==='prep') return `สวัสดีค่ะ ${name} แอดมินขอยืนยัน booking งาน ${event} วันที่ ${date} เวลารับ ${pickup} นะคะ`;
     return `สวัสดีค่ะ ${name} ขอสรุป booking งาน ${event} วันที่ ${date} เวลารับ ${pickup} ค่ะ`;
@@ -3775,6 +3775,8 @@
       const el=$(`#bookingForm input[name='${name}']`);
       if(el) el.addEventListener("input", updateBookingCustomerTierHint);
     });
+    const createDriveFolderBtn=$("#editCreateDriveFolderBtn");
+    const copyFolderNameBtn=$("#editCopyFolderNameBtn");
     const openDriveBtn=$("#editOpenDriveBtn");
     const driveValidationBadge=$("#editDriveValidationBadge");
     const driveDropzone=$("#editDriveDropzone");
@@ -3782,6 +3784,14 @@
     const drivePreFlightSummary=$("#editDrivePreFlightSummary");
     const driveMarkUploadedBtn=$("#editDriveMarkUploadedBtn");
     let drivePreFlightStats=null;
+
+    function buildCustomerDriveFolderName(b){
+      const cleanPart=(v,max)=>String(v||"").replace(/[\\/:*?"<>|\r\n]+/g," ").replace(/\s+/g," ").trim().slice(0,max);
+      const customer=cleanPart(b && b.customer_name, 48) || "Customer";
+      const bkId=cleanPart(b && b.booking_id, 32) || "BK";
+      const ev=cleanPart(b && (b.event_name || b.event_id), 64);
+      return [customer, bkId, ev].filter(Boolean).join(" - ");
+    }
 
     function isStrictGoogleDriveUrl(raw){
       const s=String(raw || "").trim();
@@ -3874,6 +3884,49 @@
         updateDriveValidationBadge();
         const extra=drivePreFlightStats ? ` (ตรวจไฟล์แล้ว ${drivePreFlightStats.count} ไฟล์ / ${drivePreFlightStats.sizeText})` : "";
         showNotice(`ตั้งสถานะส่งไฟล์เป็น uploaded แล้ว${extra} — กด "บันทึกการแก้ Booking" เพื่อยืนยัน`);
+      });
+    }
+    if(createDriveFolderBtn){
+      createDriveFolderBtn.addEventListener("click", async ()=>{
+        const form=$("#bookingEditForm");
+        const rowNum=form && form.elements.row_number ? form.elements.row_number.value : "";
+        const b=findBookingByRow(rowNum);
+        if(!b) return showNotice("กรุณาเลือก Booking ก่อนสร้างโฟลเดอร์ Drive", "warn");
+        createDriveFolderBtn.disabled=true;
+        try{
+          const res=await api("createBookingDriveFolder", { row_number: b.row_number, booking_id: b.booking_id });
+          const link=String(res && res.drive_link || "").trim();
+          if(link && form.elements.drive_link){
+            form.elements.drive_link.value=link;
+            form.elements.drive_link.dispatchEvent(new Event("change"));
+          }
+          const reused=Boolean(res && res.reused);
+          const folderName=String(res && res.folder_name || buildCustomerDriveFolderName(b));
+          showNotice(reused
+            ? `คิวนี้มีโฟลเดอร์ Drive อยู่แล้ว (${folderName})`
+            : `สร้างโฟลเดอร์ Drive อัตโนมัติแล้ว: ${folderName} — ลากไฟล์ลงโฟลเดอร์ได้เลย`);
+          await refresh();
+        }catch(err){
+          const msg=String(err && err.message || err);
+          if(/KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID/i.test(msg)){
+            showNotice("ยังไม่ได้ตั้งค่าโฟลเดอร์หลักลูกค้าใน Google Sheet (เมนู KK Admin > CRM: Set Customer Drive Root Folder ID)", "warn");
+          }else{
+            showNotice(`สร้างโฟลเดอร์ Drive ไม่สำเร็จ: ${msg}`, "bad");
+          }
+        }finally{
+          createDriveFolderBtn.disabled=false;
+        }
+      });
+    }
+    if(copyFolderNameBtn){
+      copyFolderNameBtn.addEventListener("click", async ()=>{
+        const form=$("#bookingEditForm");
+        const rowNum=form && form.elements.row_number ? form.elements.row_number.value : "";
+        const b=findBookingByRow(rowNum);
+        if(!b) return showNotice("กรุณาเลือก Booking ก่อน", "warn");
+        const folderName=buildCustomerDriveFolderName(b);
+        try{ await navigator.clipboard.writeText(folderName); showNotice(`Copy ชื่อโฟลเดอร์แล้ว: ${folderName}`); }
+        catch(_){ showNotice(folderName, "warn"); }
       });
     }
     if(openDriveBtn) openDriveBtn.addEventListener("click", ()=>{
@@ -4409,6 +4462,16 @@
       {label:"Copy โพสต์ X/Social",render:r=>`<div class="inline-actions"><button class="mini-btn" type="button" data-copy-promo="${esc(r.event_id)}" data-lang="th" data-name="${esc(r.event_name)}" data-date="${esc(r.event_date)}" data-venue="${esc(r.venue)}" data-price="${esc(r.min_price)}">Copy TH</button><button class="mini-btn" type="button" data-copy-promo="${esc(r.event_id)}" data-lang="en" data-name="${esc(r.event_name)}" data-date="${esc(r.event_date)}" data-venue="${esc(r.venue)}" data-price="${esc(r.min_price)}">Copy EN</button></div>`}
     ], rows);
   }
+  function isStrictDriveLink(raw){
+    const s=String(raw||"").trim();
+    if(!s) return false;
+    try{
+      const u=new URL(s);
+      if(u.protocol!=="https:" || u.username || u.password) return false;
+      const h=u.hostname.toLowerCase();
+      return h==="drive.google.com" || h==="docs.google.com";
+    }catch(_){ return false; }
+  }
   function renderDriveExpiryCard(d){
     const badge=$("#adminDriveExpiryBadge"), statusEl=$("#adminDriveExpiryStatus"), tableEl=$("#adminDriveExpiryTable");
     if(!tableEl) return;
@@ -4416,13 +4479,20 @@
     const rows=((d&&d.bookings)||[]).map(b=>{
       const st=String(b.booking_status||"").toLowerCase();
       if(st==="cancelled" || st==="no_show") return null;
+      if(b.drive_cleaned_at) return null;
       const link=String(b.drive_link||"").trim();
-      if(!/^https:\/\//i.test(link)) return null;
-      const evDate=parseLocalDate(b.event_date);
-      if(!evDate || !today) return null;
-      const ageDays=Math.round((today.getTime()-evDate.getTime())/86400000);
+      if(!isStrictDriveLink(link)) return null;
+      const basisRaw=b.drive_uploaded_at || b.event_date;
+      const basisDate=parseLocalDate(basisRaw);
+      if(!basisDate || !today) return null;
+      const ageDays=Math.round((today.getTime()-basisDate.getTime())/86400000);
       if(ageDays<23) return null;
-      return Object.assign({}, b, { age_days: ageDays, expired: ageDays>30 });
+      return Object.assign({}, b, {
+        age_days: ageDays,
+        basis_date: basisRaw,
+        basis_source: b.drive_uploaded_at ? "วันอัปโหลด" : "วันงาน",
+        expired: ageDays>=31
+      });
     }).filter(Boolean).sort((a,b)=>b.age_days-a.age_days);
     if(badge){
       badge.className="pill "+(rows.some(r=>r.expired)?"bad":(rows.length?"warn":"ok"));
@@ -4430,17 +4500,54 @@
     }
     if(statusEl){
       statusEl.textContent=rows.length
-        ? `พบ ${rows.length} โฟลเดอร์ที่ผ่านวันงาน ≥23 วัน (เกิน 30 วันแล้ว ${rows.filter(r=>r.expired).length} โฟลเดอร์)`
-        : "✅ ไม่มีโฟลเดอร์ Google Drive ใกล้ครบ 30 วันใน Master Booking";
+        ? `พบ ${rows.length} โฟลเดอร์ที่อายุ ≥23 วัน (ครบกำหนดลบ ≥31 วันแล้ว ${rows.filter(r=>r.expired).length} โฟลเดอร์)`
+        : "✅ ไม่มีโฟลเดอร์ Google Drive ใกล้ครบ 31 วันใน Master Booking";
     }
     table(tableEl, [
-      {label:"วันงาน",render:r=>esc(fmtDate(r.event_date))},
-      {label:"อายุไฟล์",render:r=>`<span class="pill ${r.expired?'bad':'warn'}">${esc(r.age_days)} วัน${r.expired?' · ลบได้':' · ใกล้ครบ 30 วัน'}</span>`},
+      {label:"วันนับอายุ",render:r=>`${esc(fmtDate(r.basis_date))}<br><small>${esc(r.basis_source)}</small>`},
+      {label:"อายุไฟล์",render:r=>`<span class="pill ${r.expired?'bad':'warn'}">${esc(r.age_days)} วัน${r.expired?' · ครบ 31 วัน':' · ใกล้ครบ 30 วัน'}</span>`},
       {label:"งาน",render:r=>esc(r.event_name||r.event_id||"-")},
       {label:"ลูกค้า",key:"customer_name"},
       {label:"Action",render:r=>`<div class="inline-actions"><a class="mini-btn" href="${esc(r.drive_link)}" target="_blank" rel="noopener noreferrer">เปิด Drive</a><button class="mini-btn" type="button" data-edit-booking-row="${esc(r.row_number)}">แก้</button></div>`}
     ], rows);
   }
+  async function runDriveRetentionCleanup(dryRun){
+    const scanBtn=$("#adminDriveScanDryRunBtn");
+    const runBtn=$("#adminDriveCleanupRunBtn");
+    const statusEl=$("#adminDriveExpiryStatus");
+    if(!dryRun){
+      const ok=window.confirm("ยืนยันย้ายโฟลเดอร์ลูกค้าที่ครบ 31 วันนับจากวันอัปโหลดลงถังขยะ Google Drive (Trash)?\n(โฟลเดอร์จะอยู่ในถังขยะ Drive อีก 30 วันก่อน Google ลบถาวร)");
+      if(!ok) return;
+    }
+    if(scanBtn) scanBtn.disabled=true;
+    if(runBtn) runBtn.disabled=true;
+    try{
+      const res=await api("cleanupExpiredDriveFolders", { dry_run: Boolean(dryRun), retention_days: 31 });
+      const eligible=Number(res && res.eligible_count || 0);
+      const trashed=Number(res && res.trashed_count || 0);
+      const skipped=Number(res && res.skipped_outside_root_count || 0);
+      const msg=dryRun
+        ? `Dry Run สแกนแล้ว: พบ ${eligible} โฟลเดอร์ครบ 31 วันพร้อมย้ายลงถังขยะ${skipped ? ` (ข้าม ${skipped} ลิงก์ที่อยู่นอกโฟลเดอร์หลักลูกค้า)` : ""}`
+        : `ย้ายโฟลเดอร์ครบ 31 วันลงถังขยะ Drive แล้ว ${trashed}/${eligible} โฟลเดอร์${skipped ? ` (ข้าม ${skipped} ลิงก์นอกโฟลเดอร์หลัก)` : ""}`;
+      if(statusEl) statusEl.textContent=msg;
+      showNotice(msg, eligible>0 && dryRun ? "warn" : "ok");
+      if(!dryRun) await refresh();
+    }catch(err){
+      const msg=String(err && err.message || err);
+      if(/KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID/i.test(msg)){
+        showNotice("ยังไม่ได้ตั้งค่าโฟลเดอร์หลักลูกค้าใน Google Sheet (เมนู KK Admin > CRM: Set Customer Drive Root Folder ID)", "warn");
+      }else{
+        showNotice(`สแกน/ลบไฟล์ Drive ไม่สำเร็จ: ${msg}`, "bad");
+      }
+    }finally{
+      if(scanBtn) scanBtn.disabled=false;
+      if(runBtn) runBtn.disabled=false;
+    }
+  }
+  const driveScanDryBtn=$("#adminDriveScanDryRunBtn");
+  if(driveScanDryBtn && typeof driveScanDryBtn.addEventListener==="function") driveScanDryBtn.addEventListener("click", ()=>runDriveRetentionCleanup(true));
+  const driveCleanupRunBtn=$("#adminDriveCleanupRunBtn");
+  if(driveCleanupRunBtn && typeof driveCleanupRunBtn.addEventListener==="function") driveCleanupRunBtn.addEventListener("click", ()=>runDriveRetentionCleanup(false));
   function renderAccessories(){
     const statusEl=$("#accessoriesStatus"), countEl=$("#accessoriesCount"), tableEl=$("#accessoriesTable");
     if(!tableEl) return;

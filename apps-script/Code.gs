@@ -56,11 +56,14 @@ function onOpen() {
       .addSeparator()
       .addItem('CRM: Generate Admin API Key', 'kkGenerateAdminApiKey')
       .addItem('CRM: Set Poster Folder ID', 'kkSetPosterFolderId')
+      .addItem('CRM: Set Customer Drive Root Folder ID', 'kkSetCustomerDriveRootFolderId')
       .addItem('CRM: Authorize Drive Access', 'kkAuthorizeDriveAccess')
       .addItem('CRM: Show Setup Info', 'kkShowAdminCrmSetupInfo')
       .addSeparator()
       .addItem('CRM: Run 30-day Archive Cleanup', 'kkCleanupOldData30Days')
       .addItem('CRM: Install Daily Cleanup Trigger', 'kkInstallDailyCleanupTrigger')
+      .addItem('CRM: Run 31-day Drive File Cleanup', 'kkCleanupExpiredCustomerDriveFolders')
+      .addItem('CRM: Install Daily Drive Cleanup Trigger', 'kkInstallDailyDriveCleanupTrigger')
       .addToUi();
   } catch (err) {
     Logger.log('onOpen skipped because Spreadsheet UI is not available in this context: ' + (err && err.message ? err.message : err));
@@ -191,6 +194,9 @@ function kkProjectAuthorityDiagnostics_() {
   const cleanup = triggers.filter(function(trigger) {
     return trigger.handler_function === 'kkCleanupOldData30DaysAuto';
   });
+  const driveCleanup = triggers.filter(function(trigger) {
+    return trigger.handler_function === 'kkCleanupExpiredCustomerDriveFoldersAuto';
+  });
   return {
     project_timezone: timezone,
     installed_trigger_count: triggers.length,
@@ -198,7 +204,10 @@ function kkProjectAuthorityDiagnostics_() {
     cleanup_trigger_present: cleanup.length > 0,
     cleanup_trigger_count: cleanup.length,
     cleanup_trigger_handler: 'kkCleanupOldData30DaysAuto',
-    cleanup_trigger_schedule: 'UNVERIFIED_BY_TRIGGER_API'
+    cleanup_trigger_schedule: 'UNVERIFIED_BY_TRIGGER_API',
+    drive_cleanup_trigger_present: driveCleanup.length > 0,
+    drive_cleanup_trigger_count: driveCleanup.length,
+    drive_cleanup_trigger_handler: 'kkCleanupExpiredCustomerDriveFoldersAuto'
   };
 }
 
@@ -214,6 +223,7 @@ function kkPhase1Diagnostics_(payload) {
     frontend_backend_same_sheet: !!frontendSheetId && frontendSheetId === spreadsheetId,
     admin_api_key_set: !!String(props.getProperty('KK_ADMIN_API_KEY') || '').trim(),
     poster_folder_id_set: !!String(props.getProperty('KK_POSTER_FOLDER_ID') || '').trim(),
+    customer_drive_root_set: !!String(props.getProperty('KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID') || '').trim(),
     audit_log_sheet_exists: kkSheetExists_(KK.adminAuditLog),
     error_log_sheet_exists: kkSheetExists_(KK.adminErrorLog),
     log_sheets_ready: kkSheetExists_(KK.adminAuditLog) && kkSheetExists_(KK.adminErrorLog),
@@ -225,6 +235,9 @@ function kkPhase1Diagnostics_(payload) {
     cleanup_trigger_count: authority.cleanup_trigger_count,
     cleanup_trigger_handler: authority.cleanup_trigger_handler,
     cleanup_trigger_schedule: authority.cleanup_trigger_schedule,
+    drive_cleanup_trigger_present: authority.drive_cleanup_trigger_present,
+    drive_cleanup_trigger_count: authority.drive_cleanup_trigger_count,
+    drive_cleanup_trigger_handler: authority.drive_cleanup_trigger_handler,
     generated_at: kkApiDateTime_(new Date())
   };
 }
@@ -2381,6 +2394,8 @@ function doPost(e) {
       case 'claimLineBookingInitialDelivery': result = kkApiClaimLineBookingInitialDelivery_(payload); break;
       case 'settleLineBookingInitialDelivery': result = kkApiSettleLineBookingInitialDelivery_(payload); break;
       case 'updateBooking': result = kkApiUpdateBooking_(payload); break;
+      case 'createBookingDriveFolder': result = kkApiCreateBookingDriveFolder_(payload); break;
+      case 'cleanupExpiredDriveFolders': result = kkApiCleanupExpiredDriveFolders_(payload); break;
       case 'cleanupOldData': result = kkApiCleanupOldData_(payload); break;
       default: throw new Error('Unknown action: ' + action);
     }
@@ -2772,6 +2787,8 @@ function kkApiSnapshot_(payload) {
         return_status: r[15] || '',
         file_transfer_status: r[16] || '',
         drive_link: r[17] || '',
+        drive_uploaded_at: kkBookingDriveUploadedAtFromNote_(r[19]),
+        drive_cleaned_at: kkBookingDriveCleanedAtFromNote_(r[19]),
         damage_fee: Number(r[18] || 0) || 0,
         work_task: work_task,
         is_cancelled: isCancelled,
@@ -3533,7 +3550,7 @@ function kkBookingQuotedPriceFromNote_(note) {
 }
 
 function kkBookingNoteWithTemplate_(note, templateId, quotedPrice) {
-  const clean=String(note||'').replace(/\s*\[KK_(?:TEMPLATE|QUOTE):[^\]\r\n]*\]\s*/g,' ')
+  const clean=String(note||'').replace(/\s*\[KK_(?:TEMPLATE|QUOTE|DRIVE_PRE|DRIVE_UP|DRIVE_CLEANED):[^\]\r\n]*\]\s*/g,' ')
     .replace(/(?:TERMS_ACK_BACKEND|TERMS_AT):[^\s|]*/g,'').trim();
   const id=String(templateId||'').trim(), price=Number(quotedPrice||0);
   if(id&&!/^TPL-[A-Za-z0-9-]{3,160}$/.test(id))throw new Error('BOOKING_TEMPLATE_INVALID');
@@ -3541,12 +3558,44 @@ function kkBookingNoteWithTemplate_(note, templateId, quotedPrice) {
   return [clean,id?'[KK_TEMPLATE:'+id+']':'',price?'[KK_QUOTE:'+price+']':''].filter(Boolean).join(' ');
 }
 
+function kkBookingDriveUploadedAtFromNote_(note) {
+  const m = String(note || '').match(/\[KK_DRIVE_UP:(\d{4}-\d{2}-\d{2})\]/);
+  return m ? m[1] : '';
+}
+
+function kkBookingDriveCleanedAtFromNote_(note) {
+  const m = String(note || '').match(/\[KK_DRIVE_CLEANED:(\d{4}-\d{2}-\d{2})\]/);
+  return m ? m[1] : '';
+}
+
+function kkBookingHasPreCreatedDrive_(note) {
+  return /\[KK_DRIVE_PRE:1\]/.test(String(note || ''));
+}
+
+function kkBookingNoteWithDriveMeta_(note, meta) {
+  const base = String(note || '')
+    .replace(/\s*\[KK_DRIVE_(?:PRE|UP|CLEANED):[^\]\r\n]*\]\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  const m = meta || {};
+  const parts = [base];
+  if (m.preCreated) parts.push('[KK_DRIVE_PRE:1]');
+  if (m.uploadedAt && /^\d{4}-\d{2}-\d{2}$/.test(String(m.uploadedAt))) parts.push('[KK_DRIVE_UP:' + m.uploadedAt + ']');
+  if (m.cleanedAt && /^\d{4}-\d{2}-\d{2}$/.test(String(m.cleanedAt))) parts.push('[KK_DRIVE_CLEANED:' + m.cleanedAt + ']');
+  return parts.filter(Boolean).join(' ');
+}
+
 function kkBookingNoteForUpdate_(note, previous) {
   const old=String(previous||'');
   const isReceiptSegment=v=>/^(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(v);
   note=String(note||'').split(' | ').map(v=>v.replace(/(?:TERMS_ACK_BACKEND|TERMS_AT):[^\s|]*/g,'').trim()).filter(Boolean).join(' | ');
+  note=note.replace(/\s*\[KK_DRIVE_(?:PRE|UP|CLEANED):[^\]\r\n]*\]\s*/g,' ').replace(/\s{2,}/g,' ').trim();
   const clean=kkBookingNoteWithTemplate_(kkBookingNoteWithRequest_(note,kkBookingRequestIdFromNote_(old)),
     kkBookingTemplateIdFromNote_(old),kkBookingQuotedPriceFromNote_(old));
+  const preDrive=/\[KK_DRIVE_PRE:1\]/.test(old)?'[KK_DRIVE_PRE:1]':'';
+  const upMatch=old.match(/\[KK_DRIVE_UP:(\d{4}-\d{2}-\d{2})\]/);
+  const cleanedMatch=old.match(/\[KK_DRIVE_CLEANED:(\d{4}-\d{2}-\d{2})\]/);
+  const withDriveMeta=[clean,preDrive,upMatch?upMatch[0]:'',cleanedMatch?cleanedMatch[0]:''].filter(Boolean).join(' ');
   // Only old receipt fields are immutable. Free-text remarks remain editable.
   // Preserve a separator for detached historical fields so editing remarks
   // cannot make incomplete evidence eligible for approval.
@@ -3556,7 +3605,7 @@ function kkBookingNoteForUpdate_(note, previous) {
     if(previousIndex>=0&&index>previousIndex+1)receipt.push('');
     receipt.push(segment);previousIndex=index;
   });
-  return receipt.length?[clean].concat(receipt).join(' | '):clean;
+  return receipt.length?[withDriveMeta].concat(receipt).join(' | '):withDriveMeta;
 }
 
 function kkBookingBindingMatches_(row, claim) {
@@ -3567,7 +3616,11 @@ function kkBookingBindingMatches_(row, claim) {
 }
 
 function kkBookingNoteForDisplay_(note) {
-  return String(note || '').replace(/\s*\[KK_REQ:[A-Za-z0-9._:-]{8,128}\]\s*/g, ' ').replace(/\s*\[KK_(?:TEMPLATE|QUOTE):[^\]\r\n]*\]\s*/g,' ').replace(/\s{2,}/g, ' ').trim();
+  return String(note || '')
+    .replace(/\s*\[KK_REQ:[A-Za-z0-9._:-]{8,128}\]\s*/g, ' ')
+    .replace(/\s*\[KK_(?:TEMPLATE|QUOTE|DRIVE_PRE|DRIVE_UP|DRIVE_CLEANED):[^\]\r\n]*\]\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 function kkBookingRequestIdFromNote_(note) {
@@ -4449,10 +4502,11 @@ function kkAssertCancellationSafety_(current,next,deliveryOnly) {
   if(deliveryOnly&&prior!=='cancelled')throw new Error('CANCEL_DELIVERY_STATE_INVALID');
   // Do not equate a scheduled pickup time or allocated asset with handover.
   // Return/file evidence, a Drive link or damage fee are independent blockers.
+  const hasPreCreatedEmptyDrive=row=>/\[KK_DRIVE_PRE:1\]/.test(String(row[19]||''))&&!/\[KK_DRIVE_UP:/.test(String(row[19]||''));
   const hasEvidence=row=>!!norm(row[12])||
     !['','pending','not_returned','none'].includes(norm(row[15]))||
     !['','pending','not_uploaded','not_sent','not_delivered','none'].includes(norm(row[16]))||
-    !!norm(row[17])||!zero(row[18]);
+    (!!norm(row[17])&&!hasPreCreatedEmptyDrive(row))||!zero(row[18]);
   if(hasEvidence(current)||hasEvidence(next))
     throw new Error('CANCEL_HANDOVER_EVIDENCE_REQUIRES_REVIEW');
   if(norm(current[13])!=='unpaid'||!zero(current[14])||norm(next[13])!=='unpaid'||!zero(next[14]))
@@ -4526,6 +4580,9 @@ function kkApiDecideLineBookingPendingDurable_(payload) {
     kkAssertCancellationReceiptReadback_(next,persisted.current);
     const ready=record.cells.slice();ready[3]='READY';
     record=kkLineOwnerOutboxWrite_(ledger,record.row,ready);
+    if (decision === 'approve' && typeof kkTryAutoCreateBookingDriveFolder_ === 'function') {
+      kkTryAutoCreateBookingDriveFolder_(canonical.sh, canonical.row, persisted.current);
+    }
     return kkLineOwnerOutboxEnvelope_(bookingId,decision,persisted,record,false);
   } finally {lock.releaseLock();}
 }
@@ -5028,6 +5085,10 @@ function kkApiCreateBooking_(payload) {
     SpreadsheetApp.flush();
     const persisted = bookingSheet.getRange(row, 1, 1, 20).getValues()[0];
     if (String(persisted[0] || '').trim() !== bookingId) throw new Error('Booking canonical booking_id readback failed');
+    if (typeof kkTryAutoCreateBookingDriveFolder_ === 'function') {
+      const updatedWithDrive = kkTryAutoCreateBookingDriveFolder_(bookingSheet, row, persisted, event);
+      if (updatedWithDrive) return kkBookingCreateResult_(row, updatedWithDrive, false);
+    }
     return kkBookingCreateResult_(row, persisted, false);
   } finally {
     lock.releaseLock();
@@ -5096,12 +5157,18 @@ function kkApiUpdateBooking_(payload) {
     if (payload.booking_note !== undefined) {
       next[19] = kkBookingNoteForUpdate_(payload.booking_note || '',current[19]);
     }
+    if (typeof kkSyncBookingDriveMetaOnUpdate_ === 'function') {
+      kkSyncBookingDriveMetaOnUpdate_(current, next, nextStatus);
+    }
     const nativeLineBooking=kkAssertNativeLineBookingEdit_(current,next);
     if (nativeLineBooking) {
       next[5] = current[5];
       next[7] = current[7];
     }
     kkAssertCancellationSafety_(current,next,false);
+    if (typeof kkClearCancelledPreCreatedDrive_ === 'function') {
+      kkClearCancelledPreCreatedDrive_(current, next, nextStatus);
+    }
     if (!String(next[4] || '').trim()) throw new Error('customer_name is required');
 
     const eventId = String(next[3] || '').trim();
@@ -5488,19 +5555,24 @@ function kkSetPosterFolderId() {
 }
 
 function kkAuthorizeDriveAccess() {
-  const folderId = String(PropertiesService.getScriptProperties().getProperty('KK_POSTER_FOLDER_ID') || '').trim();
-  if (!folderId) {
-    kkSafeAlert_('Missing KK_POSTER_FOLDER_ID. Run KK Admin > CRM: Set Poster Folder ID first.');
+  const props = PropertiesService.getScriptProperties();
+  const posterId = String(props.getProperty('KK_POSTER_FOLDER_ID') || '').trim();
+  const customerRootId = String(props.getProperty('KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID') || '').trim();
+  if (!posterId && !customerRootId) {
+    kkSafeAlert_('Missing KK_POSTER_FOLDER_ID and KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID. Set at least one folder ID first.');
     return;
   }
-  const folder = DriveApp.getFolderById(folderId);
-  kkSafeAlert_('Drive permission OK: ' + folder.getName());
+  const lines = [];
+  if (posterId) lines.push('Poster folder OK: ' + DriveApp.getFolderById(posterId).getName());
+  if (customerRootId) lines.push('Customer Drive root OK: ' + DriveApp.getFolderById(customerRootId).getName());
+  kkSafeAlert_('Drive permission OK\n' + lines.join('\n'));
 }
 
 function kkShowAdminCrmSetupInfo() {
   const props = PropertiesService.getScriptProperties();
   const hasKey = props.getProperty('KK_ADMIN_API_KEY') ? 'YES' : 'NO';
   const hasFolder = props.getProperty('KK_POSTER_FOLDER_ID') ? 'YES' : 'NO';
+  const hasCustomerDriveRoot = props.getProperty('KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID') ? 'YES' : 'NO';
   kkSafeAlert_(
     'KK Admin CRM API Setup v16.7.0_CRM_PRO_PHASE3_6_7\n\n' +
     '1) Deploy Apps Script as Web app. Execute as: Me. Access: Anyone with the link.\n' +
@@ -5509,6 +5581,483 @@ function kkShowAdminCrmSetupInfo() {
     '4) Set Vercel ENV KK_ADMIN_PIN for /admin login.\n\n' +
     'Current Script Properties:\n' +
     'KK_ADMIN_API_KEY: ' + hasKey + '\n' +
-    'KK_POSTER_FOLDER_ID: ' + hasFolder
+    'KK_POSTER_FOLDER_ID: ' + hasFolder + '\n' +
+    'KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID: ' + hasCustomerDriveRoot
   );
+}
+
+// ============================================================
+// CUSTOMER GOOGLE DRIVE AUTO-FOLDER & 31-DAY AUTO-TRASH RETENTION
+// ============================================================
+
+const KK_DEFAULT_DRIVE_RETENTION_DAYS = 31;
+
+function kkCustomerDriveRootFolderId_() {
+  return String(PropertiesService.getScriptProperties().getProperty('KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID') || '').trim();
+}
+
+function kkIsStrictDriveUrl_(url) {
+  const s = String(url || '').trim();
+  return /^https:\/\/(?:drive|docs)\.google\.com\//i.test(s) && !/[\\\s]/.test(s);
+}
+
+function kkCustomerDriveFolderName_(customerName, bookingId, eventName) {
+  const cleanPart = function(v, maxLen) {
+    return String(v || '').replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+  };
+  const customer = cleanPart(customerName, 48) || 'Customer';
+  const bk = cleanPart(bookingId, 32) || 'BK';
+  const ev = cleanPart(eventName, 64);
+  return [customer, bk, ev].filter(Boolean).join(' - ');
+}
+
+function kkIsDirectChildOfFolder_(folder, rootFolderId) {
+  if (!folder || !rootFolderId) return false;
+  try {
+    const parents = folder.getParents();
+    while (parents.hasNext()) {
+      const parent = parents.next();
+      if (String(parent.getId() || '').trim() === String(rootFolderId).trim()) return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function kkSyncBookingDriveMetaOnUpdate_(current, next, nextStatus) {
+  const prevLink = String(current[17] || '').trim();
+  const nextLink = String(next[17] || '').trim();
+  const nextTransfer = String(next[16] || '').toLowerCase().trim();
+  const linkChanged = prevLink !== nextLink;
+  let preCreated = kkBookingHasPreCreatedDrive_(next[19]);
+  let uploadedAt = kkBookingDriveUploadedAtFromNote_(next[19]);
+  let cleanedAt = kkBookingDriveCleanedAtFromNote_(next[19]);
+
+  if (!nextLink) {
+    preCreated = false;
+    uploadedAt = '';
+    cleanedAt = '';
+  } else if (linkChanged) {
+    preCreated = false;
+    cleanedAt = '';
+    uploadedAt = '';
+  }
+
+  const isMarkedUploaded = kkIsStrictDriveUrl_(nextLink) && (nextStatus === 'uploaded' || nextTransfer === 'uploaded' || nextTransfer === 'sent');
+  if (isMarkedUploaded) {
+    preCreated = false;
+    if (!uploadedAt) uploadedAt = kkApiDate_(new Date());
+  }
+
+  if (preCreated !== kkBookingHasPreCreatedDrive_(next[19]) ||
+      uploadedAt !== kkBookingDriveUploadedAtFromNote_(next[19]) ||
+      cleanedAt !== kkBookingDriveCleanedAtFromNote_(next[19])) {
+    next[19] = kkBookingNoteWithDriveMeta_(next[19], {
+      preCreated: preCreated,
+      uploadedAt: uploadedAt,
+      cleanedAt: cleanedAt
+    });
+  }
+}
+
+function kkClearCancelledPreCreatedDrive_(current, next, nextStatus) {
+  if (nextStatus !== 'cancelled') return;
+  const hasPre = kkBookingHasPreCreatedDrive_(current[19]);
+  const hasUp = !!kkBookingDriveUploadedAtFromNote_(current[19]);
+  if (!hasPre || hasUp) return;
+  const prevLink = String(current[17] || '').trim();
+  next[17] = '';
+  next[19] = kkBookingNoteWithDriveMeta_(next[19], { preCreated: false, uploadedAt: '', cleanedAt: '' });
+  const rootId = kkCustomerDriveRootFolderId_();
+  const folderId = prevLink ? kkExtractDriveFolderId_(prevLink) : '';
+  if (rootId && folderId) {
+    try {
+      const folder = DriveApp.getFolderById(folderId);
+      if (kkIsDirectChildOfFolder_(folder, rootId) && !folder.getFiles().hasNext() && !folder.getFolders().hasNext()) {
+        folder.setTrashed(true);
+      }
+    } catch (_) {}
+  }
+}
+
+function kkCreateCustomerDriveFolder_(bookingId, customerName, eventName) {
+  const rootId = kkCustomerDriveRootFolderId_();
+  if (!rootId) {
+    throw new Error('Missing Script Property KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID. Run KK Admin > CRM: Set Customer Drive Root Folder ID.');
+  }
+  const root = DriveApp.getFolderById(rootId);
+  const folderName = kkCustomerDriveFolderName_(customerName, bookingId, eventName);
+  const folder = root.createFolder(folderName);
+  try {
+    folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (shareErr) {
+    Logger.log('kkCreateCustomerDriveFolder_ setSharing warning for ' + bookingId + ': ' + (shareErr && shareErr.message ? shareErr.message : String(shareErr)));
+  }
+  const folderId = String(folder.getId() || '').trim();
+  const driveLink = 'https://drive.google.com/drive/folders/' + folderId;
+  return { folder_id: folderId, folder_name: folderName, drive_link: driveLink };
+}
+
+function kkTryAutoCreateBookingDriveFolder_(bookingSheet, rowNumber, persistedRow, eventObj) {
+  const rootId = kkCustomerDriveRootFolderId_();
+  if (!rootId) return null;
+  const autoFlag = String(PropertiesService.getScriptProperties().getProperty('KK_AUTO_CREATE_BOOKING_DRIVE_FOLDER') || '').trim().toLowerCase();
+  if (autoFlag === 'false' || autoFlag === '0' || autoFlag === 'off') return null;
+  if (!persistedRow || String(persistedRow[17] || '').trim()) return null;
+  const bookingId = String(persistedRow[0] || '').trim();
+  const status = String(persistedRow[2] || '').toLowerCase().trim();
+  if (!bookingId || ['cancelled', 'no_show'].includes(status)) return null;
+  try {
+    let eventName = eventObj && eventObj.event_name ? String(eventObj.event_name) : '';
+    if (!eventName && persistedRow[3]) {
+      try {
+        const ev = kkGetEventById_(String(persistedRow[3]).trim());
+        eventName = ev && ev.event_name ? String(ev.event_name) : String(persistedRow[3]);
+      } catch (_) {
+        eventName = String(persistedRow[3] || '');
+      }
+    }
+    const created = kkCreateCustomerDriveFolder_(bookingId, persistedRow[4], eventName);
+    const next = persistedRow.slice();
+    next[17] = created.drive_link;
+    next[19] = kkBookingNoteWithDriveMeta_(next[19], {
+      preCreated: true,
+      uploadedAt: '',
+      cleanedAt: ''
+    });
+    bookingSheet.getRange(rowNumber, 1, 1, 20).setValues([next]);
+    SpreadsheetApp.flush();
+    return bookingSheet.getRange(rowNumber, 1, 1, 20).getValues()[0];
+  } catch (err) {
+    Logger.log('kkTryAutoCreateBookingDriveFolder_ non-fatal skip for ' + bookingId + ': ' + (err && err.message ? err.message : String(err)));
+    return null;
+  }
+}
+
+function kkApiCreateBookingDriveFolder_(payload) {
+  const lock = kkAcquireDocumentLock_('create booking drive folder', 12000);
+  try {
+    const row = kkFindBookingRow_(payload && payload.row_number, payload && payload.booking_id);
+    const sh = kkSheet_(KK.bookings);
+    const current = sh.getRange(row, 1, 1, 20).getValues()[0];
+    const bookingId = String(current[0] || '').trim();
+    if (!bookingId) throw new Error('Booking row is empty: ' + row);
+    const status = String(current[2] || '').toLowerCase().trim();
+    if (['cancelled', 'no_show'].includes(status)) throw new Error('Cannot create Drive folder for cancelled/no_show booking: ' + bookingId);
+
+    let eventName = String(current[3] || '').trim();
+    try {
+      const ev = kkGetEventById_(eventName);
+      if (ev && ev.event_name) eventName = String(ev.event_name);
+    } catch (_) {}
+    const folderName = kkCustomerDriveFolderName_(current[4], bookingId, eventName);
+
+    const existingLink = String(current[17] || '').trim();
+    if (kkIsStrictDriveUrl_(existingLink)) {
+      return {
+        row_number: row,
+        booking_id: bookingId,
+        folder_id: kkExtractDriveFolderId_(existingLink),
+        folder_name: folderName,
+        drive_link: existingLink,
+        reused: true
+      };
+    }
+
+    const created = kkCreateCustomerDriveFolder_(bookingId, current[4], eventName);
+    const next = current.slice();
+    next[17] = created.drive_link;
+    const isAlreadyUploaded = status === 'uploaded' || ['uploaded', 'sent'].includes(String(current[16] || '').toLowerCase().trim());
+    next[19] = kkBookingNoteWithDriveMeta_(next[19], {
+      preCreated: !isAlreadyUploaded,
+      uploadedAt: isAlreadyUploaded ? (kkBookingDriveUploadedAtFromNote_(next[19]) || kkApiDate_(new Date())) : '',
+      cleanedAt: ''
+    });
+    sh.getRange(row, 1, 1, 20).setValues([next]);
+    SpreadsheetApp.flush();
+    const persisted = sh.getRange(row, 1, 1, 20).getValues()[0];
+    if (String(persisted[0] || '').trim() !== bookingId || String(persisted[17] || '').trim() !== created.drive_link) {
+      throw new Error('Drive folder link readback failed for booking: ' + bookingId);
+    }
+    return {
+      row_number: row,
+      booking_id: bookingId,
+      folder_id: created.folder_id,
+      folder_name: created.folder_name,
+      drive_link: created.drive_link,
+      reused: false
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function kkDriveFolderLatestFileDate_(folder) {
+  let latest = null;
+  let scanned = 0;
+  function walk(dir, depth) {
+    if (!dir || depth > 2 || scanned >= 200) return;
+    try {
+      const folderUpdated = dir.getLastUpdated();
+      if (folderUpdated && (!latest || folderUpdated.getTime() > latest.getTime())) latest = folderUpdated;
+      const files = dir.getFiles();
+      while (files.hasNext() && scanned < 200) {
+        const f = files.next();
+        scanned++;
+        const updated = f.getLastUpdated();
+        if (updated && (!latest || updated.getTime() > latest.getTime())) latest = updated;
+      }
+      if (depth < 2 && typeof dir.getFolders === 'function') {
+        const subs = dir.getFolders();
+        while (subs.hasNext() && scanned < 200) {
+          scanned++;
+          walk(subs.next(), depth + 1);
+        }
+      }
+    } catch (_) {}
+  }
+  walk(folder, 0);
+  return latest;
+}
+
+function kkCleanupExpiredCustomerDriveFolders_(options) {
+  const lock = kkAcquireDocumentLock_('drive 31-day retention cleanup', 12000);
+  try {
+    const opts = options || {};
+    const dryRun = Boolean(opts.dry_run);
+    const rootId = kkCustomerDriveRootFolderId_();
+    if (!rootId) {
+      throw new Error('Missing Script Property KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID. Run KK Admin > CRM: Set Customer Drive Root Folder ID.');
+    }
+    const envRaw = PropertiesService.getScriptProperties().getProperty('KK_DRIVE_RETENTION_DAYS');
+    const envDays = envRaw !== null && String(envRaw).trim() !== '' ? Number(envRaw) : KK_DEFAULT_DRIVE_RETENTION_DAYS;
+    const hasReqDays = opts.retention_days !== undefined && opts.retention_days !== null && String(opts.retention_days).trim() !== '';
+    const reqDays = hasReqDays ? Number(opts.retention_days) : envDays;
+    const retentionDays = Math.max(30, Number.isFinite(reqDays) ? Math.floor(reqDays) : KK_DEFAULT_DRIVE_RETENTION_DAYS);
+
+    const now = opts.now ? new Date(opts.now) : new Date();
+    const todayIso = kkApiDate_(now);
+    const todayDate = kkDateObj_(todayIso);
+
+    const eventDateById = {};
+    const eventRows = kkGetValues_(KK.events, 5, 1, 9);
+    eventRows.forEach(function(r) {
+      if (r[0] && r[2]) eventDateById[String(r[0]).trim()] = r[2];
+    });
+
+    const scanned = [];
+    let eligibleCount = 0;
+    let trashedCount = 0;
+    let skippedOutsideRoot = 0;
+    let alreadyTrashedCount = 0;
+    let errorsCount = 0;
+
+    const processRow = function(sheetObj, rowNum, bookingId, status, eventId, eventDateRaw, driveLink, noteColIndex, noteVal, isArchive) {
+      const link = String(driveLink || '').trim();
+      if (!link || !kkIsStrictDriveUrl_(link)) return;
+      if (kkBookingDriveCleanedAtFromNote_(noteVal)) return;
+      const folderId = kkExtractDriveFolderId_(link);
+      if (!folderId) return;
+
+      const st = String(status || '').toLowerCase().trim();
+      const isUploadedOrClosed = isArchive || ['uploaded', 'completed'].includes(st);
+      const isCancelledPreCreated = ['cancelled', 'no_show'].includes(st) && kkBookingHasPreCreatedDrive_(noteVal);
+      if (!isUploadedOrClosed && !isCancelledPreCreated) return;
+
+      let folder;
+      try {
+        folder = DriveApp.getFolderById(folderId);
+      } catch (e) {
+        errorsCount++;
+        return;
+      }
+
+      if (!kkIsDirectChildOfFolder_(folder, rootId)) {
+        skippedOutsideRoot++;
+        return;
+      }
+      if (typeof folder.isTrashed === 'function' && folder.isTrashed()) {
+        alreadyTrashedCount++;
+        return;
+      }
+
+      const uploadedTag = kkBookingDriveUploadedAtFromNote_(noteVal);
+      let basisDate = null;
+      let basisSource = '';
+      if (uploadedTag) {
+        try {
+          basisDate = kkDateObj_(uploadedTag);
+          basisSource = 'drive_uploaded_at';
+        } catch (_) {}
+      }
+      if (!basisDate) {
+        const evRaw = eventDateRaw || eventDateById[String(eventId || '').trim()] || '';
+        let evDate = null;
+        if (evRaw) {
+          try { evDate = kkDateObj_(evRaw); } catch (_) {}
+        }
+        const driveLatest = kkDriveFolderLatestFileDate_(folder);
+        if (evDate && driveLatest) {
+          basisDate = driveLatest.getTime() >= evDate.getTime() ? driveLatest : evDate;
+          basisSource = driveLatest.getTime() >= evDate.getTime() ? 'drive_last_updated' : 'event_date';
+        } else if (driveLatest) {
+          basisDate = driveLatest;
+          basisSource = 'drive_last_updated';
+        } else if (evDate) {
+          basisDate = evDate;
+          basisSource = 'event_date';
+        }
+      }
+      if (!basisDate) return;
+      const basisIso = kkApiDate_(basisDate);
+      const basisDayDate = kkDateObj_(basisIso);
+      const ageDays = Math.floor((todayDate.getTime() - basisDayDate.getTime()) / 86400000);
+      if (ageDays < retentionDays) return;
+
+      eligibleCount++;
+      const item = {
+        booking_id: String(bookingId || ''),
+        folder_id: folderId,
+        folder_name: String(folder.getName() || ''),
+        basis_date: basisIso,
+        basis_source: basisSource,
+        age_days: ageDays,
+        source_sheet: isArchive ? KK.bookingArchive : KK.bookings,
+        trashed: false
+      };
+
+      if (!dryRun) {
+        folder.setTrashed(true);
+        const updatedNote = kkBookingNoteWithDriveMeta_(noteVal, {
+          preCreated: false,
+          uploadedAt: uploadedTag,
+          cleanedAt: todayIso
+        });
+        sheetObj.getRange(rowNum, noteColIndex).setValue(updatedNote);
+        item.trashed = true;
+        trashedCount++;
+      }
+      if (scanned.length < 100) scanned.push(item);
+    };
+
+    // 1. Scan active 00_Master_Booking (columns A:T -> booking_id=0, status=2, event_id=3, drive_link=17, note=19)
+    const masterSh = kkSheet_(KK.bookings);
+    const masterRows = kkGetValues_(KK.bookings, 5, 1, 20);
+    masterRows.forEach(function(r, i) {
+      if (!r[0] && !r[17]) return;
+      processRow(masterSh, i + 5, r[0], r[2], r[3], '', r[17], 20, r[19], false);
+    });
+
+    // 2. Scan 12_Booking_Archive with strict row-1 header verification (fail-closed if columns shifted)
+    if (kkSheetExists_(KK.bookingArchive)) {
+      const archiveSh = kkSheet_(KK.bookingArchive);
+      const lastArchiveRow = archiveSh.getLastRow();
+      const lastArchiveCol = typeof archiveSh.getLastColumn === 'function' ? archiveSh.getLastColumn() : 26;
+      if (lastArchiveRow >= 2 && lastArchiveCol >= 20) {
+        const width = Math.min(lastArchiveCol, 40);
+        const headerRow = archiveSh.getRange(1, 1, 1, width).getValues()[0].map(function(h) {
+          return String(h || '').trim().toLowerCase().replace(/[\s\-]+/g, '_');
+        });
+        const idxBk = headerRow.indexOf('booking_id');
+        const idxSt = headerRow.indexOf('booking_status');
+        const idxEv = headerRow.indexOf('event_id');
+        const idxEvDate = headerRow.indexOf('event_date');
+        const idxDrive = headerRow.indexOf('drive_link');
+        const idxNote = headerRow.indexOf('staff_note') >= 0 ? headerRow.indexOf('staff_note') : headerRow.indexOf('booking_note');
+        if (idxBk >= 0 && idxDrive >= 0 && idxNote >= 0) {
+          const archiveRows = archiveSh.getRange(2, 1, lastArchiveRow - 1, width).getValues();
+          archiveRows.forEach(function(r, i) {
+            if (!r[idxBk] && !r[idxDrive]) return;
+            processRow(
+              archiveSh,
+              i + 2,
+              r[idxBk],
+              idxSt >= 0 ? r[idxSt] : 'completed',
+              idxEv >= 0 ? r[idxEv] : '',
+              idxEvDate >= 0 ? r[idxEvDate] : '',
+              r[idxDrive],
+              idxNote + 1,
+              r[idxNote],
+              true
+            );
+          });
+        }
+      }
+    }
+
+    if (!dryRun && trashedCount > 0) SpreadsheetApp.flush();
+
+    return {
+      dry_run: dryRun,
+      retention_days: retentionDays,
+      checked_at: todayIso,
+      eligible_count: eligibleCount,
+      trashed_count: trashedCount,
+      already_trashed_count: alreadyTrashedCount,
+      skipped_outside_root_count: skippedOutsideRoot,
+      errors_count: errorsCount,
+      items: scanned
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function kkApiCleanupExpiredDriveFolders_(payload) {
+  const p = payload || {};
+  return kkCleanupExpiredCustomerDriveFolders_({
+    dry_run: p.dry_run !== false,
+    retention_days: p.retention_days
+  });
+}
+
+function kkCleanupExpiredCustomerDriveFolders() {
+  const ui = SpreadsheetApp.getUi();
+  const preview = kkCleanupExpiredCustomerDriveFolders_({ dry_run: true });
+  if (!preview.eligible_count) {
+    ui.alert('No customer Drive folders older than ' + preview.retention_days + ' days found.');
+    return;
+  }
+  const resp = ui.alert(
+    'Move ' + preview.eligible_count + ' expired Drive folders to Trash?',
+    'พบโฟลเดอร์ลูกค้าครบ ' + preview.retention_days + ' วันจำนวน ' + preview.eligible_count + ' โฟลเดอร์ ต้องการย้ายลงถังขยะ Google Drive (Trash) เลยไหม?',
+    ui.ButtonSet.YES_NO
+  );
+  if (resp !== ui.Button.YES) return;
+  const result = kkCleanupExpiredCustomerDriveFolders_({ dry_run: false });
+  ui.alert(
+    'Drive Retention Cleanup completed\n' +
+    'Trashed folders: ' + result.trashed_count + '/' + result.eligible_count + '\n' +
+    'Skipped outside root: ' + result.skipped_outside_root_count + '\n' +
+    'Retention window: ' + result.retention_days + ' days'
+  );
+}
+
+function kkCleanupExpiredCustomerDriveFoldersAuto() {
+  kkCleanupExpiredCustomerDriveFolders_({ dry_run: false });
+}
+
+function kkInstallDailyDriveCleanupTrigger() {
+  ScriptApp.getProjectTriggers()
+    .filter(function(t) { return t.getHandlerFunction() === 'kkCleanupExpiredCustomerDriveFoldersAuto'; })
+    .forEach(function(t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('kkCleanupExpiredCustomerDriveFoldersAuto')
+    .timeBased()
+    .everyDays(1)
+    .atHour(4)
+    .create();
+  kkSafeAlert_('Installed daily 31-day Drive retention cleanup trigger at around 04:00.');
+}
+
+function kkSetCustomerDriveRootFolderId() {
+  const ui = SpreadsheetApp.getUi();
+  const resp = ui.prompt(
+    'Set Customer Drive Root Folder ID',
+    'Paste the Google Drive root folder ID or folder URL where customer photo/video folders will be created:',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (resp.getSelectedButton() !== ui.Button.OK) return;
+  const folderId = kkExtractDriveFolderId_(resp.getResponseText());
+  if (!folderId) throw new Error('Folder ID is blank');
+  PropertiesService.getScriptProperties().setProperty('KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID', folderId);
+  ui.alert('Saved KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID:\n' + folderId + '\n\nNext step: run KK Admin > CRM: Authorize Drive Access once (and install Daily Drive Cleanup Trigger if desired).');
 }

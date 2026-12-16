@@ -95,7 +95,11 @@ function bangkokDay(now){
 }
 function workflowOpen(s){ return ['pending','confirmed','prepared','picked_up','returned','uploaded'].includes(String(s||'').trim().toLowerCase()); }
 function cleanBookingNote(v){
-  return String(v||'').replace(/\s*\[KK_REQ:[A-Za-z0-9._:-]{8,128}\]\s*/g,' ').replace(/\s*\[KK_(?:TEMPLATE|QUOTE):[^\]\r\n]*\]\s*/g,' ').replace(/\s{2,}/g,' ').trim();
+  return String(v||'').replace(/\s*\[KK_REQ:[A-Za-z0-9._:-]{8,128}\]\s*/g,' ').replace(/\s*\[KK_(?:TEMPLATE|QUOTE|DRIVE_PRE|DRIVE_UP|DRIVE_CLEANED):[^\]\r\n]*\]\s*/g,' ').replace(/\s{2,}/g,' ').trim();
+}
+function extractDriveTagDate(v, tag){
+  const m=String(v||'').match(new RegExp('\\['+tag+':(\\d{4}-\\d{2}-\\d{2})\\]'));
+  return m ? m[1] : '';
 }
 
 function fetchWithTimeout(url, fetchImpl, timeoutMs){
@@ -233,7 +237,9 @@ function buildFromRaw(raw,sheetId,startedAt,transportMeta={}){
       lens_asset_id:lensId,lens_model_display:lens.model_display||lensId||'',lens_model_group:lens.model_group||'',
       pickup_time:r.pickup_time||'',return_time:r.return_time||'',payment_status:r.payment_status||'',amount_received:num(r.amount_received),
       package_price:num(r.package_price),
-      return_status:r.return_status||'',file_transfer_status:r.file_transfer_status||'',drive_link:r.drive_link||'',damage_fee:num(r.damage_fee),
+      return_status:r.return_status||'',file_transfer_status:r.file_transfer_status||'',drive_link:r.drive_link||'',
+      drive_uploaded_at:extractDriveTagDate(r.staff_note,'KK_DRIVE_UP'),drive_cleaned_at:extractDriveTagDate(r.staff_note,'KK_DRIVE_CLEANED'),
+      damage_fee:num(r.damage_fee),
       work_task:task,is_cancelled:st==='cancelled',is_active_hold:['pending','confirmed','prepared','picked_up'].includes(st),
       should_show_current:workflowOpen(st),note:cleanBookingNote(r.staff_note)};
   }).reverse();

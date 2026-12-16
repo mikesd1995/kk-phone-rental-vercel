@@ -670,6 +670,8 @@
                 <p class="edit-drive-preflight-summary" id="editDrivePreFlightSummary">ลากรูป/วิดีโอมาวางเพื่อเช็กจำนวนไฟล์ ขนาดรวม (MB/GB) และตรวจชื่อไฟล์ซ้ำในเครื่องก่อนอัปโหลดขึ้น Google Drive (ไม่มีการส่งไฟล์ออกนอกเครื่อง)</p>
               </div>
               <div class="inline-actions edit-drive-actions">
+                <button class="mini-btn" type="button" id="editCreateDriveFolderBtn">สร้างโฟลเดอร์ Drive อัตโนมัติ</button>
+                <button class="mini-btn" type="button" id="editCopyFolderNameBtn">Copy ชื่อโฟลเดอร์</button>
                 <button class="mini-btn" type="button" id="editOpenDriveBtn">เปิดลิงก์</button>
                 <button class="mini-btn" type="button" id="editDriveMarkUploadedBtn">ตั้งเป็น uploaded</button>
                 <button class="mini-btn" type="button" id="editCopyDriveThBtn">Copy ส่งไฟล์ (TH)</button>
@@ -1101,11 +1103,15 @@
           <div class="card" id="adminDriveExpiryCard">
             <div class="card-head">
               <div>
-                <span class="eyebrow">Google Drive · 30-Day Retention</span>
-                <h2>ติดตามโฟลเดอร์ Google Drive ใกล้/ครบ 30 วัน</h2>
-                <p class="hint">แสดงคิวที่มีลิงก์ Drive และผ่านวันงานตั้งแต่ 23 วันขึ้นไป เพื่อเตือนลูกค้าดาวน์โหลดก่อนลบประหยัดพื้นที่ (ซิงก์ตรงกับคำสั่ง <code>ไดรฟ์</code> ใน KKPhoneAgent)</p>
+                <span class="eyebrow">Google Drive · 30/31-Day Auto Retention</span>
+                <h2>ติดตาม &amp; ลบอัตโนมัติโฟลเดอร์ Google Drive ครบ 31 วัน</h2>
+                <p class="hint">แสดงคิวที่มีลิงก์ Drive และผ่านวันอัปโหลด (หรือวันงาน) ตั้งแต่ 23 วันขึ้นไป พร้อมปุ่มสแกนและย้ายโฟลเดอร์ครบ 31 วันลงถังขยะ Google Drive อัตโนมัติ</p>
               </div>
-              <span class="pill ok" id="adminDriveExpiryBadge">0 โฟลเดอร์</span>
+              <div class="inline-actions">
+                <span class="pill ok" id="adminDriveExpiryBadge">0 โฟลเดอร์</span>
+                <button class="mini-btn" type="button" id="adminDriveScanDryRunBtn">สแกนครบ 31 วัน (Dry Run)</button>
+                <button class="mini-btn" type="button" id="adminDriveCleanupRunBtn">ย้ายไฟล์ครบ 31 วันลงถังขยะ</button>
+              </div>
             </div>
             <div id="adminDriveExpiryStatus" class="hint">กำลังตรวจสอบรายการ Drive...</div>
             <div class="table-wrap"><table id="adminDriveExpiryTable"></table></div>
@@ -1301,7 +1307,7 @@
 
   <script src="/admin/snapshot-health.js?v=resilience-1"></script>
   <script src="/admin/write-policy.js?v=write-admission-20260924"></script>
-  <script src="/admin/admin.js?v=diagnostic-evidence-authority-20261013-customer-metrics-20261124-crm-targeted-render-20261209-lazy-reports-archive-preflight-1-phase2-links-followup-1-tier1-tier2-complete-1-daily-digest-1-month-agent-1-final-polish-1-roadmap-complete-2-ag19"></script>
+  <script src="/admin/admin.js?v=diagnostic-evidence-authority-20261013-customer-metrics-20261124-crm-targeted-render-20261209-lazy-reports-archive-preflight-1-phase2-links-followup-1-tier1-tier2-complete-1-daily-digest-1-month-agent-1-final-polish-1-roadmap-complete-2-ag27"></script>
   <script src="/admin/inbox-preview.js?v=unified-inbox-v1-tier1-tier2-complete-1"></script>
   <script src="/admin/growth-studio.js?v=20261216-ag24-1"></script>
 </body>
