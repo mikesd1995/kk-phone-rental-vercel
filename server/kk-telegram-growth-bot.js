@@ -639,13 +639,15 @@ async function sendPromoPreviewForCandidate({
     phones,
     lenses,
     daysAway: Number.isFinite(Number(candidate.days_away)) ? Number(candidate.days_away) : null,
+    openPackages: Array.isArray(candidate.open_packages) ? candidate.open_packages : [],
     templateStyle: 'canva',
     lang,
     env,
     fetchImpl
   });
 
-  const previewCaption = `${captionText}\n\n💡 Reply รูปนี้พร้อมข้อความใหม่ได้ทันทีเพื่อแก้แคปชันก่อนโพสต์`;
+  const liveStockLine = `📊 สต็อกหน้าเว็บจริง: มือถือ ${phones} · เลนส์ ${lenses}${Number(candidate.min_price) > 0 ? ` · เริ่ม ${Number(candidate.min_price).toLocaleString('en-US')}฿` : ''}`;
+  const previewCaption = `${captionText}\n\n${liveStockLine}\n💡 Reply รูปนี้พร้อมข้อความใหม่ได้ทันทีเพื่อแก้แคปชันก่อนโพสต์`.slice(0, 1020);
   const sentMsg = await tgClient.sendPhoto(chatId, pngBuffer, previewCaption, promoKeyboard(item.id, nextIdx));
   if (sentMsg && sentMsg.message_id) {
     await store.updateById(item.id, {
@@ -1063,7 +1065,8 @@ async function sendWeeklyCalendarPreview({
     venue: ev.venue,
     min_price: ev.min_price,
     phones: candidatePhones(ev),
-    lenses: candidateLenses(ev)
+    lenses: candidateLenses(ev),
+    open_packages: Array.isArray(ev.open_packages) ? ev.open_packages : []
   }));
   const todayKey = bangkokDateKey(now, 0);
   const dedupKey = `promo:WEEKLY_CALENDAR:${todayKey}`;
@@ -1187,8 +1190,18 @@ async function sendPricingApprovalCard({
 
   const primaryPkg = (target.open_packages || []).find(p => /x\s*500/i.test(`${p.model_group} ${p.model_display}`)) ||
     (target.open_packages || [])[0] ||
-    { model_display: 'Vivo X500 Pro Max', price: target.min_price || 1090 };
+    { model_display: 'แพ็กเกจหลักหน้าเว็บ', price: target.min_price || 0 };
   const templateId = resolvePrimaryTemplateId(primaryPkg, target.event_date);
+  const templateLabelMap = {
+    'TPL-VIVO-X300-PRO-PHONE': 'Vivo X300 Pro (เฉพาะเครื่อง)',
+    'TPL-VIVO-X300-PRO-BUNDLE': 'Vivo X300 Pro + เลนส์เสริม',
+    'TPL-VIVO-X500-PRO-MAX-PHONE': 'Vivo X500 Pro Max (เฉพาะเครื่อง)',
+    'TPL-VIVO-X500-PRO-MAX-BUNDLE-200MM': 'Vivo X500 Pro Max + เลนส์ 200mm',
+    'TPL-VIVO-X500-PRO-MAX-BUNDLE-400MM': 'Vivo X500 Pro Max + เลนส์ 400mm'
+  };
+  const packageLabel = primaryPkg && primaryPkg.model_display && primaryPkg.model_display !== 'แพ็กเกจหลักหน้าเว็บ'
+    ? `${primaryPkg.model_display}${primaryPkg.lens_display && !/^none$/i.test(primaryPkg.lens_display) ? ` + ${primaryPkg.lens_display}` : ''}`
+    : (templateLabelMap[templateId] || templateId);
   const currentPrice = Number(primaryPkg.price || target.min_price) || 0;
 
   let compRows = [];
@@ -1259,7 +1272,7 @@ async function sendPricingApprovalCard({
     '💰 การ์ดอนุมัติราคาเช่า (Pricing Intelligence)',
     `🎤 ${target.event_name}`,
     `📅 ${formatDateDisplay(target.event_date)} · 📍 ${target.venue || 'Bangkok'}`,
-    `📦 แพ็กเกจหลัก: ${templateId}`,
+    `📦 แพ็กเกจหลัก: ${packageLabel} (${templateId})`,
     `• ราคาหน้าเว็บปัจจุบัน: ${currentPrice ? `${currentPrice.toLocaleString('en-US')}฿` : 'ยังไม่ระบุ'}`,
     `• ${compSummary}`,
     `• ราคาแนะนำ: ${recommendedPrice.toLocaleString('en-US')}฿`,
@@ -1522,6 +1535,7 @@ async function handleTelegramUpdate(update, options = {}) {
         phones: candidatePhones(item),
         lenses: candidateLenses(item),
         daysAway: item.meta && item.meta.days_away,
+        openPackages: Array.isArray(item.meta && item.meta.open_packages) ? item.meta.open_packages : [],
         templateStyle: nextStyle,
         lang: item.lang || 'th',
         env,
@@ -1683,6 +1697,9 @@ async function handleTelegramUpdate(update, options = {}) {
               phones: liveCand ? candidatePhones(liveCand) : candidatePhones(item),
               lenses: liveCand ? candidateLenses(liveCand) : candidateLenses(item),
               daysAway: liveCand ? liveCand.days_away : (item.meta && item.meta.days_away),
+              openPackages: Array.isArray((liveCand && liveCand.open_packages) || (item.meta && item.meta.open_packages))
+                ? ((liveCand && liveCand.open_packages) || item.meta.open_packages)
+                : [],
               templateStyle: text(item.meta && item.meta.template_style) || 'canva',
               lang: item.lang || 'th',
               env,
@@ -2477,6 +2494,9 @@ async function handleCronTask(payload = {}, options = {}) {
               phones: liveCand ? candidatePhones(liveCand) : candidatePhones(item),
               lenses: liveCand ? candidateLenses(liveCand) : candidateLenses(item),
               daysAway: liveCand ? liveCand.days_away : (item.meta && item.meta.days_away),
+              openPackages: Array.isArray((liveCand && liveCand.open_packages) || (item.meta && item.meta.open_packages))
+                ? ((liveCand && liveCand.open_packages) || item.meta.open_packages)
+                : [],
               templateStyle: text(item.meta && item.meta.template_style) || 'canva',
               lang: item.lang || 'th',
               env,

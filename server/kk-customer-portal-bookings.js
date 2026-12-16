@@ -79,7 +79,11 @@ function safeDriveUrl(raw) {
 function parseDateSortKey(raw) {
   const s = clean(raw, 40);
   let m = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
-  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  if (m) {
+    let y = Number(m[1]);
+    if (y > 2500) y -= 543;
+    return `${String(y).padStart(4, '0')}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  }
   m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/);
   if (m) {
     let y = Number(m[3]);

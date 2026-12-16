@@ -494,7 +494,7 @@ function applyStaticLanguage(){
   setText(".v3-secondary","hero_secondary");
   var benefits=document.querySelectorAll(".kk-benefit-grid>div>span:last-child");
   ["benefit_insurance","benefit_onsite","benefit_drive","benefit_discount"].forEach(function(key,index){
-    if(benefits[index])benefits[index].textContent=tr(key);
+    if(benefits[index])benefits[index].textContent=tr(key).replace(/−฿/g,"−\u2060฿");
   });
   var heroTrustItems=document.querySelectorAll(".kk-hero-trust .kk-hero-trust-item");
   [["hero_trust_1_title","hero_trust_1_body"],["hero_trust_2_title","hero_trust_2_body"],["hero_trust_3_title","hero_trust_3_body"]].forEach(function(keys,i){
@@ -2553,3 +2553,16 @@ document.addEventListener("keydown",function(e){
     else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
   }
 });
+
+// AG-10: Register static-asset-only PWA Service Worker (never caches /api/*, /portal*, /admin*)
+if(typeof window!=="undefined"&&"serviceWorker" in navigator){
+  window.addEventListener("load",function(){
+    try{
+      var proto=window.location&&window.location.protocol;
+      var host=window.location&&window.location.hostname;
+      if(proto==="https:"||host==="localhost"||host==="127.0.0.1"){
+        navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(function(){});
+      }
+    }catch(_){}
+  });
+}

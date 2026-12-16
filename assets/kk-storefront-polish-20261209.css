@@ -1327,13 +1327,13 @@ html[data-theme="dark"] .browse-controls-shell{
     display:block!important;
   }
   html .browse-controls-shell .event-search-wrap{
-    min-height:44px!important;
-    height:44px!important;
+    min-height:46px!important;
+    height:46px!important;
     padding:0 108px 0 14px!important;
   }
   html .browse-controls-shell .event-search{
-    min-height:42px!important;
-    height:42px!important;
+    min-height:44px!important;
+    height:44px!important;
     font-size:14.5px!important;
   }
   html .browse-controls-shell .event-search-count{
@@ -1870,5 +1870,69 @@ html .v3-header .header-portal-btn:focus-visible{
     padding:0 10px!important;
     font-size:11px!important;
   }
+  html[lang="en"] .status-filter-bar{
+    grid-template-columns:minmax(118px,34fr) 23fr 23fr 20fr!important;
+  }
+  html[lang="en"] .status-filter-bar .filter-btn{
+    padding-inline:5px!important;
+  }
+  html .status-filter-bar .month-select{
+    padding:0 26px 0 9px!important;
+  }
 }
+@media(max-width:360px){
+  html .v3-header{
+    padding-inline:8px!important;
+    gap:4px!important;
+  }
+  html .v3-header .v3-brand-copy strong{
+    font-size:11.5px!important;
+    letter-spacing:-.035em!important;
+  }
+  html .v3-header .v3-header-actions{
+    gap:2px!important;
+  }
+  html .browse-controls-shell{
+    padding:6px 6px 7px!important;
+    gap:5px!important;
+  }
+  html .browse-controls-shell .event-search-count{
+    position:absolute!important;
+    width:1px!important;
+    height:1px!important;
+    margin:0!important;
+    padding:0!important;
+    overflow:hidden!important;
+    clip:rect(0,0,0,0)!important;
+    white-space:nowrap!important;
+  }
+  html .status-filter-bar{
+    grid-template-columns:minmax(84px,28fr) 21fr 24fr 27fr!important;
+    gap:4px!important;
+  }
+  html .status-filter-bar .month-select{
+    padding:0 22px 0 7px!important;
+    background-position:right 6px center!important;
+  }
+  html .status-filter-bar .filter-btn{
+    padding-inline:3px!important;
+    font-size:10.5px!important;
+    letter-spacing:-.02em!important;
+  }
+  html[lang="en"] .status-filter-bar{
+    grid-template-columns:minmax(98px,33fr) 24fr 23fr 20fr!important;
+    gap:4px!important;
+  }
+  html[lang="en"] .status-filter-bar .month-select{
+    padding:0 22px 0 7px!important;
+    background-position:right 6px center!important;
+  }
+}
+@media(max-width:340px){
+  html .poster-grid{
+    grid-template-columns:minmax(0,1fr)!important;
+    gap:12px!important;
+  }
+}
+
 

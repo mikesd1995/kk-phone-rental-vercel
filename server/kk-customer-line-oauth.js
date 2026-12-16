@@ -62,12 +62,16 @@ function readCookie(header, name) {
   }
   return '';
 }
-function beginLogin({ channelId, callbackUrl, secret, nowMs = Date.now() }) {
+function normalizeReturnTo(raw) {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  return (s === '/portal' || s === '/portal/') ? '/portal/' : '/';
+}
+function beginLogin({ channelId, callbackUrl, secret, returnTo = '/', nowMs = Date.now() }) {
   if (!/^\d{6,20}$/.test(String(channelId || ''))) throw new Error('LINE_CHANNEL_ID_INVALID');
   if (!Number.isFinite(nowMs)) throw new Error('CLOCK_INVALID');
   const callback = new URL(callbackUrl);
   if (callback.protocol !== 'https:' || callback.username || callback.password || callback.hash) throw new Error('CALLBACK_INVALID');
-  const flow = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), issued: nowMs };
+  const flow = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), returnTo: normalizeReturnTo(returnTo), issued: nowMs };
   const challenge = crypto.createHash('sha256').update(flow.verifier).digest('base64url');
   const url = new URL(AUTH_URL);
   const params = url.searchParams;
@@ -88,7 +92,7 @@ function finishFlow({ sealed, state, secret, nowMs = Date.now() }) {
       !constantTimeEqual(flow.state, state) ||
       !/^[A-Za-z0-9_-]{43,128}$/.test(flow.verifier) ||
       !/^[A-Za-z0-9_-]{30,100}$/.test(flow.nonce)) return null;
-  return { nonce: flow.nonce, verifier: flow.verifier };
+  return { nonce: flow.nonce, verifier: flow.verifier, returnTo: normalizeReturnTo(flow.returnTo) };
 }
 async function postForm(url, values, fetchImpl) {
   const controller = new AbortController();
@@ -131,5 +135,5 @@ async function authenticateCode({ code, verifier, nonce, channelId, channelSecre
 }
 module.exports = {
   FLOW_COOKIE, SESSION_COOKIE, FLOW_TTL_MS, SESSION_TTL_MS, randomToken,
-  tokenHash, cookie, readCookie, beginLogin, finishFlow, authenticateCode
+  tokenHash, cookie, readCookie, normalizeReturnTo, beginLogin, finishFlow, authenticateCode
 };

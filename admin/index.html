@@ -18,7 +18,7 @@
   <link rel="preload" as="style" href="/admin/admin-base.css?v=20260914-1" />
   <link rel="stylesheet" href="/admin/admin.css?v=health-triage-20260926-tier1-tier2-darkfix-3" />
   <link rel="stylesheet" href="/admin/admin-theme.css?v=20261215-darkfix-6" />
-  <link rel="stylesheet" href="/admin/growth-studio.css?v=20261215-ag06-2" />
+  <link rel="stylesheet" href="/admin/growth-studio.css?v=20261216-ag24-1" />
 </head>
 <body>
   <datalist id="venueOptions"></datalist>
@@ -300,6 +300,16 @@
 
           <div class="growth-stats" id="growthStats" aria-label="สรุปสถานะคิว Growth Studio"></div>
 
+          <div class="card" id="growthCalendarCard" hidden>
+            <div class="card-head">
+              <div>
+                <h3>ปฏิทินโพสต์ที่ตั้งเวลาไว้ (Content Calendar · Bangkok Time)</h3>
+                <small id="growthCalendarCount">0 โพสต์ในตารางเวลา</small>
+              </div>
+            </div>
+            <div id="growthCalendarList" class="growth-calendar-list" aria-label="รายการโพสต์ที่ตั้งเวลาไว้"></div>
+          </div>
+
           <div id="growthFeedback" class="growth-feedback" role="status" aria-live="polite" hidden></div>
 
           <div class="card" id="growthComposerCard">
@@ -417,9 +427,13 @@
                     <label class="growth-field">แคปชันสำหรับโพสต์ลง X (สูงสุด 280 weighted chars)
                       <textarea id="growthCaptionInput" maxlength="1000" placeholder="พิมพ์หรือแก้ไขแคปชันที่นี่..."></textarea>
                     </label>
+                    <div id="growthHashtagPreview" class="growth-hashtag-strip" aria-label="พรีวิวแฮชแท็กในแคปชัน" hidden></div>
                     <div class="growth-char-row">
                       <span id="growthCharCounter" class="growth-char-counter" data-state="ok">0 / 280 weighted chars</span>
-                      <button class="btn secondary" type="button" id="growthSaveCaptionBtn" disabled>บันทึกแคปชัน</button>
+                      <div class="growth-char-actions">
+                        <button class="btn ghost" type="button" id="growthCopyCaptionBtn">คัดลอกแคปชัน</button>
+                        <button class="btn secondary" type="button" id="growthSaveCaptionBtn" disabled>บันทึกแคปชัน</button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -646,8 +660,18 @@
                 <input name="drive_link" type="url" placeholder="https://drive.google.com/drive/folders/..." />
                 <small>ใส่ลิงก์ https:// แล้วกดบันทึก จากนั้นกด Copy ข้อความส่งไฟล์ TH/EN ส่งให้ลูกค้าได้ทันที</small>
               </label>
+              <div class="edit-drive-validation" id="editDriveValidationBadge" aria-live="polite"></div>
+              <div class="edit-drive-preflight" id="editDriveDropzone">
+                <div class="edit-drive-preflight-head">
+                  <strong>ผู้ช่วยตรวจไฟล์ก่อนส่ง Drive (KK Upload Assistant)</strong>
+                  <label class="mini-btn edit-drive-file-picker" for="editDrivePreFlightInput">เลือกไฟล์ / ลากมาวาง</label>
+                  <input id="editDrivePreFlightInput" type="file" multiple accept="image/*,video/*" hidden />
+                </div>
+                <p class="edit-drive-preflight-summary" id="editDrivePreFlightSummary">ลากรูป/วิดีโอมาวางเพื่อเช็กจำนวนไฟล์ ขนาดรวม (MB/GB) และตรวจชื่อไฟล์ซ้ำในเครื่องก่อนอัปโหลดขึ้น Google Drive (ไม่มีการส่งไฟล์ออกนอกเครื่อง)</p>
+              </div>
               <div class="inline-actions edit-drive-actions">
                 <button class="mini-btn" type="button" id="editOpenDriveBtn">เปิดลิงก์</button>
+                <button class="mini-btn" type="button" id="editDriveMarkUploadedBtn">ตั้งเป็น uploaded</button>
                 <button class="mini-btn" type="button" id="editCopyDriveThBtn">Copy ส่งไฟล์ (TH)</button>
                 <button class="mini-btn" type="button" id="editCopyDriveEnBtn">Copy Send Files (EN)</button>
                 <button class="mini-btn" type="button" id="editCopySummaryBtn">Copy สรุปคิว</button>
@@ -1279,6 +1303,6 @@
   <script src="/admin/write-policy.js?v=write-admission-20260924"></script>
   <script src="/admin/admin.js?v=diagnostic-evidence-authority-20261013-customer-metrics-20261124-crm-targeted-render-20261209-lazy-reports-archive-preflight-1-phase2-links-followup-1-tier1-tier2-complete-1-daily-digest-1-month-agent-1-final-polish-1-roadmap-complete-2-ag19"></script>
   <script src="/admin/inbox-preview.js?v=unified-inbox-v1-tier1-tier2-complete-1"></script>
-  <script src="/admin/growth-studio.js?v=20261215-ag06-1"></script>
+  <script src="/admin/growth-studio.js?v=20261216-ag24-1"></script>
 </body>
 </html>

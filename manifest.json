@@ -60,6 +60,18 @@
           "type": "image/png"
         }
       ]
+    },
+    {
+      "name": "เช็กคิวและรับไฟล์ Drive",
+      "short_name": "เช็กคิว",
+      "url": "/portal/",
+      "icons": [
+        {
+          "src": "/favicon.png",
+          "sizes": "64x64",
+          "type": "image/png"
+        }
+      ]
     }
   ],
   "scope": "/"

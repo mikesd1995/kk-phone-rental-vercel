@@ -118,7 +118,8 @@ async function handler(req, res) {
         return send(res, 403, {status: 'CROSS_SITE_START_DENIED'});
       }
       const begin = OAuth.beginLogin({
-        channelId: config.channelId, callbackUrl: config.callbackUrl, secret: config.secret
+        channelId: config.channelId, callbackUrl: config.callbackUrl, secret: config.secret,
+        returnTo: OAuth.normalizeReturnTo(url.searchParams.get('return_to'))
       });
       res.setHeader('Set-Cookie', begin.flowCookie);
       res.statusCode = 303;
@@ -133,6 +134,11 @@ async function handler(req, res) {
         sealed: OAuth.readCookie(cookies, OAuth.FLOW_COOKIE),
         state, secret: config.secret
       });
+      if (flow && url.searchParams.has('error') && flow.returnTo === '/portal/') {
+        res.statusCode = 303;
+        res.setHeader('Location', '/portal/?auth_error=cancelled');
+        return res.end();
+      }
       if (!flow || typeof code !== 'string' || !code ||
           url.searchParams.has('error')) {
         return send(res, 400, {status: 'LINE_LOGIN_CANCELLED_OR_EXPIRED'});
@@ -144,6 +150,11 @@ async function handler(req, res) {
       });
       if (!TestAdmission.isUserAllowed(identity.line_user_id, config.admission)) {
         res.setHeader('Set-Cookie', [clearCookie(OAuth.FLOW_COOKIE), clearCookie(OAuth.SESSION_COOKIE)]);
+        if (flow.returnTo === '/portal/') {
+          res.statusCode = 303;
+          res.setHeader('Location', '/portal/?auth_error=denied');
+          return res.end();
+        }
         return send(res, 403, {status:'CUSTOMER_TEST_ADMISSION_DENIED'});
       }
       const newToken = OAuth.randomToken(32);
@@ -154,7 +165,7 @@ async function handler(req, res) {
         OAuth.cookie(OAuth.SESSION_COOKIE, newToken, OAuth.SESSION_TTL_MS / 1000)
       ]);
       res.statusCode = 303;
-      res.setHeader('Location', '/');
+      res.setHeader('Location', flow.returnTo);
       return res.end();
     }
     if (action === 'session' && req.method === 'GET') {

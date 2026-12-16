@@ -68,7 +68,9 @@ function createStudioDom(fetchImpl) {
     'growthScheduleCustomBtn', 'growthApproveBtn', 'growthRetryBtn', 'growthRejectReason',
     'growthRejectBtn', 'growthAuditList', 'growthApproveDialog', 'growthApproveCancel',
     'growthApproveCancelBottom', 'growthApproveConfirmBtn', 'growthDialogEventName',
-    'growthDialogMeta', 'growthDialogCaption', 'refreshBtn'
+    'growthDialogMeta', 'growthDialogCaption', 'refreshBtn',
+    'growthCalendarCard', 'growthCalendarCount', 'growthCalendarList',
+    'growthHashtagPreview', 'growthCopyCaptionBtn'
   ];
   const map = new Map();
   for (const id of ids) map.set(id, makeElement(id));
@@ -300,4 +302,66 @@ test('AG-06 UI client-side XSS URL guard rejects javascript: links and unsaved l
   map.get('growthEditLang').value = 'en';
   map.get('growthEditLang').dispatch('change');
   assert.equal(map.get('growthApproveBtn').disabled, true);
+});
+
+test('AG-24 Growth Studio UI supports zero-crop preview, Thai+EN hashtag preview, and chronological Scheduled Calendar', async () => {
+  // Zero-crop CSS rule prevents clipping 1024x1024 Canva cards
+  assert.match(css, /\.growth-card-preview-box img\s*\{[^}]*object-fit:\s*contain;/);
+  assert.match(html, /id="growthCalendarCard"/);
+  assert.match(html, /id="growthHashtagPreview"/);
+  assert.match(html, /id="growthCopyCaptionBtn"/);
+
+  const scheduledLate = {
+    id: '33333333-3333-4333-8333-333333333331',
+    kind: 'promo_x',
+    status: 'scheduled',
+    event_id: 'EVT-20261226-FK',
+    event_name: 'FUJII KAZE PREMA',
+    event_date: '2026-12-26',
+    scheduled_for: '2026-12-20T12:00:00.000Z',
+    lang: 'th',
+    template_style: 'canva',
+    caption_text: 'งานดี #เช่ามือถือ #เช่ามือถือไปคอน #FujiiKazeBKK #เช่ามือถือ',
+    can_edit: true,
+    can_schedule: true,
+    can_approve_publish: true,
+    can_reject: true,
+    can_retry: false,
+    audit_trail: []
+  };
+  const scheduledEarly = Object.assign({}, scheduledLate, {
+    id: '33333333-3333-4333-8333-333333333332',
+    event_id: 'EVT-20261219-NINE',
+    event_name: 'NINE 9 MOMENT',
+    scheduled_for: '2026-12-17T12:00:00.000Z'
+  });
+
+  const { sandbox, map } = createStudioDom(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ok: true,
+      status: { supabase_configured: true, supabase_reachable: true, paused: false },
+      counts: { total: 2, pending: 0, scheduled: 2 },
+      queue: [scheduledLate, scheduledEarly],
+      events: []
+    })
+  }));
+
+  // Thai combining marks must NOT split hashtags, and URL #fragments must be ignored
+  assert.deepEqual(
+    Array.from(sandbox.window.KKGrowthStudio.extractHashtags('เช่ามือถือ https://kk-phone-rental.vercel.app/#faq #เช่ามือถือ #เช่ามือถือไปคอน #FujiiKazeBKK #เช่ามือถือ')),
+    ['#เช่ามือถือ', '#เช่ามือถือไปคอน', '#FujiiKazeBKK']
+  );
+
+  await sandbox.window.KKGrowthStudio.reload();
+  assert.equal(map.get('growthCalendarCard').hidden, false);
+  assert.match(map.get('growthCalendarCount').textContent, /^2 /);
+  // Early scheduled post must render before late scheduled post
+  const calHtml = map.get('growthCalendarList').innerHTML;
+  assert.ok(calHtml.indexOf('NINE 9 MOMENT') < calHtml.indexOf('FUJII KAZE PREMA'));
+  // Hashtag pills rendered cleanly
+  assert.equal(map.get('growthHashtagPreview').hidden, false);
+  assert.match(map.get('growthHashtagPreview').innerHTML, /#เช่ามือถือไปคอน/);
+  assert.equal(map.get('growthCopyCaptionBtn').disabled, false);
 });

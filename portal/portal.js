@@ -12,6 +12,8 @@
     tab: 'active',
     csrf: '',
     termsVersion: TERMS_VERSION,
+    alertKey: '',
+    alertRetry: null,
     bookings: { active_bookings: [], past_bookings: [], summary: { active_count: 0, completed_count: 0, files_ready_count: 0, total_count: 0 } }
   };
 
@@ -77,12 +79,56 @@
       labelPackage: 'แพ็กเกจ',
       labelPrice: 'ราคาเช่า',
       labelPickup: 'เวลารับเครื่อง',
+      labelReturn: 'เวลาคืนเครื่อง',
+      labelPayment: 'สถานะการชำระเงิน',
+      payPaid: 'ชำระแล้ว',
+      payUnpaid: 'ชำระตอนรับเครื่องหน้างาน',
+      payPartial: 'ชำระบางส่วน',
+      payRefunded: 'คืนเงินแล้ว',
       openDrive: 'เปิดไฟล์ Google Drive ↗',
       drivePending: 'รออัปโหลดไฟล์หลังจบงาน',
+      driveKeepUntil: 'แนะนำเก็บไฟล์ภายใน',
+      driveExpiringSoon: 'ใกล้ครบกำหนด 30 วัน',
+      driveExpired: 'ครบกำหนดเก็บไฟล์ 30 วันแล้ว (สอบถามร้านทาง LINE OA)',
+      timelineAria: 'ขั้นตอนสถานะการเช่า',
+      skipLink: 'ข้ามไปเนื้อหาหลัก',
+      themeToggleAria: 'สลับธีมมืด/สว่าง',
+      langGroupAria: 'เลือกภาษา',
+      kpiAria: 'สรุปคิวของคุณ',
+      tabsAria: 'ตัวกรองรายการจอง',
+      stepsAria: 'ขั้นตอนใช้งานบริการ',
+      footerNavAria: 'ลิงก์สำคัญ',
       errSessionExpired: 'เซสชันหมดอายุแล้ว กรุณาเข้าสู่ระบบผ่าน LINE ใหม่อีกครั้ง',
+      errLoginCancelled: 'ยกเลิกการเข้าสู่ระบบผ่าน LINE แล้ว สามารถกดเข้าสู่ระบบใหม่ได้ทุกเมื่อ',
+      errAccessDenied: 'บัญชี LINE นี้ยังไม่ได้รับสิทธิ์เข้าใช้งานพอร์ทัลในช่วงทดสอบ สามารถเช็กคิวผ่าน LINE OA ได้ทันที',
       errLoadFailed: 'ไม่สามารถโหลดรายการจองได้ชั่วคราว กรุณาลองกดรีเฟรชอีกครั้ง',
       errAcceptFailed: 'ไม่สามารถบันทึกการยอมรับเงื่อนไขได้ กรุณาลองใหม่อีกครั้ง',
-      errLogoutFailed: 'ไม่สามารถออกจากระบบได้ กรุณาลองใหม่อีกครั้ง'
+      errLogoutFailed: 'ไม่สามารถออกจากระบบได้ กรุณาลองใหม่อีกครั้ง',
+      retryActionBtn: 'ลองใหม่อีกครั้ง',
+      copyBookingIdBtn: 'คัดลอกรหัส',
+      copiedBookingIdBtn: 'คัดลอกแล้ว ✓',
+      copyFailedBtn: 'คัดลอกไม่สำเร็จ',
+      benefitsBadge: 'สิทธิประโยชน์มาตรฐานของร้าน',
+      benefitsTitle: 'สิ่งที่ลูกค้าทุกคนได้รับเมื่อเช่ากับ KK Phone Rental',
+      benefitsNote: 'เงื่อนไขส่วนลดรายบุคคลจะยืนยันตามประวัติการจองจริงในระบบของร้าน',
+      ben1Title: 'ไม่มีมัดจำ · ฟรีประกันเครื่อง',
+      ben1Desc: 'เพียงฟอล X ของร้าน จองคิวล่วงหน้าได้ทันทีและชำระตอนรับเครื่องหน้างาน',
+      ben2Title: 'ลูกค้าใหม่ลด ฿40 / ลูกค้าเก่ามีรีวิวลด ฿100',
+      ben2Desc: 'แจ้งแอดมินตอนจองเพื่อตรวจสอบสิทธิ์ส่วนลดตามประวัติการเช่าจริง',
+      ben3Title: 'รับ–คืนหน้างาน + สอนใช้งาน',
+      ben3Desc: 'พร้อมกระเป๋า แบตสำรอง พัดลม และทีมงานช่วยตั้งค่าถ่ายคอนเสิร์ต',
+      ben4Title: 'เก็บไฟล์ Google Drive ฟรี 30 วัน',
+      ben4Desc: 'หลังคืนเครื่อง ทางร้านอัปโหลดไฟล์เต็มความละเอียดให้ดาวน์โหลดปลอดภัย',
+      faqBadge: 'ศูนย์ช่วยเหลือ',
+      faqTitle: 'คำถามที่พบบ่อย (Help Center)',
+      faqQ1: 'ยังเข้าสู่ระบบ LINE บนหน้าเว็บไม่ได้ เช็กคิวอย่างไร?',
+      faqA1: 'กดปุ่ม "เช็กคิวทันทีผ่าน LINE OA" ด้านบน หรือพิมพ์คำว่า เช็คสถานะ ในแชท LINE @827blnmo เพื่อดูสถานะคิวและลิงก์ไฟล์ได้ทันที',
+      faqQ2: 'ไฟล์ Google Drive จะได้รับเมื่อไร และเก็บไว้นานกี่วัน?',
+      faqA2: 'หลังคืนเครื่องหน้างาน ทางร้านจะทยอยอัปโหลดไฟล์เต็มความละเอียดขึ้น Google Drive และเก็บไว้ให้ประมาณ 30 วัน แนะนำกดดาวน์โหลดลงเครื่องทันที',
+      faqQ3: 'ต้องโอนมัดจำก่อนไหม และชำระเงินตอนไหน?',
+      faqA3: 'ไม่เก็บมัดจำล่วงหน้าครับ ลูกค้าสามารถตรวจเช็กสภาพเครื่องและชำระค่าเช่าตอนรับเครื่องที่หน้างานได้เลย',
+      faqQ4: 'เปลี่ยนบัญชี LINE หรือไม่พบรายการจองในพอร์ทัล ต้องทำอย่างไร?',
+      faqA4: 'เพื่อความปลอดภัย ข้อมูลคิวจะผูกกับบัญชี LINE ที่ใช้จองเท่านั้น หากเปลี่ยนบัญชีกรุณาแจ้งรหัสจองให้แอดมินตรวจสอบผ่าน LINE OA @827blnmo'
     },
     en: {
       brandSub: 'Customer Portal',
@@ -145,12 +191,56 @@
       labelPackage: 'Package',
       labelPrice: 'Price',
       labelPickup: 'Pick-up time',
+      labelReturn: 'Return time',
+      labelPayment: 'Payment status',
+      payPaid: 'Paid',
+      payUnpaid: 'Pay at venue handover',
+      payPartial: 'Partially paid',
+      payRefunded: 'Refunded',
       openDrive: 'Open Google Drive ↗',
       drivePending: 'Files will appear after event completion',
+      driveKeepUntil: 'Download recommended by',
+      driveExpiringSoon: 'Expiring soon (30-day window)',
+      driveExpired: 'Past 30-day retention window (ask staff on LINE OA)',
+      timelineAria: 'Rental status timeline',
+      skipLink: 'Skip to main content',
+      themeToggleAria: 'Toggle dark or light theme',
+      langGroupAria: 'Choose language',
+      kpiAria: 'Your booking summary',
+      tabsAria: 'Booking filter tabs',
+      stepsAria: 'How rental service works',
+      footerNavAria: 'Portal links',
       errSessionExpired: 'Your session expired. Please sign in with LINE again.',
+      errLoginCancelled: 'LINE sign-in was cancelled. You can try signing in again anytime.',
+      errAccessDenied: 'This LINE account is not enabled for portal preview access yet. You can check status via LINE OA right away.',
       errLoadFailed: 'Unable to load your bookings right now. Please try refreshing.',
       errAcceptFailed: 'Could not save your Terms acceptance. Please try again.',
-      errLogoutFailed: 'Could not complete sign out. Please try again.'
+      errLogoutFailed: 'Could not complete sign out. Please try again.',
+      retryActionBtn: 'Try again',
+      copyBookingIdBtn: 'Copy ID',
+      copiedBookingIdBtn: 'Copied ✓',
+      copyFailedBtn: 'Copy failed',
+      benefitsBadge: 'Standard Store Policy',
+      benefitsTitle: 'What every KK Phone Rental customer gets',
+      benefitsNote: 'Individual discount eligibility is confirmed against your actual rental record.',
+      ben1Title: 'Zero Deposit · Free Insurance',
+      ben1Desc: 'Follow our X account to book ahead with no deposit and pay at venue handover.',
+      ben2Title: 'New −40 THB / Returning Review −100 THB',
+      ben2Desc: 'Let staff know when booking so we can verify your eligible discount tier.',
+      ben3Title: 'On-site Handover + Setup Guidance',
+      ben3Desc: 'Includes carry pouch, power bank, mini fan, and concert camera setup tips.',
+      ben4Title: 'Free 30-Day Google Drive Storage',
+      ben4Desc: 'Full-resolution concert photos and videos uploaded safely after return.',
+      faqBadge: 'Help Center',
+      faqTitle: 'Frequently Asked Questions',
+      faqQ1: 'How do I check my booking if web LINE Login is not active yet?',
+      faqA1: 'Tap "Check status via LINE OA" above or send "check status" in LINE OA @827blnmo to get your live status and Drive link right away.',
+      faqQ2: 'When will my Google Drive files be ready and how long are they kept?',
+      faqA2: 'After on-site return, staff upload full-resolution files to Google Drive and retain them for ~30 days. Download them to your device promptly.',
+      faqQ3: 'Is an upfront deposit required, and when do I pay?',
+      faqA3: 'No upfront deposit is required. Inspect the device and pay in person when picking up at the venue.',
+      faqQ4: 'I switched LINE accounts or do not see my booking here — what should I do?',
+      faqA4: 'For customer privacy, bookings are strictly tied to the LINE account used to reserve. Contact staff on LINE OA @827blnmo with your Booking ID.'
     }
   };
 
@@ -201,16 +291,32 @@
     return '';
   }
 
-  function showAlert(msg) {
+  function showAlert(msgOrKey, onRetry) {
     const el = $('portal-alert');
     if (!el) return;
-    if (!msg) {
+    el.replaceChildren();
+    if (!msgOrKey) {
+      state.alertKey = '';
+      state.alertRetry = null;
       el.hidden = true;
-      el.textContent = '';
-    } else {
-      el.textContent = msg;
-      el.hidden = false;
+      return;
     }
+    const isKey = Boolean(COPY.th && Object.prototype.hasOwnProperty.call(COPY.th, msgOrKey));
+    state.alertKey = isKey ? msgOrKey : '';
+    state.alertRetry = typeof onRetry === 'function' ? onRetry : null;
+    const span = document.createElement('span');
+    span.textContent = isKey ? t(msgOrKey) : msgOrKey;
+    el.appendChild(span);
+    if (state.alertRetry) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'portal-alert-retry';
+      btn.id = 'portal-alert-retry-btn';
+      btn.textContent = t('retryActionBtn');
+      btn.addEventListener('click', state.alertRetry);
+      el.appendChild(btn);
+    }
+    el.hidden = false;
   }
 
   function setView(name) {
@@ -219,6 +325,8 @@
       const sec = $('state-' + v);
       if (sec) sec.hidden = v !== name;
     });
+    const helper = $('portal-guest-helper');
+    if (helper) helper.hidden = !(name === 'disabled' || name === 'guest');
   }
 
   function applyTheme(theme) {
@@ -290,7 +398,28 @@
       ['drive-tip-desc', 'driveTipDesc'],
       ['footer-storefront', 'footerStorefront'],
       ['footer-terms', 'footerTerms'],
-      ['footer-privacy', 'footerPrivacy']
+      ['footer-privacy', 'footerPrivacy'],
+      ['benefits-badge', 'benefitsBadge'],
+      ['benefits-title', 'benefitsTitle'],
+      ['benefits-note', 'benefitsNote'],
+      ['ben-1-title', 'ben1Title'],
+      ['ben-1-desc', 'ben1Desc'],
+      ['ben-2-title', 'ben2Title'],
+      ['ben-2-desc', 'ben2Desc'],
+      ['ben-3-title', 'ben3Title'],
+      ['ben-3-desc', 'ben3Desc'],
+      ['ben-4-title', 'ben4Title'],
+      ['ben-4-desc', 'ben4Desc'],
+      ['faq-badge', 'faqBadge'],
+      ['faq-title', 'faqTitle'],
+      ['faq-q1', 'faqQ1'],
+      ['faq-a1', 'faqA1'],
+      ['faq-q2', 'faqQ2'],
+      ['faq-a2', 'faqA2'],
+      ['faq-q3', 'faqQ3'],
+      ['faq-a3', 'faqA3'],
+      ['faq-q4', 'faqQ4'],
+      ['faq-a4', 'faqA4']
     ];
     textMap.forEach(([id, key]) => {
       const el = $(id);
@@ -301,6 +430,18 @@
     const privacyHref = state.lang === 'en' ? '/en/privacy/' : '/privacy/';
     if ($('footer-terms')) $('footer-terms').setAttribute('href', termsHref);
     if ($('footer-privacy')) $('footer-privacy').setAttribute('href', privacyHref);
+
+    const skipEl = document.querySelector('.skip-link');
+    if (skipEl) skipEl.textContent = t('skipLink');
+    if ($('portal-theme-toggle')) $('portal-theme-toggle').setAttribute('aria-label', t('themeToggleAria'));
+    const langGroup = document.querySelector('.portal-lang-switch');
+    if (langGroup) langGroup.setAttribute('aria-label', t('langGroupAria'));
+    const kpiSec = document.querySelector('.portal-kpis');
+    if (kpiSec) kpiSec.setAttribute('aria-label', t('kpiAria'));
+    const tabsEl = document.querySelector('.portal-tabs');
+    if (tabsEl) tabsEl.setAttribute('aria-label', t('tabsAria'));
+    if ($('portal-steps-list')) $('portal-steps-list').setAttribute('aria-label', t('stepsAria'));
+    if ($('portal-footer-nav')) $('portal-footer-nav').setAttribute('aria-label', t('footerNavAria'));
 
     const tipDesc = $('disabled-tip-desc');
     if (tipDesc) {
@@ -342,6 +483,7 @@
     }
     syncQuickLineLink();
 
+    if (state.alertKey) showAlert(state.alertKey, state.alertRetry);
     if (state.view === 'dashboard') renderBookings();
   }
 
@@ -364,6 +506,97 @@
     cta.setAttribute('href', 'https://line.me/R/oaMessage/@827blnmo/?' + encodeURIComponent(msg));
   }
 
+  const TIMELINE_ORDER = ['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded', 'completed'];
+
+  function timelineStepLabel(stepKey) {
+    const en = state.lang === 'en';
+    const labels = {
+      pending: en ? 'Requested' : 'จองคิว',
+      confirmed: en ? 'Confirmed' : 'ยืนยันแล้ว',
+      prepared: en ? 'Prepared' : 'เตรียมเครื่อง',
+      picked_up: en ? 'Picked up' : 'รับเครื่อง',
+      returned: en ? 'Returned' : 'คืนเครื่อง',
+      uploaded: en ? 'Files ready' : 'อัปไฟล์แล้ว',
+      completed: en ? 'Completed' : 'เสร็จสิ้น'
+    };
+    return labels[stepKey] || stepKey;
+  }
+
+  function paymentLabel(raw) {
+    const k = String(raw || '').trim().toLowerCase();
+    if (!k) return '';
+    if (k === 'paid' || k === 'completed' || k === 'settled') return t('payPaid');
+    if (k === 'unpaid' || k === 'pending' || k === 'due') return t('payUnpaid');
+    if (k === 'partial') return t('payPartial');
+    if (k === 'refunded') return t('payRefunded');
+    return String(raw || '').trim();
+  }
+
+  function parseEventDateUtc(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return NaN;
+    let y = 0;
+    let mo = 0;
+    let da = 0;
+    let m = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/);
+    if (m) {
+      y = Number(m[1]);
+      mo = Number(m[2]);
+      da = Number(m[3]);
+    } else {
+      m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+      if (!m) return NaN;
+      da = Number(m[1]);
+      mo = Number(m[2]);
+      y = Number(m[3]);
+    }
+    if (y > 2500) y -= 543;
+    if (y < 2000 || y > 2200 || mo < 1 || mo > 12 || da < 1 || da > 31) return NaN;
+    const ts = Date.UTC(y, mo - 1, da);
+    const check = new Date(ts);
+    if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== da) return NaN;
+    return ts;
+  }
+
+  function driveRetentionInfo(eventDateRaw, nowMs) {
+    const ts = parseEventDateUtc(eventDateRaw);
+    if (!Number.isFinite(ts)) return null;
+    const expireTs = ts + 30 * 86400000;
+    const d = new Date(expireTs);
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const yyyy = d.getUTCFullYear();
+    const dateLabel = `${dd}/${mm}/${yyyy}`;
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    if (now >= expireTs) return { cls: 'expired', text: `${t('driveExpired')} (${dateLabel})` };
+    const daysLeft = Math.ceil((expireTs - now) / 86400000);
+    if (daysLeft <= 7) return { cls: 'warn', text: `${t('driveExpiringSoon')} · ${dateLabel}` };
+    return { cls: '', text: `${t('driveKeepUntil')} ${dateLabel}` };
+  }
+
+  function renderBookingTimeline(statusRaw) {
+    const s = String(statusRaw || '').trim().toLowerCase();
+    const idx = TIMELINE_ORDER.indexOf(s);
+    if (idx < 0) return null;
+    const ol = document.createElement('ol');
+    ol.className = 'booking-timeline';
+    ol.setAttribute('aria-label', t('timelineAria'));
+    TIMELINE_ORDER.forEach((stepKey, i) => {
+      const li = document.createElement('li');
+      li.className = 'booking-timeline-step' + (i < idx ? ' done' : (i === idx ? ' current' : ''));
+      if (i === idx) li.setAttribute('aria-current', 'step');
+      const dot = document.createElement('span');
+      dot.className = 'booking-timeline-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      const lbl = document.createElement('span');
+      lbl.textContent = timelineStepLabel(stepKey);
+      li.appendChild(dot);
+      li.appendChild(lbl);
+      ol.appendChild(li);
+    });
+    return ol;
+  }
+
   function renderBookingCard(b) {
     const card = document.createElement('article');
     card.className = 'booking-card';
@@ -372,13 +605,38 @@
     top.className = 'booking-card-top';
 
     const titleWrap = document.createElement('div');
+    const idRow = document.createElement('div');
+    idRow.className = 'booking-id-row';
     const idEl = document.createElement('div');
     idEl.className = 'booking-id';
-    idEl.textContent = b.booking_id || '';
+    const bkId = String(b.booking_id || '').trim();
+    idEl.textContent = bkId;
+    idRow.appendChild(idEl);
+    if (bkId) {
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'booking-copy-id-btn';
+      copyBtn.textContent = t('copyBookingIdBtn');
+      copyBtn.setAttribute('aria-label', `${t('copyBookingIdBtn')} ${bkId}`);
+      copyBtn.addEventListener('click', async () => {
+        try {
+          if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+            throw new Error('CLIPBOARD_UNAVAILABLE');
+          }
+          await navigator.clipboard.writeText(bkId);
+          copyBtn.textContent = t('copiedBookingIdBtn');
+          setTimeout(() => { copyBtn.textContent = t('copyBookingIdBtn'); }, 1800);
+        } catch (_) {
+          copyBtn.textContent = t('copyFailedBtn');
+          setTimeout(() => { copyBtn.textContent = t('copyBookingIdBtn'); }, 2200);
+        }
+      });
+      idRow.appendChild(copyBtn);
+    }
     const h3 = document.createElement('h3');
     h3.className = 'booking-title';
     h3.textContent = b.event_name || b.event_id || (state.lang === 'en' ? 'Rental Booking' : 'รายการเช่า');
-    titleWrap.appendChild(idEl);
+    titleWrap.appendChild(idRow);
     titleWrap.appendChild(h3);
 
     const st = statusInfo(b.booking_status);
@@ -390,6 +648,9 @@
     top.appendChild(badge);
     card.appendChild(top);
 
+    const timeline = renderBookingTimeline(b.booking_status);
+    if (timeline) card.appendChild(timeline);
+
     const meta = document.createElement('div');
     meta.className = 'booking-meta';
     const fields = [
@@ -398,6 +659,9 @@
       [t('labelPrice'), formatPrice(b.package_price)],
       [t('labelPickup'), b.pickup_time || '—']
     ];
+    if (b.return_time) fields.push([t('labelReturn'), b.return_time]);
+    const payText = paymentLabel(b.payment_status);
+    if (payText) fields.push([t('labelPayment'), payText]);
     fields.forEach(([lbl, val]) => {
       const box = document.createElement('div');
       const sp = document.createElement('span');
@@ -421,6 +685,13 @@
       a.rel = 'noopener noreferrer';
       a.textContent = t('openDrive');
       actions.appendChild(a);
+      const retention = driveRetentionInfo(b.event_date);
+      if (retention) {
+        const retEl = document.createElement('span');
+        retEl.className = 'booking-drive-retention' + (retention.cls ? ' ' + retention.cls : '');
+        retEl.textContent = retention.text;
+        actions.appendChild(retEl);
+      }
     } else if (['pending', 'confirmed', 'prepared', 'picked_up', 'returned'].includes(String(b.booking_status || '').toLowerCase())) {
       const note = document.createElement('span');
       note.className = 'portal-badge info';
@@ -501,7 +772,7 @@
         }
         state.csrf = '';
         setView('guest');
-        showAlert(t('errSessionExpired'));
+        showAlert('errSessionExpired');
         return;
       }
       if (!res.ok) throw new Error('BOOKINGS_HTTP_' + res.status);
@@ -517,13 +788,27 @@
     } catch (_) {
       setView('dashboard');
       renderBookings();
-      showAlert(t('errLoadFailed'));
+      showAlert('errLoadFailed', fetchBookings);
     } finally {
       if (btn) btn.disabled = false;
     }
   }
 
+  function consumeAuthErrorParam() {
+    try {
+      const u = new URL(window.location.href);
+      const code = String(u.searchParams.get('auth_error') || '').trim().toLowerCase();
+      if (!code) return '';
+      u.searchParams.delete('auth_error');
+      window.history.replaceState(null, '', u.pathname + (u.search ? u.search : '') + (u.hash || ''));
+      if (code === 'cancelled') return 'errLoginCancelled';
+      if (code === 'denied') return 'errAccessDenied';
+    } catch (_) {}
+    return '';
+  }
+
   async function bootstrap() {
+    const authErrKey = consumeAuthErrorParam();
     showAlert('');
     setView('loading');
     try {
@@ -544,6 +829,7 @@
         clearBookingsDom();
         state.csrf = '';
         setView('guest');
+        if (authErrKey) showAlert(authErrKey);
         return;
       }
       state.csrf = String(session.csrf || '');
@@ -557,7 +843,7 @@
     } catch (_) {
       clearBookingsDom();
       setView('guest');
-      showAlert(t('errLoadFailed'));
+      showAlert('errLoadFailed', bootstrap);
     }
   }
 
@@ -581,14 +867,14 @@
       });
       if (res.status === 401 || res.status === 403) {
         setView('guest');
-        showAlert(t('errSessionExpired'));
+        showAlert('errSessionExpired');
         return;
       }
       if (!res.ok) throw new Error('ACCEPT_FAILED');
       await fetchBookings();
     } catch (_) {
       submitBtn.disabled = false;
-      showAlert(t('errAcceptFailed'));
+      showAlert('errAcceptFailed');
     }
   }
 
@@ -606,7 +892,7 @@
       state.csrf = '';
       setView('guest');
     } catch (_) {
-      showAlert(t('errLogoutFailed'));
+      showAlert('errLogoutFailed');
     }
   }
 
@@ -650,14 +936,20 @@
       $('copy-keyword-btn').addEventListener('click', async () => {
         const kw = buildQuickLineMessage();
         try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(kw);
+          if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+            throw new Error('CLIPBOARD_UNAVAILABLE');
           }
+          await navigator.clipboard.writeText(kw);
           $('copy-keyword-btn').textContent = t('copiedBtn');
           setTimeout(() => {
             if ($('copy-keyword-btn')) $('copy-keyword-btn').textContent = t('copyBtn');
           }, 1800);
-        } catch (_) {}
+        } catch (_) {
+          $('copy-keyword-btn').textContent = t('copyFailedBtn');
+          setTimeout(() => {
+            if ($('copy-keyword-btn')) $('copy-keyword-btn').textContent = t('copyBtn');
+          }, 2200);
+        }
       });
     }
 
