@@ -3,6 +3,7 @@
 const crypto=require('crypto');
 const fs=require('fs');
 const path=require('path');
+const zlib=require('zlib');
 
 const COOKIE_NAME='__Host-kk_admin_session';
 const SESSION_TTL_SECONDS=8*60*60;
@@ -31,8 +32,91 @@ const TYPES={
   '.woff2':'font/woff2'
 };
 let cachedAdminHtml='';
+let cachedAdminHtmlEncoded=null;
+const ASSET_MEMORY_CACHE=new Map();
+const MAX_ASSET_MEMORY_ENTRIES=48;
+const COMPRESSIBLE_EXTS=new Set(['.css','.js','.html','.json','.svg']);
 let cachedSigningFingerprint='';
 let cachedSigningKey=null;
+
+function negotiatedEncoding(req){
+  const accept=String(req&&req.headers&&req.headers['accept-encoding']||'').toLowerCase();
+  if(!accept) return '';
+  const weights=new Map();
+  accept.split(',').forEach(part=>{
+    const segs=part.trim().split(';').map(s=>s.trim()).filter(Boolean);
+    if(!segs.length) return;
+    const coding=segs[0];
+    let q=1;
+    for(let i=1;i<segs.length;i++){
+      const m=segs[i].match(/^q\s*=\s*(\d(?:\.\d+)?)$/);
+      if(m){ q=Number(m[1]); break; }
+    }
+    if(Number.isFinite(q)) weights.set(coding,q);
+  });
+  const allowed=coding=>weights.has(coding)&&weights.get(coding)>0;
+  if(allowed('br')) return 'br';
+  if(allowed('gzip')) return 'gzip';
+  return '';
+}
+
+function compressPayload(buf){
+  const raw=Buffer.isBuffer(buf)?buf:Buffer.from(String(buf||''),'utf8');
+  let br=null;
+  let gzip=null;
+  if(raw.length>=1024){
+    try{
+      const c=zlib.brotliCompressSync(raw,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:4}});
+      if(c && c.length<raw.length) br=c;
+    }catch(_){ br=null; }
+    try{
+      const g=zlib.gzipSync(raw,{level:6});
+      if(g && g.length<raw.length) gzip=g;
+    }catch(_){ gzip=null; }
+  }
+  return {raw,br,gzip};
+}
+
+function readCachedAsset(file){
+  let stat;
+  try{ stat=fs.statSync(file); }catch(_){ return null; }
+  if(!stat.isFile()) return null;
+  const existing=ASSET_MEMORY_CACHE.get(file);
+  if(existing && existing.mtimeMs===stat.mtimeMs && existing.size===stat.size){
+    return existing;
+  }
+  const raw=fs.readFileSync(file);
+  const ext=path.extname(file).toLowerCase();
+  const compressible=COMPRESSIBLE_EXTS.has(ext);
+  const encoded=compressible?compressPayload(raw):{raw,br:null,gzip:null};
+  const entry={
+    mtimeMs:stat.mtimeMs,
+    size:stat.size,
+    contentType:contentType(file),
+    compressible,
+    raw:encoded.raw,
+    br:encoded.br,
+    gzip:encoded.gzip
+  };
+  if(!existing && ASSET_MEMORY_CACHE.size>=MAX_ASSET_MEMORY_ENTRIES){
+    ASSET_MEMORY_CACHE.delete(ASSET_MEMORY_CACHE.keys().next().value);
+  }
+  ASSET_MEMORY_CACHE.set(file,entry);
+  return entry;
+}
+
+function sendEncodedBuffer(req,res,entry){
+  const enc=entry.compressible?negotiatedEncoding(req):'';
+  const payload=(enc==='br'&&entry.br)?entry.br:((enc==='gzip'&&entry.gzip)?entry.gzip:entry.raw);
+  const usedEnc=(enc==='br'&&entry.br)?'br':((enc==='gzip'&&entry.gzip)?'gzip':'');
+  res.statusCode=200;
+  res.setHeader('Content-Type',entry.contentType);
+  if(entry.compressible) res.setHeader('Vary','Accept-Encoding');
+  if(usedEnc) res.setHeader('Content-Encoding',usedEnc);
+  res.setHeader('Content-Length',String(payload.length));
+  if(req.method==='HEAD') return res.end();
+  return res.end(payload);
+}
 
 function signingKey(){
   const sessionSecret=String(process.env.KK_ADMIN_SESSION_SECRET||'').trim();
@@ -328,6 +412,8 @@ function loadAdminHtml(){
   cachedAdminHtml=source
     .replace(loginMarker,'<section id="loginPanel" class="card login-card hidden" aria-hidden="true">')
     .replace(scriptMarker,'<script src="/admin/session-bridge.js?v=auth-gate-4"></script>\n  '+scriptMarker);
+  const encoded=compressPayload(cachedAdminHtml);
+  cachedAdminHtmlEncoded={contentType:'text/html; charset=utf-8',compressible:true,raw:encoded.raw,br:encoded.br,gzip:encoded.gzip};
   return cachedAdminHtml;
 }
 
@@ -381,9 +467,10 @@ function handleApp(req,res){
   let html;
   try{ html=loadAdminHtml(); }
   catch(_){ res.statusCode=500; return res.end('Admin workspace unavailable'); }
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+  if(cachedAdminHtmlEncoded) return sendEncodedBuffer(req,res,cachedAdminHtmlEncoded);
   res.statusCode=200;
   res.setHeader('Content-Type','text/html; charset=utf-8');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
   if(req.method==='HEAD') return res.end();
   return res.end(html);
 }
@@ -402,10 +489,9 @@ function handleAsset(req,res){
   if(rel==='index.html') return redirect(res,'/admin/app');
   const file=resolveAdminFile(rel);
   if(!file){ res.statusCode=404; return res.end('Not found'); }
-  res.statusCode=200;
-  res.setHeader('Content-Type',contentType(file));
-  if(req.method==='HEAD') return res.end();
-  return fs.createReadStream(file).pipe(res);
+  const entry=readCachedAsset(file);
+  if(!entry){ res.statusCode=404; return res.end('Not found'); }
+  return sendEncodedBuffer(req,res,entry);
 }
 
 async function handleGate(req,res,mode){

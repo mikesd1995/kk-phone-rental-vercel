@@ -35,8 +35,16 @@
     eventControlLimit:30, eventControlFilter:"needs_action", eventControlSearch:"",
     eventControlMonth:safeSessionGet("kk_admin_event_control_month") || "", eventControlSort:"date_asc",
     eventControlSelectedOnly:false, eventControlSelected:new Set(), lastUndo:null, mutationAction:"",
-    todayMode:"today", accessories:[], accessoriesLoaded:false, accessoriesLoading:false, accessoriesError:""
+    todayMode:"today", accessories:[], accessoriesLoaded:false, accessoriesLoading:false, accessoriesError:"",
+    dirtyTabs:new Set(), selectsSnapshotRef:null, customerArchiveTimer:null, customerArchiveRequestedFor:null
   };
+  function debounceUi(fn, waitMs=120){
+    let t=null;
+    return function(...args){
+      clearTimeout(t);
+      t=setTimeout(()=>{ t=null; fn.apply(this,args); }, waitMs);
+    };
+  }
   const OPERATION_FILTERS = [
     ["all","ทั้งหมด"], ["today","วันนี้"], ["tomorrow","พรุ่งนี้"], ["week","7 วัน"],
     ["payment","ตามเงิน"], ["prep","เตรียม/ส่งมอบ"], ["return","รับคืน"], ["upload","อัปโหลด/ปิดงาน"], ["data","ข้อมูลผิด"], ["risk","เสี่ยง"]
@@ -371,6 +379,14 @@
       try{ history.replaceState(null,"",location.pathname+location.search+"#"+id); }catch(_){}
     }
     if(scroll) window.scrollTo({top:0,behavior:"smooth"});
+    if(state.data && state.dirtyTabs && state.dirtyTabs.has(id)){
+      render({tab:id});
+    }
+    if((id==="customers" || id==="reports") && state.data && !snapshotState.stale && state.customerArchiveRequestedFor!==state.data){
+      if(state.customerArchiveTimer){ clearTimeout(state.customerArchiveTimer); state.customerArchiveTimer=null; }
+      state.customerArchiveRequestedFor=state.data;
+      void loadCustomerArchive(state.data);
+    }
     if(id==="reports" && state.data && !snapshotState.stale && state.rentalAnalyticsSnapshot!==state.data) void loadRentalAnalytics();
     if(id==="assets" && state.pin && !state.accessoriesLoaded && !state.accessoriesLoading) void loadAccessories();
     return true;
@@ -979,9 +995,9 @@
   }
   function setActiveCustomer(customerKey){
     state.selectedCustomerKey=String(customerKey||"");
-    const nav=$('.nav[data-tab="customers"]');
-    if(nav && !nav.classList.contains("active")) nav.click();
-    render();
+    const switched=activateTab("customers",{scroll:false,writeHash:true});
+    if(!switched) return;
+    render({tab:"customers"});
     const detail=$("#customerDetailCard") || $("#tab-customers");
     if(detail){
       setTimeout(()=>detail.scrollIntoView({behavior:"smooth", block:"start"}), 40);
@@ -2907,188 +2923,222 @@
     renderCustomerDetail(customerHistory);
   }
 
-  function render(){
+  function render(options={}){
     const d=state.data||{};
-    populateEntrySuggestions(d);
+    const isFreshData=state.selectsSnapshotRef!==state.data;
+    const isRealBrowser=typeof window!=="undefined" && typeof window.requestAnimationFrame==="function";
+    const renderAllTabs=!!options.all || !isRealBrowser;
+    const targetTab=options.tab || activeTabId() || "overview";
+    const ALL_LAZY_TABS=["overview","today","assets","health","customers","reports","pricing","packages"];
+    if(!options.tab && !renderAllTabs && state.dirtyTabs){
+      ALL_LAZY_TABS.forEach(t=>{ if(t!==targetTab) state.dirtyTabs.add(t); });
+    }
+    const shouldRender=tab=>renderAllTabs || targetTab===tab;
+    if(state.dirtyTabs && !renderAllTabs) state.dirtyTabs.delete(targetTab);
+    if(renderAllTabs && state.dirtyTabs) state.dirtyTabs.clear();
+
+    if(isFreshData){
+      populateEntrySuggestions(d);
+    }
     ["reportRange","reportStart","reportEnd","reportStatusMode"].forEach(id=>{ const el=$("#"+id); if(el && state[id]!==undefined && el.value!==state[id]) el.value=state[id]; });
-    const events=d.events||[], packages=d.packages||[], overrides=d.overrides||[], assets=d.assets||[], bookings=d.bookings||[], health=versionDiagnosticsRows(d).concat(d.health||[]), today=KKSnapshotHealth.todayBookings(d), customers=d.customers||[];
+    const events=d.events||[], packages=d.packages||[], overrides=d.overrides||[], assets=d.assets||[], bookings=d.bookings||[], today=KKSnapshotHealth.todayBookings(d), customers=d.customers||[];
     const currentBookings=KKSnapshotHealth.currentBookings(d);
-    const openEventRowsAll=sortedOpenEvents(events);
-    const bookingRowsAll=sortedBookings(currentBookings);
-    const eventsQ=($("#eventsSearch") && $("#eventsSearch").value) || "";
-    const bookingsQ=($("#bookingsSearch") && $("#bookingsSearch").value) || "";
-    const openEventRows=openEventRowsAll.filter(r=>containsQuery(r,["event_name","venue","event_id"],eventsQ));
-    const bookingRows=bookingRowsAll.filter(r=>containsQuery(r,["customer_name","customer_phone","customer_contact","event_name","event_id","package_display","package_type"],bookingsQ));
-    const actionRows=buildActionRows(d);
-    const shownActionRows=filterActionRows(actionRows);
-    renderActionToolbar(actionRows);
-    const customerHistory=customerHistoryRows(crmBookingRows(), crmArchiveReady()?[]:customers);
-    const openEvents=openEventRowsAll.length;
-    const phones=assets.filter(a=>a.asset_type==="phone" && a.rentable!==false && String(a.status||"").toLowerCase()==="available").length;
-    const lenses=assets.filter(a=>a.asset_type==="lens" && a.rentable!==false && String(a.status||"").toLowerCase()==="available").length;
-    const reservedPhoneAssets=new Set(bookings.filter(b=>isActiveBookingStatus(b.booking_status) && String(b.phone_asset_id||"").trim()).map(b=>String(b.phone_asset_id).trim())).size;
-    const reservedLensAssets=new Set(bookings.filter(b=>isActiveBookingStatus(b.booking_status) && String(b.lens_asset_id||"").trim()).map(b=>String(b.lens_asset_id).trim())).size;
-    const activeBookings=currentBookings.filter(b=>isWorkflowOpenStatus(b.booking_status)).length;
-    const unpaidToday=today.filter(b=>String(b.payment_status||"").toLowerCase()!=="paid").length;
-    $("#statsGrid").innerHTML=[
-      [openEvents,"งานเปิดอยู่"],[packages.filter(p=>p.active!==false).length,"แพ็กเกจ active"],[overrides.length,"ราคาเฉพาะงาน"],[phones,"มือถือพร้อมใช้งาน"],[reservedPhoneAssets,"มือถือถูกจัดให้ Booking"],[lenses,"เลนส์พร้อมใช้งาน"],[reservedLensAssets,"เลนส์ถูกจัดให้ Booking"],[activeBookings,"Booking active"],[today.length,"งานที่ต้องทำวันนี้"],[customerHistory.length,"ลูกค้าที่มีประวัติ"]
-    ].map(s=>`<div class="card stat"><strong>${esc(s[0])}</strong><span>${esc(s[1])}</span></div>`).join('');
+    let _customerHistory=null;
+    const getCustomerHistory=()=>{
+      if(_customerHistory===null) _customerHistory=customerHistoryRows(crmBookingRows(), crmArchiveReady()?[]:customers);
+      return _customerHistory;
+    };
 
-    const actionStats=$("#actionStats");
-    if(actionStats){
-      actionStats.innerHTML=[
-        [actionRows.filter(r=>r.type==="payment").length,"ต้องตามเงิน"],
-        [actionRows.filter(r=>r.type==="prep").length,"เตรียม/ส่งมอบ"],
-        [actionRows.filter(r=>r.type==="return").length,"รอรับคืน"],
-        [actionRows.filter(r=>r.type==="upload" || r.type==="close").length,"อัปโหลด/ปิดงาน"],
-        [actionRows.filter(r=>r.type==="data").length,"ข้อมูลต้องเช็ก"]
+    if(shouldRender("overview")){
+      const openEventRowsAll=sortedOpenEvents(events);
+      const bookingRowsAll=sortedBookings(currentBookings);
+      const eventsQ=($("#eventsSearch") && $("#eventsSearch").value) || "";
+      const bookingsQ=($("#bookingsSearch") && $("#bookingsSearch").value) || "";
+      const openEventRows=openEventRowsAll.filter(r=>containsQuery(r,["event_name","venue","event_id"],eventsQ));
+      const bookingRows=bookingRowsAll.filter(r=>containsQuery(r,["customer_name","customer_phone","customer_contact","event_name","event_id","package_display","package_type"],bookingsQ));
+      const actionRows=buildActionRows(d);
+      const shownActionRows=filterActionRows(actionRows);
+      renderActionToolbar(actionRows);
+      const customerHistory=getCustomerHistory();
+      const openEvents=openEventRowsAll.length;
+      const phones=assets.filter(a=>a.asset_type==="phone" && a.rentable!==false && String(a.status||"").toLowerCase()==="available").length;
+      const lenses=assets.filter(a=>a.asset_type==="lens" && a.rentable!==false && String(a.status||"").toLowerCase()==="available").length;
+      const reservedPhoneAssets=new Set(bookings.filter(b=>isActiveBookingStatus(b.booking_status) && String(b.phone_asset_id||"").trim()).map(b=>String(b.phone_asset_id).trim())).size;
+      const reservedLensAssets=new Set(bookings.filter(b=>isActiveBookingStatus(b.booking_status) && String(b.lens_asset_id||"").trim()).map(b=>String(b.lens_asset_id).trim())).size;
+      const activeBookings=currentBookings.filter(b=>isWorkflowOpenStatus(b.booking_status)).length;
+      if($("#statsGrid")) $("#statsGrid").innerHTML=[
+        [openEvents,"งานเปิดอยู่"],[packages.filter(p=>p.active!==false).length,"แพ็กเกจ active"],[overrides.length,"ราคาเฉพาะงาน"],[phones,"มือถือพร้อมใช้งาน"],[reservedPhoneAssets,"มือถือถูกจัดให้ Booking"],[lenses,"เลนส์พร้อมใช้งาน"],[reservedLensAssets,"เลนส์ถูกจัดให้ Booking"],[activeBookings,"Booking active"],[today.length,"งานที่ต้องทำวันนี้"],[customerHistory.length,"ลูกค้าที่มีประวัติ"]
       ].map(s=>`<div class="card stat"><strong>${esc(s[0])}</strong><span>${esc(s[1])}</span></div>`).join('');
+
+      const actionStats=$("#actionStats");
+      if(actionStats){
+        actionStats.innerHTML=[
+          [actionRows.filter(r=>r.type==="payment").length,"ต้องตามเงิน"],
+          [actionRows.filter(r=>r.type==="prep").length,"เตรียม/ส่งมอบ"],
+          [actionRows.filter(r=>r.type==="return").length,"รอรับคืน"],
+          [actionRows.filter(r=>r.type==="upload" || r.type==="close").length,"อัปโหลด/ปิดงาน"],
+          [actionRows.filter(r=>r.type==="data").length,"ข้อมูลต้องเช็ก"]
+        ].map(s=>`<div class="card stat"><strong>${esc(s[0])}</strong><span>${esc(s[1])}</span></div>`).join('');
+      }
+      if($("#actionCount")) $("#actionCount").textContent=Math.min(state.actionLimit,shownActionRows.length)+" / "+shownActionRows.length+" รายการที่ควรเช็ก";
+      table($("#actionTable"),[
+        {label:"Priority",render:r=>{ const p=actionPriority(r); return `<span class="pill ${p.cls}" title="${esc(p.title)}">${esc(p.label)}</span>`; }},
+        {label:"ประเภท",render:r=>`<span class="pill ${actionSeverity(r.type)}">${esc(actionTypeLabel(r.type))}</span>`},
+        {label:"วันที่",render:r=>esc(fmtDate(r.date))},
+        {label:"เวลารับ",render:r=>esc(fmtPickupTime(r.pickup_time) || "-")},
+        {label:"รายการ",render:r=>`<strong>${esc(r.title)}</strong><br><small>${esc(r.package_display||'')}</small>`},
+        {label:"Asset",render:r=>esc(r.asset || "-")},
+        {label:"ลูกค้า/ติดต่อ",render:r=>`<strong>${esc(r.customer)}</strong><br><small>${esc(r.contact||'-')}</small>`},
+        {label:"สถานะ",render:r=>`${esc(bookingLifecycleLabel(r.booking_status||''))}<br><small>Payment: ${esc(r.payment_status||'-')}</small>`},
+        {label:"สิ่งที่ต้องทำ",render:r=>esc(r.task)},
+        {label:"Action",render:r=>actionButtons(r)}
+      ], shownActionRows.slice(0,state.actionLimit));
+
+      if($("#eventsCount")) $("#eventsCount").textContent=Math.min(state.eventLimit,openEventRows.length)+" / "+openEventRows.length+" รายการ";
+      table($("#eventsTable"),[
+        {label:"วันที่",render:r=>esc(fmtDate(r.event_date))},
+        {label:"งาน",key:"event_name"},
+        {label:"สถานที่",key:"venue"},
+        {label:"สถานะ",render:r=>`<span class="pill ${r.status==='open'?'ok':'bad'}">${esc(r.status)}</span>`},
+        {label:"โชว์เว็บ",render:r=>r.active_on_web===false?'FALSE':'TRUE'},
+        {label:"ลิงก์จอง",render:r=>r.active_on_web===false?'-':`<div class="inline-actions"><button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="th">TH</button><button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="en">EN</button></div>`}
+      ], openEventRows.slice(0,state.eventLimit));
+
+      if($("#bookingsCount")) $("#bookingsCount").textContent=Math.min(state.bookingLimit,bookingRows.length)+" / "+bookingRows.length+" รายการ";
+      table($("#bookingsTable"),[
+        {label:"วันที่งาน",render:r=>esc(fmtDate(r.event_date))},
+        {label:"ชื่อลูกค้า",key:"customer_name"},
+        {label:"เบอร์โทร",render:r=>esc(r.customer_phone || "-")},
+        {label:"ชื่องาน",render:r=>esc(r.event_name || r.event_id || "")},
+        {label:"แพ็กเกจ",render:r=>esc(r.package_display || r.package_type || "")},
+        {label:"Phone",render:r=>esc(r.phone_model_display || r.phone_asset_id || "-")},
+        {label:"Lens",render:r=>esc(r.lens_model_display || r.lens_asset_id || "-")},
+        {label:"สถานะ",render:r=>{ const st=String(r.booking_status||'').toLowerCase(); const cls=['cancelled','no_show'].includes(st)?'bad':(['returned','uploaded','completed'].includes(st)?'ok':'warn'); return `<span class="pill ${cls}">${esc(bookingLifecycleLabel(r.booking_status))}</span>`; }},
+        {label:"วันที่บันทึก",render:r=>esc(fmtDate(r.created_at))},
+        {label:"CRM",render:r=>`<div class="inline-actions"><button class="mini-btn" type="button" data-copy-booking-summary="${esc(r.row_number)}">สรุปคิว</button><button class="mini-btn" type="button" data-copy-line="pickup" data-lang="th" data-row="${esc(r.row_number)}">นัดรับ</button><button class="mini-btn" type="button" data-customer-key="${esc(bookingCustomerKey(r))}">ดูประวัติ</button></div>`}
+      ], bookingRows.slice(0,state.bookingLimit));
+
+      const setMore=(id,shown,total)=>{
+        const btn=$(id);
+        if(!btn) return;
+        btn.hidden=shown>=total;
+        if(!btn.hidden) btn.textContent=`แสดงเพิ่ม (${Math.max(0,total-shown)})`;
+      };
+      setMore("#actionLoadMoreBtn",Math.min(state.actionLimit,shownActionRows.length),shownActionRows.length);
+      setMore("#eventsLoadMoreBtn",Math.min(state.eventLimit,openEventRows.length),openEventRows.length);
+      setMore("#bookingsLoadMoreBtn",Math.min(state.bookingLimit,bookingRows.length),bookingRows.length);
+      renderOperationalAttention();
     }
-    if($("#actionCount")) $("#actionCount").textContent=Math.min(state.actionLimit,shownActionRows.length)+" / "+shownActionRows.length+" รายการที่ควรเช็ก";
-    table($("#actionTable"),[
-      {label:"Priority",render:r=>{ const p=actionPriority(r); return `<span class="pill ${p.cls}" title="${esc(p.title)}">${esc(p.label)}</span>`; }},
-      {label:"ประเภท",render:r=>`<span class="pill ${actionSeverity(r.type)}">${esc(actionTypeLabel(r.type))}</span>`},
-      {label:"วันที่",render:r=>esc(fmtDate(r.date))},
-      {label:"เวลารับ",render:r=>esc(fmtPickupTime(r.pickup_time) || "-")},
-      {label:"รายการ",render:r=>`<strong>${esc(r.title)}</strong><br><small>${esc(r.package_display||'')}</small>`},
-      {label:"Asset",render:r=>esc(r.asset || "-")},
-      {label:"ลูกค้า/ติดต่อ",render:r=>`<strong>${esc(r.customer)}</strong><br><small>${esc(r.contact||'-')}</small>`},
-      {label:"สถานะ",render:r=>`${esc(bookingLifecycleLabel(r.booking_status||''))}<br><small>Payment: ${esc(r.payment_status||'-')}</small>`},
-      {label:"สิ่งที่ต้องทำ",render:r=>esc(r.task)},
-      {label:"Action",render:r=>actionButtons(r)}
-    ], shownActionRows.slice(0,state.actionLimit));
 
-    $("#eventsCount").textContent=Math.min(state.eventLimit,openEventRows.length)+" / "+openEventRows.length+" รายการ";
-    table($("#eventsTable"),[
-      {label:"วันที่",render:r=>esc(fmtDate(r.event_date))},
-      {label:"งาน",key:"event_name"},
-      {label:"สถานที่",key:"venue"},
-      {label:"สถานะ",render:r=>`<span class="pill ${r.status==='open'?'ok':'bad'}">${esc(r.status)}</span>`},
-      {label:"โชว์เว็บ",render:r=>r.active_on_web===false?'FALSE':'TRUE'},
-      {label:"ลิงก์จอง",render:r=>r.active_on_web===false?'-':`<div class="inline-actions"><button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="th">TH</button><button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="en">EN</button></div>`}
-    ], openEventRows.slice(0,state.eventLimit));
-
-    $("#bookingsCount").textContent=Math.min(state.bookingLimit,bookingRows.length)+" / "+bookingRows.length+" รายการ";
-    table($("#bookingsTable"),[
-      {label:"วันที่งาน",render:r=>esc(fmtDate(r.event_date))},
-      {label:"ชื่อลูกค้า",key:"customer_name"},
-      {label:"เบอร์โทร",render:r=>esc(r.customer_phone || "-")},
-      {label:"ชื่องาน",render:r=>esc(r.event_name || r.event_id || "")},
-      {label:"แพ็กเกจ",render:r=>esc(r.package_display || r.package_type || "")},
-      {label:"Phone",render:r=>esc(r.phone_model_display || r.phone_asset_id || "-")},
-      {label:"Lens",render:r=>esc(r.lens_model_display || r.lens_asset_id || "-")},
-      {label:"สถานะ",render:r=>{ const st=String(r.booking_status||'').toLowerCase(); const cls=['cancelled','no_show'].includes(st)?'bad':(['returned','uploaded','completed'].includes(st)?'ok':'warn'); return `<span class="pill ${cls}">${esc(bookingLifecycleLabel(r.booking_status))}</span>`; }},
-      {label:"วันที่บันทึก",render:r=>esc(fmtDate(r.created_at))},
-      {label:"CRM",render:r=>`<div class="inline-actions"><button class="mini-btn" type="button" data-copy-booking-summary="${esc(r.row_number)}">สรุปคิว</button><button class="mini-btn" type="button" data-copy-line="pickup" data-lang="th" data-row="${esc(r.row_number)}">นัดรับ</button><button class="mini-btn" type="button" data-customer-key="${esc(bookingCustomerKey(r))}">ดูประวัติ</button></div>`}
-    ], bookingRows.slice(0,state.bookingLimit));
-
-    const todayKey=String(d.today_key || KKSnapshotHealth.bangkokDay() || "").slice(0,10);
-    const tomorrowKey=(()=>{
-      const p=parseLocalDate(todayKey);
-      if(!p) return "";
-      const next=new Date(p.getFullYear(), p.getMonth(), p.getDate()+1);
-      return `${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,"0")}-${String(next.getDate()).padStart(2,"0")}`;
-    })();
-    const monthKey=todayKey.slice(0,7);
-    const tomorrow=bookings
-      .filter(b=>dateToInput(b.event_date)===tomorrowKey && !["cancelled","completed","no_show"].includes(String(b.booking_status||"").toLowerCase()))
-      .sort((a,b)=>String(fmtPickupTime(a.pickup_time)||"99:99").localeCompare(String(fmtPickupTime(b.pickup_time)||"99:99")));
-    const monthBookings=bookings
-      .filter(b=>dateToInput(b.event_date).slice(0,7)===monthKey && !["cancelled","completed","no_show"].includes(String(b.booking_status||"").toLowerCase()))
-      .sort((a,b)=>String(dateToInput(a.event_date)||"").localeCompare(String(dateToInput(b.event_date)||"")) || String(fmtPickupTime(a.pickup_time)||"99:99").localeCompare(String(fmtPickupTime(b.pickup_time)||"99:99")));
-    const isTomorrow=state.todayMode==="tomorrow";
-    const isMonth=state.todayMode==="month";
-    const activeDayRows=isMonth ? monthBookings : (isTomorrow ? tomorrow : today);
-    const activeDayKey=isMonth ? monthKey : (isTomorrow ? tomorrowKey : todayKey);
-    const activeDayLabel=isMonth ? "เดือนนี้" : (isTomorrow ? "พรุ่งนี้" : "วันนี้");
-    const unpaidActiveDay=activeDayRows.filter(b=>String(b.payment_status||"").toLowerCase()!=="paid").length;
-    state.todayChecklistContext={
-      mode:isMonth ? "month" : (isTomorrow ? "tomorrow" : "today"),
-      label:activeDayLabel,
-      dateKey:activeDayKey,
-      rows:activeDayRows
-    };
-    const todayBtn=$("#todayModeTodayBtn"), tomorrowBtn=$("#todayModeTomorrowBtn"), monthBtn=$("#todayModeMonthBtn"), todayHeading=$("#todayHeading");
-    if(todayBtn){ todayBtn.className=`btn ${(!isTomorrow && !isMonth)?'primary':'ghost'} small`; todayBtn.setAttribute("aria-pressed", String(!isTomorrow && !isMonth)); todayBtn.textContent=`วันนี้ (${today.length})`; }
-    if(tomorrowBtn){ tomorrowBtn.className=`btn ${isTomorrow?'primary':'ghost'} small`; tomorrowBtn.setAttribute("aria-pressed", String(isTomorrow)); tomorrowBtn.textContent=`พรุ่งนี้ (${tomorrow.length})`; }
-    if(monthBtn){ monthBtn.className=`btn ${isMonth?'primary':'ghost'} small`; monthBtn.setAttribute("aria-pressed", String(isMonth)); monthBtn.textContent=`เดือนนี้ (${monthBookings.length})`; }
-    if(todayHeading) todayHeading.textContent=isMonth ? "This Month’s Schedule · งานปล่อยเช่าเดือนนี้" : (isTomorrow ? "Tomorrow’s Prep · เตรียมเครื่องพรุ่งนี้" : "Today’s Working · งานวันนี้");
-    const todayStats=$("#todayStats");
-    if(todayStats){
-      todayStats.innerHTML=[
-        [activeDayRows.length,`Booking ${activeDayLabel}`],
-        [activeDayRows.filter(b=>["pending","confirmed","prepared"].includes(String(b.booking_status||"").toLowerCase())).length,"เตรียม/ส่งมอบ"],
-        [activeDayRows.filter(b=>String(b.booking_status||"").toLowerCase()==="picked_up").length,"รอรับคืน"],
-        [unpaidActiveDay,"ยังไม่ paid"]
-      ].map(s=>`<div class="card stat"><strong>${esc(s[0])}</strong><span>${esc(s[1])}</span></div>`).join('');
+    if(shouldRender("today")){
+      const todayKey=String(d.today_key || KKSnapshotHealth.bangkokDay() || "").slice(0,10);
+      const tomorrowKey=(()=>{
+        const p=parseLocalDate(todayKey);
+        if(!p) return "";
+        const next=new Date(p.getFullYear(), p.getMonth(), p.getDate()+1);
+        return `${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,"0")}-${String(next.getDate()).padStart(2,"0")}`;
+      })();
+      const monthKey=todayKey.slice(0,7);
+      const tomorrow=bookings
+        .filter(b=>dateToInput(b.event_date)===tomorrowKey && !["cancelled","completed","no_show"].includes(String(b.booking_status||"").toLowerCase()))
+        .sort((a,b)=>String(fmtPickupTime(a.pickup_time)||"99:99").localeCompare(String(fmtPickupTime(b.pickup_time)||"99:99")));
+      const monthBookings=bookings
+        .filter(b=>dateToInput(b.event_date).slice(0,7)===monthKey && !["cancelled","completed","no_show"].includes(String(b.booking_status||"").toLowerCase()))
+        .sort((a,b)=>String(dateToInput(a.event_date)||"").localeCompare(String(dateToInput(b.event_date)||"")) || String(fmtPickupTime(a.pickup_time)||"99:99").localeCompare(String(fmtPickupTime(b.pickup_time)||"99:99")));
+      const isTomorrow=state.todayMode==="tomorrow";
+      const isMonth=state.todayMode==="month";
+      const activeDayRows=isMonth ? monthBookings : (isTomorrow ? tomorrow : today);
+      const activeDayKey=isMonth ? monthKey : (isTomorrow ? tomorrowKey : todayKey);
+      const activeDayLabel=isMonth ? "เดือนนี้" : (isTomorrow ? "พรุ่งนี้" : "วันนี้");
+      const unpaidActiveDay=activeDayRows.filter(b=>String(b.payment_status||"").toLowerCase()!=="paid").length;
+      state.todayChecklistContext={
+        mode:isMonth ? "month" : (isTomorrow ? "tomorrow" : "today"),
+        label:activeDayLabel,
+        dateKey:activeDayKey,
+        rows:activeDayRows
+      };
+      const todayBtn=$("#todayModeTodayBtn"), tomorrowBtn=$("#todayModeTomorrowBtn"), monthBtn=$("#todayModeMonthBtn"), todayHeading=$("#todayHeading");
+      if(todayBtn){ todayBtn.className=`btn ${(!isTomorrow && !isMonth)?'primary':'ghost'} small`; todayBtn.setAttribute("aria-pressed", String(!isTomorrow && !isMonth)); todayBtn.textContent=`วันนี้ (${today.length})`; }
+      if(tomorrowBtn){ tomorrowBtn.className=`btn ${isTomorrow?'primary':'ghost'} small`; tomorrowBtn.setAttribute("aria-pressed", String(isTomorrow)); tomorrowBtn.textContent=`พรุ่งนี้ (${tomorrow.length})`; }
+      if(monthBtn){ monthBtn.className=`btn ${isMonth?'primary':'ghost'} small`; monthBtn.setAttribute("aria-pressed", String(isMonth)); monthBtn.textContent=`เดือนนี้ (${monthBookings.length})`; }
+      if(todayHeading) todayHeading.textContent=isMonth ? "This Month’s Schedule · งานปล่อยเช่าเดือนนี้" : (isTomorrow ? "Tomorrow’s Prep · เตรียมเครื่องพรุ่งนี้" : "Today’s Working · งานวันนี้");
+      const todayStats=$("#todayStats");
+      if(todayStats){
+        todayStats.innerHTML=[
+          [activeDayRows.length,`Booking ${activeDayLabel}`],
+          [activeDayRows.filter(b=>["pending","confirmed","prepared"].includes(String(b.booking_status||"").toLowerCase())).length,"เตรียม/ส่งมอบ"],
+          [activeDayRows.filter(b=>String(b.booking_status||"").toLowerCase()==="picked_up").length,"รอรับคืน"],
+          [unpaidActiveDay,"ยังไม่ paid"]
+        ].map(s=>`<div class="card stat"><strong>${esc(s[0])}</strong><span>${esc(s[1])}</span></div>`).join('');
+      }
+      if($("#todayCount")) $("#todayCount").textContent=(isMonth ? ("เดือน "+monthKey+" · ") : (activeDayKey?("วันที่ "+fmtDate(activeDayKey)+" · "):""))+activeDayRows.length+" รายการ";
+      table($("#todayTable"),[
+        ...(isMonth ? [{label:"วันงาน",render:r=>esc(fmtDate(r.event_date))}] : []),
+        {label:"งาน",render:r=>esc(r.event_name || r.event_id || "")},
+        {label:"ลูกค้า",key:"customer_name"},
+        {label:"ติดต่อ",render:r=>esc([r.customer_contact,r.customer_phone].filter(Boolean).join(" / "))},
+        {label:"Phone",render:r=>esc(r.phone_model_display || r.phone_asset_id || "-")},
+        {label:"Lens",render:r=>esc(r.lens_model_display || r.lens_asset_id || "-")},
+        {label:"Pickup",render:r=>esc(fmtPickupTime(r.pickup_time) || "-")},
+        {label:"Payment",render:r=>`<span class="pill ${String(r.payment_status).toLowerCase()==='paid'?'ok':'bad'}">${esc(r.payment_status||'')}</span>`},
+        {label:"สิ่งที่ต้องทำ",key:"work_task"},
+        {label:"Action",render:r=>`<div class="inline-actions"><button class="mini-btn" type="button" data-edit-booking-row="${esc(r.row_number)}">แก้</button><button class="mini-btn" type="button" data-copy-line="pickup" data-lang="th" data-row="${esc(r.row_number)}">LINE TH</button><button class="mini-btn" type="button" data-copy-line="pickup" data-lang="en" data-row="${esc(r.row_number)}">LINE EN</button></div>`},
+        {label:"Note",key:"note"}
+      ], activeDayRows);
     }
-    if($("#todayCount")) $("#todayCount").textContent=(isMonth ? ("เดือน "+monthKey+" · ") : (activeDayKey?("วันที่ "+fmtDate(activeDayKey)+" · "):""))+activeDayRows.length+" รายการ";
-    table($("#todayTable"),[
-      ...(isMonth ? [{label:"วันงาน",render:r=>esc(fmtDate(r.event_date))}] : []),
-      {label:"งาน",render:r=>esc(r.event_name || r.event_id || "")},
-      {label:"ลูกค้า",key:"customer_name"},
-      {label:"ติดต่อ",render:r=>esc([r.customer_contact,r.customer_phone].filter(Boolean).join(" / "))},
-      {label:"Phone",render:r=>esc(r.phone_model_display || r.phone_asset_id || "-")},
-      {label:"Lens",render:r=>esc(r.lens_model_display || r.lens_asset_id || "-")},
-      {label:"Pickup",render:r=>esc(fmtPickupTime(r.pickup_time) || "-")},
-      {label:"Payment",render:r=>`<span class="pill ${String(r.payment_status).toLowerCase()==='paid'?'ok':'bad'}">${esc(r.payment_status||'')}</span>`},
-      {label:"สิ่งที่ต้องทำ",key:"work_task"},
-      {label:"Action",render:r=>`<div class="inline-actions"><button class="mini-btn" type="button" data-edit-booking-row="${esc(r.row_number)}">แก้</button><button class="mini-btn" type="button" data-copy-line="pickup" data-lang="th" data-row="${esc(r.row_number)}">LINE TH</button><button class="mini-btn" type="button" data-copy-line="pickup" data-lang="en" data-row="${esc(r.row_number)}">LINE EN</button></div>`},
-      {label:"Note",key:"note"}
-    ], activeDayRows);
 
-    $("#assetsCount").textContent=assets.length+" รายการ";
-    const assetStatusOptions=["available","repair","inactive"];
-    const renderAssetStatus=r=>{
-      const current=String(r.status||"available").toLowerCase().trim() || "available";
-      const opts=assetStatusOptions.map(st=>`<option value="${esc(st)}" ${current===st?'selected':''}>${esc(st)}</option>`).join('');
-      return `<select class="mini-select asset-status-select" data-asset-status="${esc(r.asset_id||'')}">${opts}</select>`;
-    };
-    const renderAssetRentable=r=>{
-      const raw = r.rentable_setting;
-      const checked = raw === false ? "" : "checked";
-      const effective = r.rentable===false ? "not rentable" : "rentable";
-      return `<label class="asset-rentable-toggle"><input type="checkbox" data-asset-rentable="${esc(r.asset_id||'')}" ${checked} /> <span>${esc(effective)}</span></label>`;
-    };
-    table($("#assetsTable"),[
-      {label:"ID",key:"asset_id"},
-      {label:"Type",key:"asset_type"},
-      {label:"Model Display",render:r=>esc(r.model_display || r.model_group || "")},
-      {label:"Group",key:"model_group"},
-      {label:"Serial",key:"serial"},
-      {label:"สภาพอุปกรณ์",render:renderAssetStatus},
-      {label:"การจองตามวันงาน",render:r=>renderAssetReservation(r, bookings)},
-      {label:"Rentable",render:renderAssetRentable},
-      {label:"Action",render:r=>`<div class="inline-actions asset-actions"><button class="mini-btn" type="button" data-update-asset="${esc(r.asset_id||'')}">บันทึก</button><button class="mini-btn danger-soft" type="button" data-delete-asset="${esc(r.asset_id||'')}">ลบ</button></div>`}
-    ], assets.slice(0,80));
+    if(shouldRender("assets")){
+      if($("#assetsCount")) $("#assetsCount").textContent=assets.length+" รายการ";
+      const assetStatusOptions=["available","repair","inactive"];
+      const renderAssetStatus=r=>{
+        const current=String(r.status||"available").toLowerCase().trim() || "available";
+        const opts=assetStatusOptions.map(st=>`<option value="${esc(st)}" ${current===st?'selected':''}>${esc(st)}</option>`).join('');
+        return `<select class="mini-select asset-status-select" data-asset-status="${esc(r.asset_id||'')}">${opts}</select>`;
+      };
+      const renderAssetRentable=r=>{
+        const raw = r.rentable_setting;
+        const checked = raw === false ? "" : "checked";
+        const effective = r.rentable===false ? "not rentable" : "rentable";
+        return `<label class="asset-rentable-toggle"><input type="checkbox" data-asset-rentable="${esc(r.asset_id||'')}" ${checked} /> <span>${esc(effective)}</span></label>`;
+      };
+      table($("#assetsTable"),[
+        {label:"ID",key:"asset_id"},
+        {label:"Type",key:"asset_type"},
+        {label:"Model Display",render:r=>esc(r.model_display || r.model_group || "")},
+        {label:"Group",key:"model_group"},
+        {label:"Serial",key:"serial"},
+        {label:"สภาพอุปกรณ์",render:renderAssetStatus},
+        {label:"การจองตามวันงาน",render:r=>renderAssetReservation(r, bookings)},
+        {label:"Rentable",render:renderAssetRentable},
+        {label:"Action",render:r=>`<div class="inline-actions asset-actions"><button class="mini-btn" type="button" data-update-asset="${esc(r.asset_id||'')}">บันทึก</button><button class="mini-btn danger-soft" type="button" data-delete-asset="${esc(r.asset_id||'')}">ลบ</button></div>`}
+      ], assets.slice(0,80));
+      renderAccessories();
+    }
 
-    table($("#healthTable"),[
-      {label:"Check",key:"check"},{label:"Status",render:r=>`<span class="pill ${String(r.status).toLowerCase().includes('ok')?'ok':String(r.status).toLowerCase().includes('check')?'bad':''}">${esc(r.status||'')}</span>`},{label:"Detail",key:"detail"},{label:"Note",key:"note"}
-    ], health);
-    renderSystemGuard();
-    renderHealthTriage();
-    renderOperationalAttention();
+    if(shouldRender("health")){
+      const health=versionDiagnosticsRows(d).concat(d.health||[]);
+      table($("#healthTable"),[
+        {label:"Check",key:"check"},{label:"Status",render:r=>`<span class="pill ${String(r.status).toLowerCase().includes('ok')?'ok':String(r.status).toLowerCase().includes('check')?'bad':''}">${esc(r.status||'')}</span>`},{label:"Detail",key:"detail"},{label:"Note",key:"note"}
+      ], health);
+      renderSystemGuard();
+      renderHealthTriage();
+      renderOperationalAttention();
+    }
 
-    renderCustomerPanels(customerHistory);
-    renderReports(d);
-    renderPricingCenter(d);
-    renderRentalAnalytics();
-    renderDriveExpiryCard(d);
-    renderSocialPromoCard(d);
-    renderEventControlCenter();
-    renderAccessories();
+    if(shouldRender("customers")) renderCustomerPanels(getCustomerHistory());
+    if(shouldRender("reports")){
+      renderReports(d);
+      renderRentalAnalytics();
+      renderDriveExpiryCard(d);
+      renderSocialPromoCard(d);
+    }
+    if(shouldRender("pricing")) renderPricingCenter(d);
+    if(shouldRender("packages")) renderEventControlCenter();
 
-    const setMore=(id,shown,total)=>{
-      const btn=$(id);
-      if(!btn) return;
-      btn.hidden=shown>=total;
-      if(!btn.hidden) btn.textContent=`แสดงเพิ่ม (${Math.max(0,total-shown)})`;
-    };
-    setMore("#actionLoadMoreBtn",Math.min(state.actionLimit,shownActionRows.length),shownActionRows.length);
-    setMore("#eventsLoadMoreBtn",Math.min(state.eventLimit,openEventRows.length),openEventRows.length);
-    setMore("#bookingsLoadMoreBtn",Math.min(state.bookingLimit,bookingRows.length),bookingRows.length);
-
-    fillSelects();
+    if(isFreshData){
+      fillSelects();
+      state.selectsSnapshotRef=state.data;
+    }
   }
 
   function compactSnapshotWarnings(warnings){
@@ -3180,7 +3230,25 @@
     else el.textContent=title+" — "+subtitle;
   }
 
+  function renderSnapshotLoading(){
+    const el=$("#snapshotStatus");
+    if(!el) return;
+    el.hidden=false;
+    el.className="card snapshot-status snapshot-loading";
+    el.title="กำลังโหลดข้อมูลล่าสุด";
+    const markup=`
+      <div class="snapshot-status-main">
+        <div class="snapshot-state">
+          <span class="snapshot-dot" aria-hidden="true"></span>
+          <div><strong>กำลังโหลดข้อมูลล่าสุด...</strong><span>กำลังดึงข้อมูลงานและ Booking จาก Google Sheet</span></div>
+        </div>
+      </div>`;
+    if("innerHTML" in el) el.innerHTML=markup;
+    else el.textContent="กำลังโหลดข้อมูลล่าสุด...";
+  }
+
   async function refresh({waitForActive=false}={}){
+    const fresh=!(arguments[0] && arguments[0].fresh===false);
     // A mutation must never accept an older in-flight snapshot as its readback.
     // Wait for that read to finish, then issue a new snapshot after the write.
     if(state.loading){
@@ -3189,14 +3257,25 @@
     }
     state.loading=true;
     const startedAt=Date.now();
+    const refreshBtn=$("#refreshBtn");
+    const refreshOldText=refreshBtn ? (refreshBtn._kkOldLabel || (refreshBtn.dataset && refreshBtn.dataset.oldLabel) || refreshBtn.textContent || "Refresh") : "";
+    if(refreshBtn){
+      refreshBtn._kkOldLabel=refreshOldText;
+      if(refreshBtn.dataset) refreshBtn.dataset.oldLabel=refreshOldText;
+      refreshBtn.disabled=true;
+      refreshBtn.textContent="กำลังโหลด...";
+    }
+    if(!state.data) renderSnapshotLoading();
     try{
-      const data=await api("snapshot");
+      const data=await api("snapshot", fresh ? {fresh:true} : {});
       const health=KKSnapshotHealth.assess(data.data, state.data);
       snapshotState.checkedAt=new Date().toISOString();
       snapshotState.health=health;
       if(!health.ok) throw new Error("Snapshot rejected: "+health.issues.join("; "));
       state.data=data.data;
       state.customerArchive=null;
+      state.customerArchiveRequestedFor=null;
+      if(state.customerArchiveTimer){ clearTimeout(state.customerArchiveTimer); state.customerArchiveTimer=null; }
       state.rentalAnalytics=null;
       state.rentalAnalyticsError="";
       state.rentalAnalyticsSnapshot=null;
@@ -3207,8 +3286,21 @@
       hideAdminClientRecovery();
       renderSnapshotStatus();
       render();
-      if(activeTabId()==="reports") void loadRentalAnalytics();
-      void loadCustomerArchive(state.data);
+      const curTab=activeTabId();
+      if(curTab==="reports") void loadRentalAnalytics();
+      if(curTab==="customers" || curTab==="reports"){
+        state.customerArchiveRequestedFor=state.data;
+        void loadCustomerArchive(state.data);
+      }else{
+        const snapRef=state.data;
+        state.customerArchiveTimer=setTimeout(()=>{
+          state.customerArchiveTimer=null;
+          if(state.data===snapRef && !snapshotState.stale && state.customerArchiveRequestedFor!==snapRef){
+            state.customerArchiveRequestedFor=snapRef;
+            void loadCustomerArchive(snapRef);
+          }
+        }, 1500);
+      }
       const backendVersion = state.data.admin_api_version || (state.data.phase1_diagnostics && state.data.phase1_diagnostics.admin_api_version) || "";
       if(state.data.phase1_diagnostics?.fallback_mode!==true && backendVersion && !(typeof KKSnapshotHealth.isSupportedBackend==="function"?KKSnapshotHealth.isSupportedBackend(backendVersion):backendVersion===EXPECTED_BACKEND_VERSION)){
         showNotice("Version ไม่ตรงกัน: Admin UI "+KK_ADMIN_UI_VERSION+" / Expected Apps Script "+EXPECTED_BACKEND_VERSION+" แต่ Apps Script จริงคือ "+backendVersion, "bad");
@@ -3230,6 +3322,10 @@
       throw err;
     } finally {
       state.loading=false;
+      if(refreshBtn){
+        refreshBtn.disabled=false;
+        refreshBtn.textContent=refreshOldText || "Refresh";
+      }
     }
   }
 
@@ -3295,7 +3391,7 @@
       if(state.pin!==$("#pinInput").value.trim()){ state.data=null; snapshotState.goodAt=null; }
       state.pin=$("#pinInput").value.trim(); if(!state.pin) return alert("กรุณากรอก PIN");
       safeSessionSet("kk_admin_pin",state.pin);
-      try{ await refresh(); updateUiLastRefresh(); $("#loginPanel").classList.add("hidden"); $("#appPanel").classList.remove("hidden"); showNotice("โหลดข้อมูลสำเร็จ"); }
+      try{ await refresh({fresh:false}); updateUiLastRefresh(); $("#loginPanel").classList.add("hidden"); $("#appPanel").classList.remove("hidden"); showNotice("โหลดข้อมูลสำเร็จ"); }
       catch(e){ showNotice(e.message,"bad"); }
     });
     const logoutBtn=$("#logoutBtn");
@@ -3356,43 +3452,60 @@
         activateTab("edit-booking",{scroll:true,writeHash:true});
         openBookingEdit(id);
       }else if(kind==="customer"){
-        activateTab("customers",{scroll:true,writeHash:true});
-        state.selectedCustomerKey=id; renderCustomerDetail((state.data&&state.data.customer_history)||[]);
+        setActiveCustomer(id);
       }
     });
+    const debouncedOverviewRender=debounceUi(()=>render({tab:"overview"}),120);
     ["#eventsSort","#bookingsSort"].forEach(sel=>{
       const el=$(sel);
-      if(el) el.addEventListener("change",()=>render());
+      if(el) el.addEventListener("change",()=>render({tab:"overview"}));
     });
     ["#eventsSearch","#bookingsSearch"].forEach(sel=>{
       const el=$(sel);
-      if(el) el.addEventListener("input",()=>render());
+      if(el) el.addEventListener("input",debouncedOverviewRender);
     });
     document.addEventListener("click", ev=>{
       const btn=ev.target.closest("[data-action-filter]");
       if(!btn) return;
       state.actionFilter=btn.getAttribute("data-action-filter")||"all";
-      render();
+      render({tab:"overview"});
     });
+    const debouncedActionSearchRender=debounceUi(()=>{
+      if(activeTabId()!=="overview") return;
+      const beforeEl=document.activeElement;
+      const hadFocus=!!(beforeEl && beforeEl.id==="actionSearch");
+      const selStart=hadFocus && typeof beforeEl.selectionStart==="number" ? beforeEl.selectionStart : null;
+      const selEnd=hadFocus && typeof beforeEl.selectionEnd==="number" ? beforeEl.selectionEnd : null;
+      render({tab:"overview"});
+      if(hadFocus){
+        const el=$("#actionSearch");
+        if(el){
+          el.focus();
+          const n=el.value.length;
+          const s=selStart===null ? n : Math.min(selStart, n);
+          const e=selEnd===null ? s : Math.min(selEnd, n);
+          try{ el.setSelectionRange(s,e); }catch(_){}
+        }
+      }
+    },120);
     document.addEventListener("input", ev=>{
       if(ev.target && ev.target.id==="actionSearch"){
         state.actionSearch=ev.target.value||"";
-        render();
-        const el=$("#actionSearch");
-        if(el){ el.focus(); const n=el.value.length; try{ el.setSelectionRange(n,n); }catch(_){} }
+        debouncedActionSearchRender();
       }
     });
     [["reportRange","reportRange"],["reportStart","reportStart"],["reportEnd","reportEnd"],["reportStatusMode","reportStatusMode"]].forEach(([id,key])=>{
       const el=$("#"+id);
       if(!el) return;
-      el.addEventListener("change",()=>{ state[key]=el.value||""; render(); });
-      el.addEventListener("input",()=>{ state[key]=el.value||""; render(); });
+      el.addEventListener("change",()=>{ state[key]=el.value||""; render({tab:"reports"}); });
+      el.addEventListener("input",()=>{ state[key]=el.value||""; render({tab:"reports"}); });
     });
 
+    const debouncedPricingRender=debounceUi(()=>render({tab:"pricing"}),120);
     [["pricingEventFilter","pricingEventFilter"],["pricingSearch","pricingSearch"],["pricingScope","pricingScope"]].forEach(([id,key])=>{
       const el=$("#"+id);
       if(!el) return;
-      el.addEventListener(id==="pricingSearch" ? "input" : "change",()=>{ state[key]=el.value||""; render(); });
+      el.addEventListener(id==="pricingSearch" ? "input" : "change",()=>{ state[key]=el.value||""; if(id==="pricingSearch") debouncedPricingRender(); else render({tab:"pricing"}); });
     });
     [["actionLoadMoreBtn","actionLimit",40],["eventsLoadMoreBtn","eventLimit",50],["bookingsLoadMoreBtn","bookingLimit",50],["pricingLoadMoreBtn","pricingLimit",120],["eventControlLoadMoreBtn","eventControlLimit",30]].forEach(([id,key,step])=>{
       const el=$("#"+id);
@@ -3582,7 +3695,8 @@
     });
 
     const customerSearch=$("#customerSearch");
-    if(customerSearch) customerSearch.addEventListener("input",()=>render());
+    const debouncedCustomerRender=debounceUi(()=>render({tab:"customers"}),120);
+    if(customerSearch) customerSearch.addEventListener("input",debouncedCustomerRender);
     document.addEventListener("click",ev=>{
       const btn=ev.target.closest("[data-customer-key]");
       if(!btn) return;

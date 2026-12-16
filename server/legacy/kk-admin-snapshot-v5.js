@@ -416,11 +416,12 @@ function snapshotEnvelopeDiagnostics(body) {
   };
 }
 
-async function respondWithDirectSheetFallback(res, action, frontendSheetId, sheetIdSource, trigger, startedAt, scriptUrl, apiKey) {
+async function respondWithDirectSheetFallback(res, action, frontendSheetId, sheetIdSource, trigger, startedAt, scriptUrl, apiKey, options = {}) {
   const fallbackStartedAt = Date.now();
   try {
     const failureClass = String(trigger && (trigger.upstream_failure_class || trigger.code) || '');
     const primaryRead = !!(trigger && trigger.primary_read);
+    const forceFresh = !!(options && options.fresh);
     const skipWriteProbe = isDeterministicUpstreamFailure(failureClass) || !looksLikeAppsScriptUrl(scriptUrl) || !apiKey;
     const cachedWriteHealth = skipWriteProbe ? null : activeWriteHealthCache(scriptUrl, frontendSheetId);
     const writeHealthPromise = skipWriteProbe
@@ -431,7 +432,7 @@ async function respondWithDirectSheetFallback(res, action, frontendSheetId, shee
             .then(result => stabilizeWriteHealth(scriptUrl, frontendSheetId, result))
             .then(result => rememberWriteHealth(scriptUrl, frontendSheetId, result)));
     const [snapshot, writePathHealth] = await Promise.all([
-      AdminSheetFallback.buildSnapshot({ sheetId: frontendSheetId }),
+      AdminSheetFallback.buildSnapshot({ sheetId: frontendSheetId, cache: !forceFresh }),
       writeHealthPromise
     ]);
     const writeActionsEnabled = !!(writePathHealth && writePathHealth.ok);
@@ -633,6 +634,11 @@ async function handleSnapshot(req, res, payload, action) {
   const sheetIdSource = envSheetId ? 'env' : 'default-fallback';
   const readMode = adminReadMode(process.env);
 
+  const forceFresh = !!(
+    (payload && (payload.fresh === true || payload.fresh === 1 || payload.fresh === '1')) ||
+    (req.method === 'GET' && new URL(req.url || '/api/kk-admin', 'http://localhost').searchParams.get('fresh') === '1')
+  );
+
   if (readMode === DEFAULT_READ_MODE) {
     return respondWithDirectSheetFallback(res, action, frontendSheetId, sheetIdSource, {
       code: 'DIRECT_SHEET_PRIMARY',
@@ -642,7 +648,7 @@ async function handleSnapshot(req, res, payload, action) {
       upstream_status: 0,
       upstream_ms: 0,
       primary_read: true
-    }, Date.now(), scriptUrl, apiKey);
+    }, Date.now(), scriptUrl, apiKey, { fresh: forceFresh });
   }
 
   if (!scriptUrl || !apiKey) {
@@ -680,7 +686,7 @@ async function handleSnapshot(req, res, payload, action) {
       upstream_ms: 0,
       circuit_open: true,
       circuit_retry_after_ms: circuit.retry_after_ms
-    }, startedAt, scriptUrl, apiKey);
+    }, startedAt, scriptUrl, apiKey, { fresh: forceFresh });
   }
 
   let upstream;
@@ -700,7 +706,7 @@ async function handleSnapshot(req, res, payload, action) {
         ? 'Apps Script request timed out for snapshot. The proxy waited up to ' + String(SNAPSHOT_UPSTREAM_TIMEOUT_MS) + ' ms.'
         : (err && err.message ? err.message : String(err)),
       upstream_ms: Date.now() - startedAt
-    }, startedAt, scriptUrl, apiKey);
+    }, startedAt, scriptUrl, apiKey, { fresh: forceFresh });
   }
 
   const elapsed = Date.now() - startedAt;
@@ -729,7 +735,7 @@ async function handleSnapshot(req, res, payload, action) {
         upstream_status: Number(upstream.status || 0),
         suggestion: failure.suggestion || '',
         upstream_ms: elapsed
-      }, startedAt, scriptUrl, apiKey);
+      }, startedAt, scriptUrl, apiKey, { fresh: forceFresh });
     }
     return json(res, 502, {
       ok: false,
@@ -753,7 +759,7 @@ async function handleSnapshot(req, res, payload, action) {
         error: data && data.error ? String(data.error) : 'Apps Script snapshot request failed',
         upstream_status: upstreamStatus,
         upstream_ms: elapsed
-      }, startedAt, scriptUrl, apiKey);
+      }, startedAt, scriptUrl, apiKey, { fresh: forceFresh });
     }
     return json(res, upstream.ok ? 502 : upstream.status, {
       ok: false,

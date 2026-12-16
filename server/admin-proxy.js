@@ -6,6 +6,7 @@ const SnapshotHealth = require("../admin/snapshot-health.js");
 const UpstreamResponse = require("../server/upstream-response.js");
 const DirectWriterPhase1 = require("./admin-direct-writer-phase1.js");
 const CorePrivacy = require("./core-sheet-private-reader.js");
+const AdminSheetFallback = require("./admin-sheet-fallback.js");
 const KK_APP_VERSION = SnapshotHealth.VERSION;
 const DEFAULT_SHEET_ID = "12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU";
 
@@ -366,6 +367,9 @@ module.exports = async function handler(req, res) {
       try {
         directResult = await DirectWriterPhase1.tryExecute(payload, { env: process.env, fetchImpl: global.fetch });
       } catch (err) {
+        if (typeof AdminSheetFallback.clearSnapshotCache === "function") {
+          AdminSheetFallback.clearSnapshotCache();
+        }
         res.setHeader("X-KK-Admin-Write-Transport", "DIRECT_GOOGLE_SHEETS");
         res.setHeader("X-KK-Admin-Direct-No-Fallback", "TRUE");
         const code = String(err && err.code || "DIRECT_PHASE1_WRITE_FAILED");
@@ -393,6 +397,9 @@ module.exports = async function handler(req, res) {
           transport: 'direct-google-sheets',
           status: Number(directResult.status || 200)
         });
+        if (typeof AdminSheetFallback.clearSnapshotCache === "function") {
+          AdminSheetFallback.clearSnapshotCache();
+        }
         return json(res, Number(directResult.status || 200), directResult.body);
       }
       res.setHeader("X-KK-Admin-Write-Transport", "LEGACY_APPS_SCRIPT");
@@ -496,6 +503,11 @@ module.exports = async function handler(req, res) {
       const confirmed = !!(data && data.ok && upstream.ok);
       const explicitBusinessReject = !!(upstream.ok && data && data.ok === false && !data.upstream_failure_class);
       const uncertain = !confirmed && !explicitBusinessReject;
+      if (confirmed || uncertain) {
+        if (typeof AdminSheetFallback.clearSnapshotCache === "function") {
+          AdminSheetFallback.clearSnapshotCache();
+        }
+      }
       logMutation(confirmed ? 'completed' : (uncertain ? 'uncertain' : 'rejected'), {
         action: String(payload.action || ''),
         request_id: String(payload.request_id || ''),
@@ -517,6 +529,9 @@ module.exports = async function handler(req, res) {
       ? "Apps Script request timed out for action " + action + ". The proxy waited up to " + String(timeoutMs) + " ms. The outcome may be uncertain; do not retry a mutation until readback confirms whether it committed."
       : (err && err.message ? err.message : String(err));
     if (!isReadOnlyAction(action)) {
+      if (typeof AdminSheetFallback.clearSnapshotCache === "function") {
+        AdminSheetFallback.clearSnapshotCache();
+      }
       logMutation('uncertain', {
         action,
         request_id: String(payload && payload.request_id || ''),
