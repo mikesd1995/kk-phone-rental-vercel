@@ -19,7 +19,7 @@ test('AG-17 Storefront Next-14d quick-filter sits outside sticky shell, fixes 39
   const headingIdx = html.indexOf('class="v3-events-heading"');
   assert.ok(shellIdx > 0 && quickIdx > shellIdx && headingIdx > quickIdx, 'quick-filter row must sit between browse-controls-shell and events heading');
   assert.match(html, /id="soon-filter-btn"[^>]*aria-pressed="false"/);
-  assert.match(html, /kk-storefront-polish-20261209\.css\?v=20261216-ag21/);
+  assert.match(html, /kk-storefront-polish-20261209\.css\?v=20261216-ag\d+/);
   assert.match(html, /script\.js\?v=first-visit-terms-20261111-phase2-ux-pro-20261216-ag21/);
 
   // Script supports ?soon=1, ?filter=soon, composable filtering, clearBrowseFilters reset, and TH/EN labels

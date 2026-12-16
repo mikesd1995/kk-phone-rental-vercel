@@ -2060,4 +2060,200 @@ html .v3-header .header-portal-btn:focus-visible{
   }
 }
 
+/* ==========================================================================
+   14. AG-28 Typography, Sizing, EN Filter Balance & Dark Mode Contrast Polish
+   ========================================================================== */
+html .v3-events-heading > div > span,
+html .kk-journey-kicker,
+html .kk-booking-agreement-kicker{
+  font-size:12px!important;
+  letter-spacing:.08em!important;
+  line-height:1.4!important;
+}
+html .event-search-count,
+html .update-note,
+html footer .trust-note{
+  font-size:12px!important;
+  line-height:1.5!important;
+}
+html .kk-benefit-grid > div{
+  font-size:12.5px!important;
+  line-height:1.35!important;
+}
+html .status-filter-bar .filter-btn{
+  font-size:13px!important;
+}
+html .poster-grid .concert-card .status-badge{
+  font-size:12px!important;
+  line-height:1.25!important;
+  padding:4px 10px!important;
+}
+html .poster-grid .concert-card .pi-date{
+  font-size:12.5px!important;
+  line-height:1.35!important;
+}
+html .poster-grid .concert-card .pi-venue{
+  font-size:12.5px!important;
+  line-height:1.4!important;
+}
+html .poster-grid .concert-card .pi-avail{
+  font-size:12.5px!important;
+  line-height:1.35!important;
+}
+html .poster-grid .concert-card .pi-price{
+  font-size:14.5px!important;
+  font-variant-numeric:tabular-nums!important;
+}
+html .overlay .ph-price span{
+  font-size:12.5px!important;
+}
+html .overlay .kk-lens-label{
+  font-size:12px!important;
+}
+html .overlay .kk-lens-chip{
+  font-size:12.5px!important;
+}
+html .overlay .kk-lens-chip-delta{
+  font-size:11.5px!important;
+}
+html .overlay .book-pill{
+  font-size:13.5px!important;
+}
+/* Dark-mode header, theme toggle, language switch, and filter controls contrast */
+html[data-theme="dark"] .v3-header .header-portal-btn:not(.is-line-login):not(.is-signed-in),
+html[data-theme="dark"] .v3-header .header-faq-btn,
+html[data-theme="dark"] .v3-header .theme-toggle,
+html[data-theme="dark"] .v3-header .language-switch{
+  background:rgba(15,33,56,.94)!important;
+  border-color:rgba(148,163,184,.28)!important;
+  color:#e2e8f0!important;
+}
+html[data-theme="dark"] .v3-header .language-switch .lang-btn{
+  color:#94a3b8!important;
+}
+html[data-theme="dark"] .v3-header .language-switch .lang-btn.active{
+  background:#2563eb!important;
+  color:#ffffff!important;
+}
+html[data-theme="dark"] .status-filter-bar .month-select,
+html[data-theme="dark"] .status-filter-bar .filter-btn:not(.active){
+  background:#11233c!important;
+  border-color:rgba(148,163,184,.28)!important;
+  color:#dbe7f5!important;
+}
+html[data-theme="dark"] .status-filter-bar .filter-btn.active{
+  background:#2563eb!important;
+  border-color:#3b82f6!important;
+  color:#ffffff!important;
+}
+html[data-theme="dark"] .event-search{
+  background:#0f2138!important;
+  border-color:rgba(148,163,184,.28)!important;
+  color:#f1f5f9!important;
+}
+/* Desktop hero CTA single-row balance on Light & Dark */
+@media(min-width:960px){
+  html .kk-mock-hero .v3-hero-actions{
+    display:flex!important;
+    flex-wrap:wrap!important;
+    align-items:center!important;
+    gap:10px!important;
+  }
+  html .kk-mock-hero .v3-hero-actions .v3-primary,
+  html .kk-mock-hero .v3-hero-actions .v3-secondary,
+  html .kk-mock-hero .v3-hero-actions .v3-line-login{
+    min-height:48px!important;
+    padding:0 18px!important;
+    font-size:14px!important;
+    white-space:nowrap!important;
+  }
+}
+/* Mobile readable Thai/EN typography + zero EN filter truncation */
+@media(max-width:700px){
+  html .kk-mock-hero .v3-eyebrow{
+    font-size:12px!important;
+    line-height:1.3!important;
+  }
+  html .kk-mock-hero .v3-hero-copy > p{
+    font-size:13px!important;
+    line-height:1.48!important;
+    -webkit-line-clamp:3!important;
+  }
+  html .kk-mock-hero .v3-hero-actions .v3-primary,
+  html .kk-mock-hero .v3-hero-actions .v3-line-login,
+  html .kk-mock-hero .v3-hero-actions .v3-secondary{
+    font-size:12px!important;
+    padding:0 8px!important;
+  }
+  html .kk-benefit-grid > div{
+    font-size:11.5px!important;
+    line-height:1.28!important;
+    padding:5px 6px!important;
+  }
+  html .poster-grid .concert-card .status-badge{
+    font-size:11px!important;
+    padding:3px 8px!important;
+  }
+  html .poster-grid .concert-card .pi-date,
+  html .poster-grid .concert-card .pi-venue,
+  html .poster-grid .concert-card .pi-avail{
+    font-size:12px!important;
+  }
+  html .poster-grid .concert-card .pi-price{
+    font-size:13.5px!important;
+  }
+  html .status-filter-bar .filter-btn{
+    font-size:12px!important;
+    padding-inline:6px!important;
+  }
+  html[lang="en"] .status-filter-bar{
+    grid-template-columns:minmax(108px,32fr) minmax(72px,24fr) minmax(76px,25fr) minmax(56px,19fr)!important;
+    gap:4px!important;
+  }
+  html[lang="en"] .status-filter-bar .filter-btn{
+    font-size:11.5px!important;
+    padding-inline:4px!important;
+    letter-spacing:-.015em!important;
+  }
+  html .modal-footer-actions .modal-share,
+  html .modal-footer-actions .modal-cal,
+  html .modal-footer-actions .modal-close{
+    font-size:13px!important;
+    white-space:nowrap!important;
+    padding:0 12px!important;
+  }
+  html .overlay .book-pill{
+    font-size:13px!important;
+  }
+}
+@media(max-width:360px){
+  html .kk-mock-hero .v3-eyebrow{
+    font-size:10.5px!important;
+    line-height:1.15!important;
+  }
+  html .kk-mock-hero .v3-hero-copy > p{
+    font-size:11px!important;
+    line-height:1.2!important;
+    -webkit-line-clamp:2!important;
+  }
+  html .kk-mock-hero .v3-hero-actions .v3-primary,
+  html .kk-mock-hero .v3-hero-actions .v3-line-login,
+  html .kk-mock-hero .v3-hero-actions .v3-secondary{
+    font-size:11px!important;
+    padding:0 5px!important;
+  }
+  html .kk-benefit-grid > div{
+    font-size:10.5px!important;
+    line-height:1.15!important;
+    padding:2px 4px!important;
+  }
+  html .status-filter-bar .filter-btn{
+    font-size:11.5px!important;
+  }
+  html[lang="en"] .status-filter-bar{
+    grid-template-columns:minmax(0,32fr) minmax(0,24fr) minmax(0,25fr) minmax(0,19fr)!important;
+    gap:4px!important;
+  }
+}
+
 

@@ -2182,13 +2182,43 @@ function kkPrivateCoreCachePut_(cacheKey, data, ttlSec) {
   } catch (_) {}
 }
 
-function kkPrivateCoreCacheInvalidate_() {
+const KK_PRIVATE_CORE_ACTION_INVALIDATION_ = Object.freeze({
+  createBooking: ['10_Admin_Health_Check', '11_Customer_Stats', '_Rental_Dashboard_Data'],
+  updateBooking: ['10_Admin_Health_Check', '11_Customer_Stats', '_Rental_Dashboard_Data'],
+  createBookingDriveFolder: ['10_Admin_Health_Check'],
+  cleanupExpiredDriveFolders: ['10_Admin_Health_Check'],
+  createLineBookingPending: ['10_Admin_Health_Check', '11_Customer_Stats'],
+  decideLineBookingPending: ['10_Admin_Health_Check', '11_Customer_Stats', '_Rental_Dashboard_Data'],
+  acceptLineBookingTerms: ['10_Admin_Health_Check'],
+  createEvent: ['01_Events', '04_Event_Overrides', '18_Event_Visibility_Locks', '10_Admin_Health_Check', '_Rental_Dashboard_Data'],
+  updateEvent: ['01_Events', '04_Event_Overrides', '18_Event_Visibility_Locks', '10_Admin_Health_Check', '_Rental_Dashboard_Data'],
+  bulkSetEventPackageVisibility: ['01_Events', '04_Event_Overrides', '18_Event_Visibility_Locks', '10_Admin_Health_Check'],
+  uploadPoster: ['10_Admin_Health_Check'],
+  upsertEventOverride: ['04_Event_Overrides', '10_Admin_Health_Check'],
+  createPackage: ['03_Packages', '10_Admin_Health_Check'],
+  updatePackage: ['03_Packages', '10_Admin_Health_Check'],
+  addAssets: ['02_Assets', 'Model_Master', '10_Admin_Health_Check'],
+  updateAsset: ['02_Assets', 'Model_Master', '10_Admin_Health_Check'],
+  deleteAsset: ['02_Assets', 'Model_Master', '10_Admin_Health_Check'],
+  updateAccessoryStock: ['10_Admin_Health_Check']
+});
+const KK_PRIVATE_CORE_READ_ONLY_ACTIONS_ = Object.freeze([
+  'snapshot', 'phase1Health', 'privateCoreRead', 'privateCoreReadBatch', 'listAccessories',
+  'lineNativeConsentReadiness', 'lineOwnerOutboxReadiness', 'lineInitialOutboxReadiness'
+]);
+
+function kkPrivateCoreCacheInvalidate_(action) {
   if (typeof CacheService === 'undefined' || !CacheService || typeof CacheService.getScriptCache !== 'function') return;
   try {
     const boundId = String(PropertiesService.getScriptProperties().getProperty('KK_CANONICAL_WORKBOOK_ID') || '').trim();
     if (!boundId) return;
+    const act = String(action || '').trim();
+    const targetSheets = (act && Object.prototype.hasOwnProperty.call(KK_PRIVATE_CORE_ACTION_INVALIDATION_, act))
+      ? KK_PRIVATE_CORE_ACTION_INVALIDATION_[act]
+      : Object.keys(KK_PRIVATE_CORE_CACHEABLE_SHEETS_);
     const keys = [];
-    Object.keys(KK_PRIVATE_CORE_CACHEABLE_SHEETS_).forEach(function (sheetName) {
+    targetSheets.forEach(function (sheetName) {
+      if (!Object.prototype.hasOwnProperty.call(KK_PRIVATE_CORE_CACHEABLE_SHEETS_, sheetName)) return;
       const ranges = KK_PRIVATE_CORE_READ_ALLOWLIST[sheetName] || [];
       ranges.forEach(function (r) {
         keys.push(kkPrivateCoreCacheKey_(boundId, sheetName, r) + ':m');
@@ -2421,11 +2451,14 @@ function doPost(e) {
         booking_id: result.booking_id, outbox_id: result.outbox_id, outbox_state: result.outbox_state
       }, startedAt);
     } else if (action && action !== 'snapshot' && action !== 'phase1Health' && action !== 'listAccessories' && action !== 'privateCoreReadBatch' && action !== 'privateCoreRead') kkAuditLog_(action, payload, result, startedAt);
-    if (action && typeof kkPrivateCoreCacheInvalidate_ === 'function' && ['snapshot', 'phase1Health', 'privateCoreRead', 'privateCoreReadBatch', 'listAccessories', 'lineNativeConsentReadiness', 'lineOwnerOutboxReadiness', 'lineInitialOutboxReadiness'].indexOf(action) < 0) {
-      kkPrivateCoreCacheInvalidate_();
+    if (action && typeof kkPrivateCoreCacheInvalidate_ === 'function' && KK_PRIVATE_CORE_READ_ONLY_ACTIONS_.indexOf(action) < 0) {
+      kkPrivateCoreCacheInvalidate_(action);
     }
     return kkApiJson_(kkApiOk_(Object.assign({ admin_api_version: KK_ADMIN_VERSION }, result || {})));
   } catch (err) {
+    if (keyOk && action && typeof kkPrivateCoreCacheInvalidate_ === 'function' && KK_PRIVATE_CORE_READ_ONLY_ACTIONS_.indexOf(action) < 0) {
+      kkPrivateCoreCacheInvalidate_(action);
+    }
     if (isInitialAction()) {
       const safeError=new Error('LINE_INITIAL_OUTBOX_ACTION_FAILED');
       if(keyOk)kkErrorLog_(action,{booking_id:String(payload.booking_id||'').trim()},safeError,startedAt);

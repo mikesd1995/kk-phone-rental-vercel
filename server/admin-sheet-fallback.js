@@ -10,7 +10,7 @@ const BookingLifecycleShadow = require('./kk-booking-lifecycle-shadow.js');
 const BookingHandoverSafety=require('./kk-booking-handover-safety.js');
 const FALLBACK_VERSION = 'admin-direct-sheet-readonly-fallback-v3.1';
 const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
-const FALLBACK_CACHE_TTL_MS = 2000;
+const FALLBACK_CACHE_TTL_MS = 15000;
 // A credential-rotation-safe cache must not retain unlimited historical PII snapshots.
 const MAX_SNAPSHOT_CACHE_ENTRIES = 64;
 const snapshotCache = new Map();
