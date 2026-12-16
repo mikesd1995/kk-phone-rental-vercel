@@ -1876,7 +1876,11 @@ html .v3-header .header-portal-btn:focus-visible{
   }
   html .kk-mock-hero .v3-hero-actions{
     display:grid!important;
-    grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,.85fr)!important;
+    grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,.85fr)!important;
+    width:calc(100vw - 48px)!important;
+    max-width:460px!important;
+    position:relative!important;
+    z-index:2!important;
     gap:6px!important;
     margin-top:10px!important;
   }
@@ -1951,9 +1955,13 @@ html .v3-header .header-portal-btn:focus-visible{
     margin:0 0 5px!important;
   }
   html .v3-hero.kk-mock-hero .v3-hero-actions{
-    grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,.8fr)!important;
+    grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.85fr)!important;
+    width:calc(100vw - 40px)!important;
+    max-width:280px!important;
+    position:relative!important;
+    z-index:2!important;
     margin-top:5px!important;
-    gap:4px!important;
+    gap:5px!important;
   }
   html .v3-hero.kk-mock-hero .v3-hero-actions .v3-primary,
   html .v3-hero.kk-mock-hero .v3-hero-actions .v3-line-login,
