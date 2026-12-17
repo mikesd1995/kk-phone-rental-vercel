@@ -2255,5 +2255,64 @@ html[data-theme="dark"] .event-search{
     gap:4px!important;
   }
 }
+/* Event Modal collapsible lens & seat selection guide (Light + Dark, >=44px tap target) */
+html .overlay .kk-lens-guide{
+  margin:10px 0 12px;
+  border:1px solid rgba(15,23,42,.12);
+  border-radius:12px;
+  background:rgba(241,245,249,.75);
+  overflow:hidden;
+}
+html .overlay .kk-lens-guide-summary{
+  list-style:none;
+  cursor:pointer;
+  min-height:44px;
+  padding:10px 14px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  font-size:13px;
+  font-weight:600;
+  color:#0f172a;
+}
+html .overlay .kk-lens-guide-summary::-webkit-details-marker{display:none;}
+html .overlay .kk-lens-guide-summary::after{
+  content:"▾";
+  font-size:12px;
+  opacity:.7;
+  transition:transform .18s ease;
+}
+html .overlay .kk-lens-guide[open] .kk-lens-guide-summary::after{
+  transform:rotate(180deg);
+}
+html .overlay .kk-lens-guide-body{
+  padding:0 14px 12px;
+  font-size:12.5px;
+  line-height:1.5;
+  color:#334155;
+}
+html .overlay .kk-lens-guide-body ul{
+  margin:0 0 8px;
+  padding-left:18px;
+}
+html .overlay .kk-lens-guide-body li{margin:3px 0;}
+html .overlay .kk-lens-guide-link{
+  display:inline-flex;
+  align-items:center;
+  min-height:36px;
+  font-size:12.5px;
+  font-weight:600;
+  color:#1d4ed8;
+  text-decoration:none;
+}
+html .overlay .kk-lens-guide-link:hover{text-decoration:underline;}
+html[data-theme="dark"] .overlay .kk-lens-guide{
+  border-color:rgba(148,163,184,.24);
+  background:rgba(15,33,56,.78);
+}
+html[data-theme="dark"] .overlay .kk-lens-guide-summary{color:#f1f5f9;}
+html[data-theme="dark"] .overlay .kk-lens-guide-body{color:#cbd5e1;}
+html[data-theme="dark"] .overlay .kk-lens-guide-link{color:#60a5fa;}
+
 
 

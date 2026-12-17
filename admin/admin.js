@@ -4190,6 +4190,34 @@
         showNotice("เปิดหน้าต่างคัดลอกเช็กลิสต์แล้ว (คัดลอกด้วยตนเองได้เลย)");
       }
     });
+    const todayCopyReviewPromptBtn=$("#todayCopyReviewPromptBtn");
+    let todayReviewResetTimer=null;
+    if(todayCopyReviewPromptBtn) todayCopyReviewPromptBtn.addEventListener("click", async()=>{
+      const reviewMsg=[
+        "ขอบคุณที่ใช้บริการ KK Phone Rental นะครับ 💙",
+        "ไฟล์รูป/วิดีโอ 4K ใน Google Drive จะเก็บไว้ให้ 30 วัน แนะนำกดดาวน์โหลดลงเครื่องเก็บไว้ได้เลยครับ (หรือเช็กลิงก์คิวได้ที่ https://kk-phone-rental.vercel.app/portal/)",
+        "",
+        "🎁 พิเศษสำหรับลูกค้าเก่า: เพียงรีวิวพร้อมติดแท็ก #รีวิวkkphone บน X รับส่วนลด 100฿ สำหรับการเช่าคอนเสิร์ตรอบถัดไปทันทีครับ!"
+      ].join("\n");
+      let copied=false;
+      try{
+        if(navigator.clipboard && navigator.clipboard.writeText){
+          await navigator.clipboard.writeText(reviewMsg);
+          copied=true;
+        }
+      }catch(_){}
+      if(!copied){
+        try{ window.prompt("คัดลอกข้อความส่ง Drive + ขอรีวิวลด 100฿", reviewMsg); }catch(_){}
+      }
+      if(copied){
+        todayCopyReviewPromptBtn.textContent="คัดลอกแล้ว ✓";
+        if(todayReviewResetTimer) clearTimeout(todayReviewResetTimer);
+        todayReviewResetTimer=setTimeout(()=>{ todayReviewResetTimer=null; if(todayCopyReviewPromptBtn) todayCopyReviewPromptBtn.textContent="คัดลอกขอรีวิว -100฿"; }, 1800);
+        showNotice("คัดลอกข้อความส่ง Drive + ขอรีวิวลด 100฿ แล้ว (฿0 ไม่ใช้โควต้า LINE)");
+      }else{
+        showNotice("เปิดหน้าต่างคัดลอกข้อความขอรีวิวแล้ว");
+      }
+    });
     const todayDigestBtn=$("#todaySendLineDigestBtn");
     if(todayDigestBtn) todayDigestBtn.addEventListener("click", async()=>{
       const mode=["today","tomorrow","month"].includes(state.todayMode) ? state.todayMode : "today";
