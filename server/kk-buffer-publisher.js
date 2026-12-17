@@ -33,7 +33,7 @@ async function request(url, init, { env, fetchImpl }, operation) {
       signal: AbortSignal.timeout(10000),
       headers: { ...init.headers, Authorization: 'Bearer ' + env.BUFFER_API_KEY }
     });
-    body = await res.json();
+    if (res.ok) body = await res.json();
   } catch (_) {
     throw failure('BUFFER_RESPONSE_UNCONFIRMED', 'Buffer ' + operation + ': request or response unavailable');
   }
@@ -119,13 +119,15 @@ async function uploadPng(pngBuffer, organizationId, context) {
   return asset.id;
 }
 
-function confirmedPost(post, assetId) {
+function confirmedPost(post, assetId, channel) {
   if (!post || post.status !== 'sent') return null;
-  const match = /^https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/(?:KK_PhoneRental|i\/web)\/status\/(\d+)(?:[/?#].*)?$/i.exec(text(post.externalLink));
+  const match = /^https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/([a-z0-9_]+|i\/web)\/status\/(\d+)(?:[/?#].*)?$/i.exec(text(post.externalLink));
   if (!match) return null;
+  const handle = text(channel.name).replace(/^@/, '');
+  if (/^[a-z0-9_]+$/i.test(handle) && match[1] !== 'i/web' && match[1].toLowerCase() !== handle.toLowerCase()) return null;
   return {
     ok: true, provider: 'buffer', buffer_post_id: post.id,
-    post_id: match[1], post_url: 'https://x.com/KK_PhoneRental/status/' + match[1],
+    post_id: match[2], post_url: 'https://x.com/' + match[1] + '/status/' + match[2],
     media_attached: Boolean(assetId), media_fallback_reason: ''
   };
 }
@@ -157,7 +159,7 @@ async function publishViaBuffer({ caption, pngBuffer, env = process.env, fetchIm
       if (post && post.status === 'error') {
         throw failure('BUFFER_DELIVERY_FAILED', 'Buffer delivery: ' + safeMessage(post.error && post.error.message || 'publishing failed', env));
       }
-      const receipt = confirmedPost(post, assetId);
+      const receipt = confirmedPost(post, assetId, channel);
       if (receipt) return receipt;
       if (attempt === 2) break;
       await sleep(1500 * (attempt + 1));
@@ -175,4 +177,43 @@ async function publishViaBuffer({ caption, pngBuffer, env = process.env, fetchIm
   }
 }
 
-module.exports = { resolveChannel, publishViaBuffer };
+// Persist a non-expiring reconciliation fence before a potentially irreversible
+// createPost. If the invocation dies, the normal five-minute lease must not
+// permit a second mutation. Only a definitive rejection or confirmed X receipt clears it.
+function createReceiptGuard(store, claimed, env) {
+  let dispatched = false;
+  let postId = null;
+  async function persistFence() {
+    const saved = await store.updateById(claimed.id, {
+      meta: { ...claimed.meta, buffer_reconciliation_required: true, buffer_post_id: postId }
+    });
+    if (!saved) throw failure('BUFFER_FENCE_WRITE_FAILED', 'Could not persist Buffer receipt fence');
+  }
+  return {
+    hooks: env.BUFFER_API_KEY ? {
+      async onBufferDispatch() {
+        dispatched = true;
+        await persistFence();
+      },
+      async onBufferReceipt(id) {
+        postId = id;
+        await persistFence();
+      }
+    } : {},
+    failureMeta(error) {
+      if (!dispatched && !error.buffer_reconciliation_required) return {};
+      return {
+        buffer_reconciliation_required: !error.buffer_definitive_failure,
+        buffer_post_id: error.buffer_post_id || postId
+      };
+    },
+    successMeta(pub) {
+      return pub.provider === 'buffer' ? {
+        buffer_reconciliation_required: false,
+        buffer_post_id: pub.buffer_post_id
+      } : {};
+    }
+  };
+}
+
+module.exports = { resolveChannel, publishViaBuffer, createReceiptGuard };
