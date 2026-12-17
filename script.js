@@ -1415,13 +1415,51 @@ function cardPriceText(c){
 function hasBrowseFilters(){
   return currentSearch!=="" || currentMonth!=="all" || currentFilter!=="all" || (typeof soonOnly!=="undefined" && soonOnly);
 }
+function updateVenueQuickChips(list){
+  var wrap=document.getElementById("kk-venue-chips");
+  if(!wrap)return 0;
+  var defs=[
+    {key:"impact",th:"IMPACT",en:"IMPACT",re:/impact|อิมแพ็ค/i},
+    {key:"thunder",th:"Thunder Dome",en:"Thunder Dome",re:/thunder\s*dome|ธันเดอร์/i},
+    {key:"rajamangala",th:"ราชมังฯ",en:"Rajamangala",re:/rajamangala|ราชมัง/i},
+    {key:"uob live",th:"UOB LIVE",en:"UOB LIVE",re:/uob\s*live/i},
+    {key:"union hall",th:"Union Hall",en:"Union Hall",re:/union\s*hall|ยูเนี่ยน/i}
+  ];
+  var activeQ=normalizeSearchText(currentSearch);
+  var found=[];
+  defs.forEach(function(d){
+    var cnt=list.filter(function(c){return d.re.test(String(c.venue||"")+" "+String(c.name||""));}).length;
+    if(cnt>0) found.push({key:d.key,label:(currentLang==="en"?d.en:d.th),count:cnt});
+  });
+  found.sort(function(a,b){return b.count-a.count;});
+  var top=found.slice(0,3);
+  wrap.textContent="";
+  top.forEach(function(v){
+    var b=document.createElement("button");
+    b.type="button";
+    b.className="kk-venue-chip"+(activeQ===v.key?" active":"");
+    b.setAttribute("aria-pressed",activeQ===v.key?"true":"false");
+    b.textContent="📍 "+v.label+" ("+v.count+")";
+    b.addEventListener("click",function(){
+      var next=(normalizeSearchText(currentSearch)===v.key)?"":v.key;
+      currentSearch=next;
+      var input=document.getElementById("event-search");
+      if(input)input.value=next;
+      if(typeof render==="function")render();
+    });
+    wrap.appendChild(b);
+  });
+  return top.length;
+}
 function updateSoonQuickFilter(concerts){
   var row=document.getElementById("kk-quick-filter-row");
   var btn=document.getElementById("soon-filter-btn");
   if(!row||!btn)return;
   var list=Array.isArray(concerts)?concerts.filter(isFuture):[];
   var soonCount=list.filter(isSoon).length;
-  row.hidden=(soonCount===0 && !soonOnly);
+  var venueChipCount=updateVenueQuickChips(list);
+  row.hidden=(soonCount===0 && !soonOnly && venueChipCount===0);
+  btn.hidden=(soonCount===0 && !soonOnly);
   btn.classList.toggle("active",!!soonOnly);
   btn.setAttribute("aria-pressed",soonOnly?"true":"false");
   btn.textContent="⚡ "+(soonCount>0?tr("filter_soon_count",{count:soonCount}):tr("filter_soon"));

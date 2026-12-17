@@ -1,0 +1,65 @@
+name: KK Production Health Watch
+
+on:
+  schedule:
+    - cron: '30 1 * * *' # 08:30 ICT daily (฿0 GitHub Actions)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health-watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe KK Phone Rental Production Endpoints
+        id: probe
+        env:
+          SITE_ORIGIN: https://kk-phone-rental.vercel.app
+          TELEGRAM_TOKEN: ${{ secrets.KK_TELEGRAM_BOT_TOKEN }}
+          OWNER_CHAT_ID: ${{ secrets.KK_OWNER_TELEGRAM_CHAT_ID }}
+        run: |
+          node - << 'EOF'
+          'use strict';
+          const origin = process.env.SITE_ORIGIN || 'https://kk-phone-rental.vercel.app';
+          const checks = [
+            { name: 'Storefront /', url: `${origin}/`, expectText: 'KK Phone Rental' },
+            { name: 'Customer Portal /portal/', url: `${origin}/portal/`, expectText: 'KK Phone Rental' },
+            { name: 'Live Feed /api/kk-data', url: `${origin}/api/kk-data?sheet=08_Web_Ready&range=A4:K&compact=1`, minBytes: 50 },
+            { name: 'Growth Health /api/kk-telegram-growth', url: `${origin}/api/kk-telegram-growth?mode=health`, expectJson: true }
+          ];
+          (async () => {
+            const failures = [];
+            for (const c of checks) {
+              const t0 = Date.now();
+              try {
+                const res = await fetch(c.url, { headers: { 'User-Agent': 'KK-Health-Watch/1.0' } });
+                const body = await res.text();
+                const ms = Date.now() - t0;
+                console.log(`[${res.status}] ${c.name} (${ms}ms, ${body.length} bytes)`);
+                if (!res.ok) failures.push(`${c.name}: HTTP ${res.status}`);
+                else if (c.expectText && !body.includes(c.expectText)) failures.push(`${c.name}: missing expected content`);
+                else if (c.minBytes && body.length < c.minBytes) failures.push(`${c.name}: payload too small (${body.length}B)`);
+                else if (c.expectJson) {
+                  try { JSON.parse(body); } catch { failures.push(`${c.name}: invalid JSON`); }
+                }
+              } catch (err) {
+                failures.push(`${c.name}: ${err.message}`);
+              }
+            }
+            if (failures.length) {
+              console.error('HEALTH WATCH FAILURES:\n' + failures.join('\n'));
+              if (process.env.TELEGRAM_TOKEN && process.env.OWNER_CHAT_ID) {
+                const text = `🚨 KK Production Health Watch พบปัญหา:\n- ${failures.join('\n- ')}`;
+                await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_TOKEN}/sendMessage`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ chat_id: process.env.OWNER_CHAT_ID, text })
+                }).catch(() => {});
+              }
+              process.exit(1);
+            }
+            console.log('ALL PRODUCTION ENDPOINTS HEALTHY');
+          })();
+          EOF

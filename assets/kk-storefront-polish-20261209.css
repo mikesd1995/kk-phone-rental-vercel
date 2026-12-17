@@ -2313,6 +2313,50 @@ html[data-theme="dark"] .overlay .kk-lens-guide{
 html[data-theme="dark"] .overlay .kk-lens-guide-summary{color:#f1f5f9;}
 html[data-theme="dark"] .overlay .kk-lens-guide-body{color:#cbd5e1;}
 html[data-theme="dark"] .overlay .kk-lens-guide-link{color:#60a5fa;}
+/* Dynamic Venue Quick-Chips (Light + Dark, >=36px compact pills, wrap cleanly) */
+html .kk-quick-filter-row{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+}
+html .kk-venue-chips{
+  display:inline-flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+html .kk-venue-chip{
+  appearance:none;
+  min-height:36px;
+  padding:6px 12px;
+  border-radius:999px;
+  border:1px solid rgba(15,23,42,.14);
+  background:#ffffff;
+  color:#0f172a;
+  font-family:inherit;
+  font-size:12.5px;
+  font-weight:600;
+  cursor:pointer;
+  transition:background .15s ease,border-color .15s ease,color .15s ease;
+}
+html .kk-venue-chip:hover{border-color:#2563eb;color:#1d4ed8;}
+html .kk-venue-chip.active{
+  background:#1d4ed8;
+  border-color:#1d4ed8;
+  color:#ffffff;
+}
+html[data-theme="dark"] .kk-venue-chip{
+  background:#11233c;
+  border-color:rgba(148,163,184,.28);
+  color:#dbe7f5;
+}
+html[data-theme="dark"] .kk-venue-chip.active{
+  background:#2563eb;
+  border-color:#3b82f6;
+  color:#ffffff;
+}
+
 
 
 
