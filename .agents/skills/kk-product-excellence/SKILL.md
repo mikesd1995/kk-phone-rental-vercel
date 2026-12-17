@@ -7,6 +7,9 @@ description: Autonomous product discovery, UX/UI elevation, and end-to-end execu
 
 Use this skill whenever the owner asks to make KK Phone Rental more professional, faster, safer, or more convenient for customers (ผู้ใช้งาน) and the shop owner (ผู้ให้บริการ).
 
+## Negative Trigger (Do NOT Activate)
+- Do **not** trigger for narrow single-line bugfixes, isolated credential/env swaps, or read-only status checks where the owner did not ask for autonomous backlog execution.
+
 ## 1. Four Product Excellence Pillars
 Every change must measurably strengthen at least one pillar without regressing any other:
 1. **Customer Frictionless Journey (ผู้ใช้งานสะดวกที่สุด):**
