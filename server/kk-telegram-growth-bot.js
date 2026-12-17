@@ -467,7 +467,7 @@ async function mirrorPosterToDriveViaGas(
       signal: ac ? ac.signal : undefined,
       body: JSON.stringify({
         action: 'uploadPoster',
-        api_key: apiKey,
+        apiKey,
         fileName,
         mimeType: mime,
         base64: imgBuf.toString('base64')
@@ -517,7 +517,7 @@ async function createEventViaGas(candidate, { env = process.env, fetchImpl = fet
   const poster = text(candidate.poster_url || candidate.poster_image_url);
   const payload = {
     action: 'createEvent',
-    api_key: apiKey,
+    apiKey,
     event_name: text(candidate.event_name),
     event_date: normalizeDateKey(candidate.event_date) || text(candidate.event_date),
     venue: text(candidate.venue || 'Bangkok'),
@@ -542,17 +542,35 @@ async function createEventViaGas(candidate, { env = process.env, fetchImpl = fet
       signal: ac ? ac.signal : undefined,
       body: JSON.stringify(payload)
     });
-    body = await res.json().catch(() => ({}));
+    try {
+      body = await res.json();
+    } catch (parseErr) {
+      // Request may already have been applied by GAS: outcome is UNKNOWN, never success.
+      throw Object.assign(
+        new Error(`GAS createEvent response unconfirmed (${res.status}): ${scrubSecret(parseErr && (parseErr.name || parseErr.message), apiKey).slice(0, 80)}`),
+        { code: 'GAS_CREATE_EVENT_UNCONFIRMED', status: res.status }
+      );
+    }
+  } catch (err) {
+    if (err && err.code === 'GAS_CREATE_EVENT_UNCONFIRMED') throw err;
+    throw Object.assign(
+      new Error(`GAS createEvent request unconfirmed: ${scrubSecret(err && (err.name === 'AbortError' ? 'timeout' : err.message), apiKey).slice(0, 120)}`),
+      { code: 'GAS_CREATE_EVENT_UNCONFIRMED' }
+    );
   } finally {
     if (timer) clearTimeout(timer);
   }
-  if (!res.ok || body.ok === false) {
+  body = body && typeof body === 'object' ? body : {};
+  if (!res.ok || body.ok !== true) {
     throw Object.assign(
       new Error(`GAS createEvent failed (${res.status}): ${scrubSecret(body.error || body.message, apiKey).slice(0, 180)}`),
       { code: 'GAS_CREATE_EVENT_FAILED', status: res.status }
     );
   }
   const eventId = text((body.data && body.data.event_id) || body.event_id);
+  if (!eventId) {
+    throw Object.assign(new Error('GAS createEvent returned no event_id (unconfirmed)'), { code: 'GAS_CREATE_EVENT_UNCONFIRMED', status: res.status });
+  }
   return { ok: true, event_id: eventId, raw: body };
 }
 
@@ -573,7 +591,7 @@ async function upsertEventOverrideViaGas(
   }
   const payload = {
     action: 'upsertEventOverride',
-    api_key: apiKey,
+    apiKey,
     event_id: cleanEventId,
     template_id: cleanTemplateId,
     override_price: priceNum,
@@ -591,7 +609,7 @@ async function upsertEventOverrideViaGas(
   const body = await res.json().catch(() => ({}));
   if (!res.ok || body.ok === false) {
     throw Object.assign(
-      new Error(`GAS upsertEventOverride failed (${res.status}): ${text(body.error || body.message).slice(0, 180)}`),
+      new Error(`GAS upsertEventOverride failed (${res.status}): ${scrubSecret(body.error || body.message, apiKey).slice(0, 180)}`),
       { code: 'GAS_UPSERT_OVERRIDE_FAILED', status: res.status }
     );
   }
@@ -2177,17 +2195,24 @@ async function handleTelegramUpdate(update, options = {}) {
           readback_verified: readbackVerified
         };
       } catch (err) {
-        const errMsg = text(err && err.message).slice(0, 240);
+        const errMsg = scrubSecret(err && err.message, env.KK_ADMIN_API_KEY).slice(0, 240);
+        const unconfirmed = Boolean(err && err.code === 'GAS_CREATE_EVENT_UNCONFIRMED');
         await store.updateById(item.id, {
           status: 'failed',
           error_message: errMsg,
-          meta: withMetaPatch(claimed.meta, 'GAS_CREATE_EVENT_FAILED', {
+          meta: withMetaPatch(claimed.meta, unconfirmed ? 'GAS_CREATE_EVENT_UNCONFIRMED' : 'GAS_CREATE_EVENT_FAILED', {
             executing_lock: null,
-            lifecycle_state: 'FAILED'
+            lifecycle_state: unconfirmed ? 'UNCONFIRMED' : 'FAILED'
           })
         });
-        await tg.sendMessage(chatId, `❌ เพิ่มงานลง Core Sheet ไม่สำเร็จ: ${errMsg.slice(0, 220)}`, menuKeyboard());
-        return { ok: false, action: 's:approve_failed', error: errMsg };
+        await tg.sendMessage(
+          chatId,
+          unconfirmed
+            ? `⚠️ ส่งคำสั่งเพิ่มงานแล้วแต่ยังยืนยันผลไม่ได้ (${errMsg.slice(0, 160)})\nกรุณาเช็คในหลังบ้าน/01_Events ก่อนสั่งเพิ่มซ้ำ เพื่อป้องกันงานซ้ำ`
+            : `❌ เพิ่มงานลง Core Sheet ไม่สำเร็จ: ${errMsg.slice(0, 220)}`,
+          menuKeyboard()
+        );
+        return { ok: false, action: unconfirmed ? 's:approve_unconfirmed' : 's:approve_failed', error: errMsg };
       }
     }
     if (data.startsWith('s:skip:')) {

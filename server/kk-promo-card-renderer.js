@@ -371,7 +371,8 @@ function isSafeExternalPosterUrl(rawUrl) {
     const u = new URL(String(rawUrl || '').trim());
     if (u.protocol !== 'https:') return false;
     if (u.username || u.password) return false;
-    const h = u.hostname.toLowerCase();
+    const h = u.hostname.toLowerCase().replace(/\.+$/, '');
+    if (!h) return false;
     if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return false;
     if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h)) return false;
     if (h.includes(':')) return false;
@@ -412,23 +413,48 @@ async function fetchRemotePosterBuffer(url, fetchImpl = fetch) {
       }
       break;
     }
+    if (!r || !r.ok || (r.url && !isSafeExternalPosterUrl(r.url))) return null;
+    const headerMime = String(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-type') : '').split(';')[0].trim().toLowerCase();
+    if (headerMime && !ALLOWED_IMAGE_MIME.has(headerMime) && headerMime !== 'application/octet-stream') return null;
+    const declaredLen = Number(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-length') : 0);
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_POSTER_BYTES) return null;
+    // Body is read while the abort deadline is still armed, with a hard byte cap (handles chunked/no-length bodies).
+    const buf = await readBodyCapped(r, MAX_POSTER_BYTES);
+    if (!buf || buf.length < MIN_POSTER_BYTES || buf.length > MAX_POSTER_BYTES) return null;
+    const magicMime = detectMimeFromMagic(buf);
+    if (!magicMime) return null;
+    return {
+      mime: magicMime,
+      buf,
+      dimensions: detectImageDimensions(buf)
+    };
+  } catch (_) {
+    return null;
   } finally {
     clearTimeout(timer);
   }
-  if (!r || !r.ok || (r.url && !isSafeExternalPosterUrl(r.url))) return null;
-  const headerMime = String(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-type') : '').split(';')[0].trim().toLowerCase();
-  if (headerMime && !ALLOWED_IMAGE_MIME.has(headerMime) && headerMime !== 'application/octet-stream') return null;
-  const declaredLen = Number(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-length') : 0);
-  if (Number.isFinite(declaredLen) && declaredLen > MAX_POSTER_BYTES) return null;
+}
+
+async function readBodyCapped(r, maxBytes) {
+  const stream = r && r.body;
+  if (stream && typeof stream.getReader === 'function') {
+    const reader = stream.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch (_) {}
+        return null;
+      }
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks, total);
+  }
   const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.length < MIN_POSTER_BYTES || buf.length > MAX_POSTER_BYTES) return null;
-  const magicMime = detectMimeFromMagic(buf);
-  if (!magicMime) return null;
-  return {
-    mime: magicMime,
-    buf,
-    dimensions: detectImageDimensions(buf)
-  };
+  return buf.length > maxBytes ? null : buf;
 }
 
 async function loadPosterBuffer({ eventId, posterUrl, env = process.env, fetchImpl = fetch, preferTelegramSafe = false } = {}) {

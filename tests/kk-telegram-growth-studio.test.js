@@ -1746,3 +1746,124 @@ test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rent
   assert.equal(leak.ok, false);
   assert.doesNotMatch(leak.reason, /synthetic-gas-key/);
 });
+
+test('AG-30 Codex review — GAS auth contract (apiKey), createEvent fails closed when unconfirmed, SSRF trailing-dot & capped body', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const codeGs = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
+  const start = codeGs.indexOf('function kkApiRequireKey_(');
+  const end = codeGs.indexOf('\nfunction ', start + 10);
+  const ctx = vm.createContext({
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k === 'KK_ADMIN_API_KEY' ? 'synthetic-gas-key-0123456789' : '') }) }
+  });
+  vm.runInContext(codeGs.slice(start, end), ctx);
+
+  const env = {
+    KK_ADMIN_SCRIPT_URL: 'https://script.google.com/macros/s/test-exec/exec',
+    KK_ADMIN_API_KEY: 'synthetic-gas-key-0123456789'
+  };
+  const fakeJpeg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0xFF, 0xD9]);
+  const sent = [];
+  // Fake GAS that enforces the REAL Code.gs key check on every payload
+  const realGas = async (_url, init) => {
+    const payload = JSON.parse(init.body);
+    sent.push(payload);
+    try {
+      ctx.kkApiRequireKey_(payload);
+    } catch (e) {
+      return { ok: true, status: 200, json: async () => ({ ok: false, error: e.message }) };
+    }
+    if (payload.action === 'uploadPoster') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, file_id: '1RealGasFileId1234', poster_url: 'https://drive.google.com/thumbnail?id=1RealGasFileId1234&sz=w1200' }) };
+    }
+    if (payload.action === 'createEvent') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, event_id: 'EVT-20270228-REAL' }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  const mirrored = await GrowthBot.mirrorPosterToDriveViaGas(
+    { posterUrl: 'https://www.thaiticketmajor.com/img/x.jpg', eventName: 'Real', eventDate: '2027-02-28' },
+    { env, fetchImpl: realGas, loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' }) }
+  );
+  assert.equal(mirrored.ok, true, 'uploadPoster must pass the real kkApiRequireKey_ check');
+  const created = await GrowthBot.createEventViaGas({ event_name: 'Real', event_date: '2027-02-28', venue: 'BITEC' }, { env, fetchImpl: realGas });
+  assert.equal(created.event_id, 'EVT-20270228-REAL', 'createEvent must pass the real kkApiRequireKey_ check');
+  const upserted = await GrowthBot.upsertEventOverrideViaGas(
+    { event_id: 'EVT-20270228-REAL', template_id: 'TPL-1', override_price: 990 },
+    { env, fetchImpl: realGas }
+  );
+  assert.equal(upserted.ok, true);
+  for (const p of sent) {
+    assert.equal(p.apiKey, env.KK_ADMIN_API_KEY);
+    assert.equal('api_key' in p, false);
+  }
+
+  // HTTP 200 whose body read aborts (timeout) must be UNCONFIRMED, never success
+  await assert.rejects(
+    () => GrowthBot.createEventViaGas({ event_name: 'X', event_date: '2027-02-28' }, {
+      env,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); } })
+    }),
+    err => err && err.code === 'GAS_CREATE_EVENT_UNCONFIRMED' && !/synthetic-gas-key/.test(err.message)
+  );
+  // ok:true without event_id is also unconfirmed
+  await assert.rejects(
+    () => GrowthBot.createEventViaGas({ event_name: 'X', event_date: '2027-02-28' }, {
+      env,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) })
+    }),
+    err => err && err.code === 'GAS_CREATE_EVENT_UNCONFIRMED'
+  );
+  // Network abort is unconfirmed
+  await assert.rejects(
+    () => GrowthBot.createEventViaGas({ event_name: 'X', event_date: '2027-02-28' }, {
+      env,
+      fetchImpl: async () => { throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }); }
+    }),
+    err => err && err.code === 'GAS_CREATE_EVENT_UNCONFIRMED'
+  );
+
+  // SSRF: trailing-dot absolute hostnames are rejected
+  for (const u of ['https://localhost./a.jpg', 'https://x.localhost./a.jpg', 'https://a.local./a.jpg', 'https://a.internal./a.jpg', 'https://100.64.0.1/a.jpg']) {
+    assert.equal(PromoCard.isSafeExternalPosterUrl(u), false, u);
+  }
+  assert.equal(PromoCard.isSafeExternalPosterUrl('https://www.thaiticketmajor.com/a.jpg'), true);
+
+  // Redirect to a trailing-dot internal host is refused
+  const redirected = await PromoCard.loadPosterBuffer({
+    posterUrl: 'https://cdn.example.com/poster.jpg',
+    fetchImpl: async (url) => {
+      if (String(url).startsWith('https://cdn.example.com/')) {
+        return { ok: false, status: 302, headers: { get: k => (k.toLowerCase() === 'location' ? 'https://metadata.localhost./x.jpg' : '') } };
+      }
+      throw new Error('must not fetch internal host: ' + url);
+    }
+  }).catch(() => null);
+  assert.ok(!redirected || redirected.source !== 'remote');
+
+  // Chunked body with no Content-Length exceeding the cap is cancelled, not buffered
+  let cancelled = false;
+  const bigChunk = new Uint8Array(1024 * 1024);
+  bigChunk.set([0xFF, 0xD8, 0xFF, 0xE0]);
+  const oversized = await PromoCard.loadPosterBuffer({
+    posterUrl: 'https://huge.example.com/poster.jpg',
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: k => (k.toLowerCase() === 'content-type' ? 'image/jpeg' : '') },
+      body: {
+        getReader() {
+          let n = 0;
+          return {
+            read: async () => (n++ < 50 ? { done: false, value: bigChunk } : { done: true }),
+            cancel: async () => { cancelled = true; }
+          };
+        }
+      }
+    })
+  }).catch(() => null);
+  assert.equal(cancelled, true, 'oversized stream must be cancelled');
+  assert.ok(!oversized || oversized.source !== 'remote');
+});
