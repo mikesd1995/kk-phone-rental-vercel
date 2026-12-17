@@ -631,9 +631,64 @@ async function sendDailyOwnerDigest({
   }
 
   const botCfg = resolveOpsBotConfig(env);
+  const telegram = text(env.KK_OWNER_DIGEST_TRANSPORT).toLowerCase() === 'telegram';
+  const skipped = reason => ({ ok: true, sent: false, skipped: true, reason, mode: safeMode });
+  if (!telegram && text(env.KK_LINE_NONCRITICAL_PUSH_DISABLED).toLowerCase() === 'true') {
+    return skipped('NONCRITICAL_LINE_PUSH_DISABLED');
+  }
+  if (telegram) {
+    // Explicit destination; never fall back to LINE on a Telegram failure.
+    const GrowthBot = require('./kk-telegram-growth-bot');
+    const chatId = GrowthBot.resolveOwnerChatId(env);
+    if (!chatId || !GrowthBot.resolveBotToken(env)) {
+      throw Object.assign(new Error('Owner Telegram destination is not configured'), { code: 'OWNER_TELEGRAM_NOT_CONFIGURED' });
+    }
+    const alertMode = ['social', 'risk', 'drive'].includes(safeMode);
+    const data = alertMode
+      ? await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn, readValuesFn })
+      : await fetchDigestDataset({ env, now, readValuesBatchFn, readValuesFn });
+    const counts = alertMode
+      ? { count: (safeMode === 'social' ? data.social_candidates : safeMode === 'drive' ? data.drive_expiry : data.risk_bookings).length }
+      : { today_count: data.today_items.length, tomorrow_count: data.tomorrow_items.length, month_count: data.month_items.length };
+    if (!forceSend && safeMode === 'today' && !counts.today_count && !counts.tomorrow_count) {
+      if (execKey) recordExecution(execKey);
+      return { ...skipped('NO_BOOKINGS_TODAY_OR_TOMORROW'), bot: 'telegram', ...counts };
+    }
+    // Group-safe aggregate only; customer details stay behind authenticated Admin.
+    const summary = alertMode ? 'จำนวนรายการ: ' + counts.count
+      : 'วันนี้: ' + counts.today_count + ' | พรุ่งนี้: ' + counts.tomorrow_count + ' | เดือนนี้: ' + counts.month_count;
+    const result = await GrowthBot.makeTelegramClient({ env, fetchImpl }).sendMessage(chatId,
+      'KK Owner Digest · ' + safeMode + ' · ' + data.today_key + '\n' + summary + '\n' + ADMIN_TODAY_URL);
+    if (!Number.isInteger(result?.message_id) || result.message_id <= 0) {
+      throw Object.assign(new Error('Telegram delivery receipt unavailable'), { code: 'TELEGRAM_DIGEST_RECEIPT_MISSING' });
+    }
+    if (execKey) recordExecution(execKey);
+    return { ok: true, sent: true, skipped: false, bot: 'telegram', mode: safeMode, today_key: data.today_key, ...counts };
+  }
   if (!botCfg.token) throw Object.assign(new Error('LINE access token is not configured'), { code: 'LINE_ACCESS_TOKEN_MISSING' });
   if (!botCfg.targetId || !LineIdentity.isPushTarget(botCfg.targetId)) {
     throw Object.assign(new Error('Owner LINE target ID is not configured or invalid'), { code: 'OWNER_TARGET_ID_INVALID' });
+  }
+
+  // Optional quota guard for the selected LINE channel; reserve 20 messages.
+  // Fail closed for non-critical digests when quota cannot be read.
+  if (text(env.KK_LINE_NONCRITICAL_QUOTA_GUARD).toLowerCase() === 'true') {
+    try {
+      const opts = { headers: { Authorization: 'Bearer ' + botCfg.token }, signal: AbortSignal.timeout(5000) };
+      const [quotaResponse, usageResponse] = await Promise.all([
+        fetchImpl('https://api.line.me/v2/bot/message/quota', opts),
+        fetchImpl('https://api.line.me/v2/bot/message/quota/consumption', opts)
+      ]);
+      if (!quotaResponse.ok || !usageResponse.ok) return skipped('LINE_QUOTA_UNAVAILABLE');
+      const quota = await quotaResponse.json(), usage = await usageResponse.json();
+      if (!Number.isSafeInteger(usage.totalUsage) || usage.totalUsage < 0) return skipped('LINE_QUOTA_UNAVAILABLE');
+      if (quota.type !== 'none') {
+        if (quota.type !== 'limited' || !Number.isSafeInteger(quota.value) || quota.value < 0) return skipped('LINE_QUOTA_UNAVAILABLE');
+        if (usage.totalUsage >= Math.max(0, quota.value - 20)) return skipped('LINE_QUOTA_RESERVED');
+      }
+    } catch (_) {
+      return skipped('LINE_QUOTA_UNAVAILABLE');
+    }
   }
 
   if (['social', 'risk', 'drive'].includes(safeMode)) {
