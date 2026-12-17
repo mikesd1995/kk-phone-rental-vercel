@@ -7,6 +7,9 @@ description: Hugging Face Inference Providers, Thai/English hybrid retrieval (BG
 
 Use this skill when upgrading Discovery Scanner deduplication, Thai/English concert/fanmeet extraction, venue alias matching, or semantic reranking using Hugging Face models.
 
+## Negative Trigger (Do NOT Activate)
+- Do **not** trigger for storefront CSS/UI changes, LINE/Telegram webhook plumbing, Buffer X publishing, or Supabase schema migrations unrelated to Hugging Face inference.
+
 ## 1. Recommended Hugging Face Stack (Thai + English)
 
 | Task | Endpoint | Recommended Model | KK Module |

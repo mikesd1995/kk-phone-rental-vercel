@@ -7,6 +7,9 @@ description: Use for KK Phone Rental Canary, rollout acceptance, zero-write safe
 
 Use this skill for Canary validation and rollout acceptance.
 
+## Negative trigger
+- Do **not** trigger for routine UI copy/CSS edits, local unit-test runs, or non-production feature prototyping where Canary rollout acceptance is not requested.
+
 ## Core invariant
 
 Canary must not mutate production business state.
