@@ -18,6 +18,7 @@ const FONT_FILES = [
   path.join(FONTS_DIR, 'NotoSans-Regular.ttf')
 ].filter(p => fs.existsSync(p));
 
+const CANVA_TEMPLATE_HQ_PATH = path.join(ASSETS_DIR, 'templates', 'kk-canva-promo-base-hq.png');
 const CANVA_TEMPLATE_PATH = path.join(ASSETS_DIR, 'templates', 'kk-canva-promo-base.jpg');
 const CANVA_POSTER_SLOT = Object.freeze({ x: 35, y: 280, width: 534, height: 624, rx: 22 });
 let cachedCanvaTemplateDataUri = null;
@@ -25,6 +26,10 @@ let cachedCanvaTemplateDataUri = null;
 function getCanvaTemplateDataUri() {
   if (cachedCanvaTemplateDataUri !== null) return cachedCanvaTemplateDataUri;
   try {
+    if (fs.existsSync(CANVA_TEMPLATE_HQ_PATH)) {
+      cachedCanvaTemplateDataUri = `data:image/png;base64,${fs.readFileSync(CANVA_TEMPLATE_HQ_PATH).toString('base64')}`;
+      return cachedCanvaTemplateDataUri;
+    }
     if (fs.existsSync(CANVA_TEMPLATE_PATH)) {
       cachedCanvaTemplateDataUri = `data:image/jpeg;base64,${fs.readFileSync(CANVA_TEMPLATE_PATH).toString('base64')}`;
       return cachedCanvaTemplateDataUri;
@@ -793,9 +798,8 @@ async function renderPromoCardPng(options = {}) {
   const isEn = String(options.lang || 'th').toLowerCase() === 'en';
   const useCanva = !isEn && (styleKey === 'canva' || styleKey === 'standard') && Boolean(getCanvaTemplateDataUri());
   const svg = buildPromoCardSvg(Object.assign({}, options, { posterDataUri, posterDimensions }));
-  // Buffer receives the approved square Canva artwork at 1254px; editorial/weekly layouts retain their aspect ratio.
-  const bufferConfigured = require('./kk-buffer-publisher').isBufferConfigured(options.env || process.env);
-  const targetWidth = Number(options.width) || (useCanva ? (bufferConfigured ? 1254 : 1024) : 1080);
+  // Render square Canva artwork at native 1254px lossless PNG; editorial/weekly layouts retain their aspect ratio.
+  const targetWidth = Number(options.width) || (useCanva ? 1254 : 1080);
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: targetWidth },
     font: {
