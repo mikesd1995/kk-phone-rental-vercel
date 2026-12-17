@@ -277,3 +277,53 @@ test('sendDailyOwnerDigest supports Alert Hub push modes (social/risk/drive) rou
   assert.equal(pushes[0].body.to, AGENT_OWNER_ID);
   assert.match(pushes[0].body.messages[0].altText, /งานใกล้ถึงที่ยังมีคิวว่าง \(1 งานใน 14 วัน\)/);
 });
+
+
+test('non-critical digest flag and quota reserve prevent LINE pushes before reading booking data', async () => {
+  const env = { LINE_CHANNEL_ACCESS_TOKEN: 'shop-token', KK_OWNER_LINE_USER_ID: OWNER_ID };
+  const failRead = async () => { throw Error('booking read must not run'); };
+  const disabled = await DailyDigest.sendDailyOwnerDigest({
+    env: { ...env, KK_LINE_NONCRITICAL_PUSH_DISABLED: 'true' },
+    readValuesBatchFn: failRead, fetchImpl: async () => { throw Error('network must not run'); }
+  });
+  assert.equal(disabled.reason, 'NONCRITICAL_LINE_PUSH_DISABLED');
+  assert.equal(disabled.sent, false);
+  const calls = [];
+  const reserved = await DailyDigest.sendDailyOwnerDigest({
+    env: { ...env, KK_LINE_NONCRITICAL_QUOTA_GUARD: 'true' },
+    readValuesBatchFn: failRead,
+    fetchImpl: async url => {
+      calls.push(url);
+      return { ok: true, json: async () => url.endsWith('/consumption') ? { totalUsage: 291 } : { type: 'limited', value: 300 } };
+    }
+  });
+  assert.equal(reserved.reason, 'LINE_QUOTA_RESERVED');
+  assert.equal(reserved.sent, false);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(url => url.includes('/quota')));
+  const unavailable = await DailyDigest.sendDailyOwnerDigest({
+    env: { ...env, KK_LINE_NONCRITICAL_QUOTA_GUARD: 'true' },
+    readValuesBatchFn: failRead, fetchImpl: async () => { throw Error('unavailable'); }
+  });
+  assert.equal(unavailable.reason, 'LINE_QUOTA_UNAVAILABLE');
+});
+
+test('Telegram digest is aggregate-only, requires delivery receipt, and never falls back to LINE', async () => {
+  const env = { KK_OWNER_DIGEST_TRANSPORT: 'telegram', KK_TELEGRAM_BOT_TOKEN: 'synthetic-token',
+    KK_OWNER_TELEGRAM_CHAT_ID: '-1001234567890', GOOGLE_SHEET_ID: 'sheet-1' };
+  const calls = [];
+  const options = { env, now: NOW_BKK, mode: 'today', readValuesBatchFn: async () => sampleTables() };
+  const sent = await DailyDigest.sendDailyOwnerDigest({ ...options, fetchImpl: async (url, opts) => {
+    calls.push({ url, body: JSON.parse(opts.body) });
+    return { ok: true, json: async () => ({ ok: true, result: { message_id: 123 } }) };
+  } });
+  assert.equal(sent.bot, 'telegram');
+  assert.equal(sent.sent, true);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /^https:\/\/api\.telegram\.org\//);
+  assert.equal(calls[0].body.chat_id, env.KK_OWNER_TELEGRAM_CHAT_ID);
+  assert.doesNotMatch(calls[0].body.text, /0812345678|Nok|Mint|BK-20261209/);
+  await assert.rejects(() => DailyDigest.sendDailyOwnerDigest({ ...options,
+    fetchImpl: async () => ({ ok: true, json: async () => ({ ok: true, result: {} }) })
+  }), { code: 'TELEGRAM_DIGEST_RECEIPT_MISSING' });
+});
