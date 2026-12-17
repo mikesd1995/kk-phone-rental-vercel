@@ -11,6 +11,11 @@ Read before starting; overwrite stale lines at end of every task (keep `< 50` li
 | Google Login Enablement (`AG-06` live OAuth credentials + SQL apply) | Owner + Codex | Production (optional) | `WAITING_FOR_OWNER` | 40% | Owner creates Google OAuth Client ID & approves `supabase/kk_customer_google_link_v2.sql` before flipping flag ON |
 | Private Ticket Resell internal tooling (strictly non-storefront) | Codex / Antigravity | `private/ticket-resell-<date>` | `BACKLOG` | 0% | Follow `kk-ticket-resell-private`; keep out of public routes/bundles |
 
+## Buffer X publisher — 2026-12-18 (isolated change)
+- Branch `fix/buffer-x-publisher-20261218`; base `aeec99f49c0ab80bba8c8dc181c42c261d81bfa2`; implementation + mock tests committed. Release **HOLD** until exact-head Node 24 CI, independent review and runtime configuration checks.
+- Buffer `shareNow` + binary PNG upload (assets:write), cached channel discovery/override, no new API routes or npm dependencies; direct X fallback only without key. Manual/scheduled/Admin approval gates retained; unconfirmed mutation fenced pending manual reconciliation; no live post attempted.
+- Next: confirm Node 24 syntax + targeted/full regression; check key scopes and connected X channel without publishing. Preserve approved artwork dimensions (renderer currently varies by template; 1254-square not verified).
+
 ## Latest Session Handoff (V6.2 Compliant)
 - **Agent**: Antigravity (Session `d879d7e1-599b-4e01-adec-ed23c0918375`) · **Zero Additional Cost (`฿0`)** · **Vercel `api/*.js`: `10/12`**
 - **Base / Prod SHA**: `c6244537ba4b51cce14e457410e5d7de57fb848c` (`dpl_BqMZKXzDKVH4JbnkNc4QsgGtzAYp`, `READY`; live `/api/kk-customer-auth?action=session` `HTTP 200`)
