@@ -657,8 +657,13 @@ async function sendDailyOwnerDigest({
     // Group-safe aggregate only; customer details stay behind authenticated Admin.
     const summary = alertMode ? 'จำนวนรายการ: ' + counts.count
       : 'วันนี้: ' + counts.today_count + ' | พรุ่งนี้: ' + counts.tomorrow_count + ' | เดือนนี้: ' + counts.month_count;
-    const result = await GrowthBot.makeTelegramClient({ env, fetchImpl }).sendMessage(chatId,
-      'KK Owner Digest · ' + safeMode + ' · ' + data.today_key + '\n' + summary + '\n' + ADMIN_TODAY_URL);
+    let result;
+    try {
+      result = await GrowthBot.makeTelegramClient({ env, fetchImpl }).sendMessage(chatId,
+        'KK Owner Digest · ' + safeMode + ' · ' + data.today_key + '\n' + summary + '\n' + ADMIN_TODAY_URL);
+    } catch (_) {
+      throw Object.assign(new Error('Telegram digest delivery failed'), { code: 'TELEGRAM_DIGEST_DELIVERY_FAILED' });
+    }
     if (!Number.isInteger(result?.message_id) || result.message_id <= 0) {
       throw Object.assign(new Error('Telegram delivery receipt unavailable'), { code: 'TELEGRAM_DIGEST_RECEIPT_MISSING' });
     }
