@@ -1,7 +1,7 @@
 'use strict';
 
-// Direct X (@KK_PhoneRental) Publisher + Caption Generator + Bangkok Prime Time Scheduler.
-// Uses existing OAuth 2.0 env tokens (KK_X_CLIENT_ID / SECRET / USER_ACCESS_TOKEN / REFRESH_TOKEN).
+// Direct X (@KK_PhoneRental) Publisher + Buffer GraphQL API (฿0/month) + Caption Generator + Bangkok Prime Time Scheduler.
+// Prefers Buffer GraphQL API when BUFFER_API_KEY is configured; falls back to X OAuth 2.0 tokens otherwise.
 
 const XOAuth = require('./kk-x-oauth');
 const XTokenStore = require('./kk-x-token-store');
@@ -11,6 +11,8 @@ const SITE_ORIGIN = 'https://kk-phone-rental.vercel.app';
 const X_TWEETS_URL = 'https://api.x.com/2/tweets';
 const X_MEDIA_UPLOAD_URL = 'https://api.x.com/2/media/upload';
 const X_USERS_ME_URL = 'https://api.x.com/2/users/me';
+const BUFFER_GRAPHQL_URL = 'https://api.buffer.com';
+const BUFFER_MEDIA_UPLOAD_URL = 'https://uploads.buffer.com/uploads';
 
 // Warm-instance access token cache (backed durably by encrypted Supabase public.kk_x_oauth_tokens).
 let cachedAccessToken = '';
@@ -19,8 +21,276 @@ let cachedExpiresAt = 0;
 let cachedScope = '';
 let cachedSource = '';
 
+// Warm-instance Buffer X channel discovery cache (minimizes API calls under Free 1,000/mo quota).
+let cachedBufferKey = '';
+let cachedBufferChannel = null;
+
 function text(v) {
   return String(v == null ? '' : v).trim();
+}
+
+function resolveBufferApiKey(env = process.env) {
+  return text(env && (env.BUFFER_API_KEY || env.KK_BUFFER_API_KEY));
+}
+
+function resolveBufferChannelOverride(env = process.env) {
+  return text(env && (env.BUFFER_X_CHANNEL_ID || env.KK_BUFFER_X_CHANNEL_ID));
+}
+
+async function callBufferGraphQL({ query, variables = undefined, apiKey, fetchImpl = fetch }) {
+  const payload = variables ? { query, variables } : { query };
+  const res = await fetchImpl(BUFFER_GRAPHQL_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const errMsg = text(
+      (Array.isArray(body.errors) && body.errors[0] && body.errors[0].message) ||
+      body.message ||
+      body.error ||
+      `HTTP ${res.status}`
+    );
+    throw Object.assign(
+      new Error(`Buffer API failed (${res.status}): ${errMsg.slice(0, 200)}`),
+      { code: 'BUFFER_API_HTTP_ERROR', status: res.status }
+    );
+  }
+  if (Array.isArray(body.errors) && body.errors.length) {
+    const msg = body.errors.map(e => text(e && e.message)).filter(Boolean).join('; ') || 'GraphQL error';
+    throw Object.assign(
+      new Error(`Buffer GraphQL error: ${msg.slice(0, 200)}`),
+      { code: 'BUFFER_GRAPHQL_ERROR', status: res.status }
+    );
+  }
+  return body.data || {};
+}
+
+async function resolveBufferXChannel({ env = process.env, fetchImpl = fetch } = {}) {
+  const apiKey = resolveBufferApiKey(env);
+  if (!apiKey) return null;
+  const explicitChannelId = resolveBufferChannelOverride(env);
+  const cacheKey = `${apiKey}::${explicitChannelId}`;
+  if (cachedBufferChannel && cachedBufferKey === cacheKey) {
+    return cachedBufferChannel;
+  }
+
+  const acctData = await callBufferGraphQL({
+    query: 'query GetBufferAccount { account { id organizations { id name } } }',
+    apiKey,
+    fetchImpl
+  });
+  const orgs = (acctData && acctData.account && Array.isArray(acctData.account.organizations))
+    ? acctData.account.organizations
+    : [];
+  if (!orgs.length) {
+    throw Object.assign(
+      new Error('Buffer account has no organizations — ตรวจสอบ BUFFER_API_KEY บน Vercel'),
+      { code: 'BUFFER_ORG_NOT_FOUND' }
+    );
+  }
+
+  const allXChannels = [];
+  for (const org of orgs) {
+    const orgId = text(org && org.id);
+    if (!orgId) continue;
+    const chData = await callBufferGraphQL({
+      query: `query GetBufferChannels { channels(input: { organizationId: ${JSON.stringify(orgId)} }) { id name displayName service } }`,
+      apiKey,
+      fetchImpl
+    });
+    const channels = Array.isArray(chData && chData.channels) ? chData.channels : [];
+    for (const ch of channels) {
+      const cid = text(ch && ch.id);
+      if (!cid) continue;
+      if (explicitChannelId && cid === explicitChannelId) {
+        const matched = {
+          organizationId: orgId,
+          id: cid,
+          name: text(ch.name),
+          displayName: text(ch.displayName || ch.name),
+          service: text(ch.service || 'twitter')
+        };
+        cachedBufferKey = cacheKey;
+        cachedBufferChannel = matched;
+        return matched;
+      }
+      if (/^(twitter|x)$/i.test(text(ch.service))) {
+        allXChannels.push({
+          organizationId: orgId,
+          id: cid,
+          name: text(ch.name),
+          displayName: text(ch.displayName || ch.name),
+          service: text(ch.service)
+        });
+      }
+    }
+  }
+
+  if (explicitChannelId) {
+    const fallback = {
+      organizationId: text(orgs[0].id),
+      id: explicitChannelId,
+      name: 'KK_PhoneRental',
+      displayName: 'KK_PhoneRental',
+      service: 'twitter'
+    };
+    cachedBufferKey = cacheKey;
+    cachedBufferChannel = fallback;
+    return fallback;
+  }
+
+  if (!allXChannels.length) {
+    throw Object.assign(
+      new Error('Buffer X channel not found — กรุณาเชื่อมต่อบัญชี X (@KK_PhoneRental) ใน publish.buffer.com ก่อน'),
+      { code: 'BUFFER_X_CHANNEL_NOT_FOUND' }
+    );
+  }
+
+  const preferred = allXChannels.find(ch => /kk_phonerental/i.test(`${ch.name} ${ch.displayName}`)) || allXChannels[0];
+  cachedBufferKey = cacheKey;
+  cachedBufferChannel = preferred;
+  return preferred;
+}
+
+async function tryUploadBufferMedia(pngBuffer, { apiKey, organizationId, fetchImpl = fetch } = {}) {
+  if (!Buffer.isBuffer(pngBuffer) || !pngBuffer.length) {
+    return { ok: false, reason: 'NO_IMAGE_BUFFER' };
+  }
+  if (!apiKey || !organizationId) {
+    return { ok: false, reason: 'BUFFER_UPLOAD_CONFIG_MISSING' };
+  }
+  try {
+    const filenameB64 = Buffer.from('kk-promo-card.png', 'utf8').toString('base64');
+    const orgIdB64 = Buffer.from(String(organizationId), 'utf8').toString('base64');
+    const res = await fetchImpl(BUFFER_MEDIA_UPLOAD_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Tus-Resumable': '1.0.0',
+        'Content-Type': 'application/offset+octet-stream',
+        'Upload-Length': String(pngBuffer.length),
+        'Upload-Metadata': `filename ${filenameB64},organizationId ${orgIdB64}`
+      },
+      body: pngBuffer
+    });
+    const body = await res.json().catch(() => ({}));
+    const assetId = text(body && body.id);
+    if (res.ok && assetId) {
+      return { ok: true, asset_id: assetId, status: text(body.status || 'ready') };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      reason: text(body.error || body.message || `BUFFER_UPLOAD_HTTP_${res.status}`)
+    };
+  } catch (err) {
+    return { ok: false, reason: text(err && err.message) || 'BUFFER_UPLOAD_FAILED' };
+  }
+}
+
+async function checkBufferXAuthStatus({ env = process.env, fetchImpl = fetch } = {}) {
+  try {
+    const channel = await resolveBufferXChannel({ env, fetchImpl });
+    if (!channel) {
+      return { ok: false, configured: false, code: 'BUFFER_NOT_CONFIGURED', error: 'ยังไม่ได้ตั้งค่า BUFFER_API_KEY บน Vercel' };
+    }
+    return {
+      ok: true,
+      configured: true,
+      id: channel.id,
+      username: text(channel.name || channel.displayName || 'KK_PhoneRental').replace(/^@/, ''),
+      name: text(channel.displayName || channel.name || 'KK Phone Rental'),
+      scope: 'buffer-graphql',
+      source: 'buffer',
+      provider: 'buffer',
+      organization_id: channel.organizationId,
+      channel_id: channel.id
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      configured: true,
+      code: text(err && err.code) || 'BUFFER_AUTH_ERROR',
+      error: text(err && err.message) || 'Unknown Buffer auth error',
+      provider: 'buffer'
+    };
+  }
+}
+
+async function publishViaBuffer({ caption, pngBuffer = null, env = process.env, fetchImpl = fetch } = {}) {
+  const apiKey = resolveBufferApiKey(env);
+  const channel = await resolveBufferXChannel({ env, fetchImpl });
+  let assetId = '';
+  let mediaFallbackReason = '';
+  if (pngBuffer && Buffer.isBuffer(pngBuffer) && pngBuffer.length) {
+    const uploaded = await tryUploadBufferMedia(pngBuffer, {
+      apiKey,
+      organizationId: channel.organizationId,
+      fetchImpl
+    });
+    if (uploaded.ok) {
+      assetId = uploaded.asset_id;
+    } else {
+      mediaFallbackReason = uploaded.reason || 'BUFFER_MEDIA_UPLOAD_UNAVAILABLE';
+    }
+  }
+
+  const assetsClause = assetId
+    ? ` assets: [{ image: { id: ${JSON.stringify(assetId)} } }]`
+    : '';
+  const mutation = `mutation CreateBufferPost($text: String!) {
+    createPost(input: {
+      text: $text
+      channelId: ${JSON.stringify(channel.id)}
+      schedulingType: automatic
+      mode: shareNow${assetsClause}
+    }) {
+      ... on PostActionSuccess {
+        post {
+          id
+          text
+          status
+          assets { id mimeType }
+        }
+      }
+      ... on MutationError {
+        message
+      }
+    }
+  }`;
+
+  const data = await callBufferGraphQL({
+    query: mutation,
+    variables: { text: caption },
+    apiKey,
+    fetchImpl
+  });
+  const result = data && data.createPost;
+  const post = result && result.post;
+  const postId = text(post && post.id);
+  if (!postId) {
+    const mutErr = text((result && result.message) || JSON.stringify(result || {})).slice(0, 200);
+    throw Object.assign(
+      new Error(`Buffer publish failed: ${mutErr}`),
+      { code: 'BUFFER_PUBLISH_FAILED' }
+    );
+  }
+
+  const handle = text(channel.name || 'KK_PhoneRental').replace(/^@/, '') || 'KK_PhoneRental';
+  return {
+    ok: true,
+    post_id: postId,
+    post_url: `https://x.com/${handle}`,
+    media_attached: Boolean(assetId),
+    media_fallback_reason: mediaFallbackReason,
+    provider: 'buffer',
+    channel_id: channel.id
+  };
 }
 
 async function resolveActiveTokens({ env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
@@ -126,6 +396,9 @@ async function callWithAutoRefresh(fn, { env = process.env, fetchImpl = fetch, t
 }
 
 async function checkXAuthStatus({ env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
+  if (resolveBufferApiKey(env)) {
+    return checkBufferXAuthStatus({ env, fetchImpl });
+  }
   const tokens = await resolveActiveTokens({ env, fetchImpl, tokenStore });
   if (!tokens) {
     return { ok: false, configured: false, code: 'X_OAUTH_NOT_CONFIGURED', error: 'ยังไม่ได้ตั้งค่า KK_X_* OAuth บน Vercel' };
@@ -199,6 +472,9 @@ async function publishToX({ caption, pngBuffer = null, env = process.env, fetchI
   const cleanCaption = text(caption);
   if (!cleanCaption) {
     throw Object.assign(new Error('Caption text is required'), { code: 'X_CAPTION_EMPTY' });
+  }
+  if (resolveBufferApiKey(env)) {
+    return publishViaBuffer({ caption: cleanCaption, pngBuffer, env, fetchImpl });
   }
 
   let mediaId = '';
@@ -583,10 +859,16 @@ function _clearTokenCache() {
   cachedExpiresAt = 0;
   cachedScope = '';
   cachedSource = '';
+  cachedBufferKey = '';
+  cachedBufferChannel = null;
 }
 
 module.exports = {
   checkXAuthStatus,
+  checkBufferXAuthStatus,
+  resolveBufferXChannel,
+  tryUploadBufferMedia,
+  publishViaBuffer,
   tryUploadMediaV2,
   publishToX,
   estimateXWeightedLength,
