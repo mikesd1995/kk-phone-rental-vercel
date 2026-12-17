@@ -55,7 +55,10 @@ function decryptSecret(encoded, env = process.env) {
   const iv = Buffer.from(parts[1], 'base64url');
   const tag = Buffer.from(parts[2], 'base64url');
   const ciphertext = Buffer.from(parts[3], 'base64url');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  if (iv.length !== 12 || tag.length !== 16) {
+    throw Object.assign(new Error('Invalid encrypted X token parameters'), { code: 'X_TOKEN_DECRYPT_FAILED' });
+  }
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 }
@@ -216,26 +219,36 @@ async function consumePkceSession(state, { env = process.env, fetchImpl = fetch,
   const storedState = text(row && row.pkce_state);
   const expiresMs = row && row.pkce_expires_at ? Date.parse(row.pkce_expires_at) : 0;
 
-  // Always clear PKCE state immediately (single-use) whenever a matching or expired attempt arrives.
-  if (storedState) {
-    await sbRequest(`${TABLE}?account_key=eq.${ACCOUNT_KEY}`, {
-      method: 'PATCH',
-      body: { pkce_state: null, pkce_verifier_enc: null, pkce_expires_at: null, updated_at: now.toISOString() },
-      prefer: 'return=minimal',
-      env,
-      fetchImpl
-    }).catch(() => {});
-  }
-
   if (!storedState || !row.pkce_verifier_enc) {
     throw Object.assign(new Error('OAuth session not found or already used'), { code: 'X_OAUTH_STATE_INVALID' });
   }
   const a = Buffer.from(provided, 'utf8');
   const b = Buffer.from(storedState, 'utf8');
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  const stateMatches = a.length === b.length && crypto.timingSafeEqual(a, b);
+  const isExpired = !expiresMs || expiresMs < now.getTime();
+  if (!stateMatches) {
+    if (isExpired) {
+      await sbRequest(`${TABLE}?account_key=eq.${ACCOUNT_KEY}&pkce_state=eq.${encodeURIComponent(storedState)}`, {
+        method: 'PATCH',
+        body: { pkce_state: null, pkce_verifier_enc: null, pkce_expires_at: null, updated_at: now.toISOString() },
+        prefer: 'return=minimal',
+        env,
+        fetchImpl
+      }).catch(() => {});
+    }
     throw Object.assign(new Error('OAuth state mismatch'), { code: 'X_OAUTH_STATE_MISMATCH' });
   }
-  if (!expiresMs || expiresMs < now.getTime()) {
+
+  // Clear PKCE state only on verified state match (single-use atomic conditional PATCH).
+  await sbRequest(`${TABLE}?account_key=eq.${ACCOUNT_KEY}&pkce_state=eq.${encodeURIComponent(provided)}`, {
+    method: 'PATCH',
+    body: { pkce_state: null, pkce_verifier_enc: null, pkce_expires_at: null, updated_at: now.toISOString() },
+    prefer: 'return=minimal',
+    env,
+    fetchImpl
+  }).catch(() => {});
+
+  if (isExpired) {
     throw Object.assign(new Error('OAuth session expired (10 min limit)'), { code: 'X_OAUTH_STATE_EXPIRED' });
   }
 

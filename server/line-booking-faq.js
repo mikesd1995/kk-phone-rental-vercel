@@ -124,14 +124,14 @@ function formatOpenEventsReply(webReadyValues, lang, now = new Date()) {
   for (const row of tableToObjects(webReadyValues)) {
     const eid = String(row.event_id || '').trim();
     if (!eid) continue;
-    const action = String(row.action_for_web || '').toLowerCase();
-    const status = String(row.booking_status_for_web || '').toLowerCase();
-    if (action === 'hide' || status === 'full') continue;
+    const action = String(row.action_for_web || '').trim().toLowerCase();
+    const status = String(row.booking_status_for_web || '').trim().toLowerCase();
+    if (action === 'hide' || action === 'show_full' || status === 'full' || status === 'เต็มแล้ว' || status === 'ซ่อนจากเว็บ') continue;
     const dateKey = normalizeDateKey(row.event_date_text) || (eid.match(/^EVT-(\d{4})(\d{2})(\d{2})-/) ? `${eid.slice(4, 8)}-${eid.slice(8, 10)}-${eid.slice(10, 12)}` : '');
     if (dateKey && dateKey < today) continue;
     const phones = Number(String(row.available_phone_count || '0').replace(/,/g, '')) || 0;
     const lenses = Number(String(row.available_lens_count || '0').replace(/,/g, '')) || 0;
-    if (phones <= 0 && lenses <= 0) continue;
+    if (phones <= 0) continue;
     open.push({
       event_id: eid,
       event_name: row.event_name || eid,

@@ -166,14 +166,15 @@ module.exports=async function handler(req,res){
   let raw='';
   const originalEnd=res.end.bind(res);
   res.setHeader('X-KK-Snapshot-Adapter-Version',ADAPTER_VERSION);
-  res.end=(chunk)=>{
+  res.end=(chunk,encoding,cb)=>{
     const text=chunk==null?'':String(chunk);
     try{
       const body=enrich(JSON.parse(text));
       res.setHeader('X-KK-Snapshot-Adapter-Version',ADAPTER_VERSION);
-      return originalEnd(JSON.stringify(body));
+      if(typeof res.removeHeader==='function') res.removeHeader('Content-Length');
+      return originalEnd(JSON.stringify(body),encoding,cb);
     }catch(_){
-      return originalEnd(chunk);
+      return originalEnd(chunk,encoding,cb);
     }
   };
   await V5(req,res);

@@ -18,6 +18,8 @@ const AgentOrchestration = require('../server/kk-agent-orchestration.js');
 const DecisionLedger = require('../server/kk-decision-ledger.js');
 const ProjectMemoryLedger = require('../server/kk-project-memory-ledger.js');
 const AdminSecurity = require('../server/admin-session.js');
+const AdminWriteControl = require('../server/admin-write-control-oidc.js');
+function text(v) { return String(v == null ? '' : v).trim(); }
 const UltraDeepOIDC = require('../server/kk-github-oidc.js');
 const UltraDeepRuntime = require('../server/kk-ultra-deep-production-runtime.js');
 const UltraDeepCompletionGate = require('../server/kk-ultra-deep-full-loop-completion-gate.js');
@@ -853,11 +855,11 @@ module.exports=async function handler(req,res){
     const month=text(payload.month);
     if(!/^\d{4}-\d{2}$/.test(month)) return reply(res,400,{ok:false,error_code:'ULTRA_DEEP_MONTH_INVALID'});
     const commit=payload.commit===true;
-    const control=await AdminWriteControl.health();
-    if(!(control&&control.ok===true&&control.authenticated===true)){
-      return reply(res,503,{ok:false,error_code:text(control&&control.error_code)||'VERCEL_PRODUCTION_IDENTITY_REJECTED',write_control:control||null,production_writes:0});
-    }
     try{
+      const control=await AdminWriteControl.health();
+      if(!(control&&control.ok===true&&control.authenticated===true)){
+        return reply(res,503,{ok:false,error_code:text(control&&control.error_code)||'VERCEL_PRODUCTION_IDENTITY_REJECTED',write_control:control||null,production_writes:0});
+      }
       const result=await UltraDeepDirect.run({month,location:text(payload.location)||'Bangkok Metropolitan Region Thailand'},{
         executeWrites:commit,
         env:process.env,
@@ -1072,7 +1074,7 @@ module.exports=async function handler(req,res){
       try{
         snapshot=await fetchFreshSnapshot({sheetId,sheetIdSource:envSheetId?'env':'default-fallback'},30000);
         preflightMs=Date.now()-fallbackStartedAt;
-        res.setHeader('X-KK-Event-Preflight-Fallback',String(leanErr&&leanErr.message?leanErr.message:leanErr).slice(0,180));
+        res.setHeader('X-KK-Event-Preflight-Fallback',String(leanErr&&leanErr.message?leanErr.message:leanErr).replace(/[^\x20-\x7E]/g,' ').trim().slice(0,180)||'fallback');
       }catch(err){
         return reply(res,503,{ok:false,error:'Event preflight unavailable; write blocked: '+(err&&err.message?err.message:String(err)),error_code:'EVENT_PREFLIGHT_UNAVAILABLE'});
       }

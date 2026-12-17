@@ -130,7 +130,8 @@ function dateSerial(value){
 function dateTimeSerial(value=new Date()){
   const d=value instanceof Date?value:new Date(value);
   if(Number.isNaN(d.getTime())) return 0;
-  return (d.getTime()-Date.UTC(1899,11,30))/86400000;
+  const BANGKOK_OFFSET_MS=7*3600*1000;
+  return (d.getTime()+BANGKOK_OFFSET_MS-Date.UTC(1899,11,30))/86400000;
 }
 
 function padRow(row,width){

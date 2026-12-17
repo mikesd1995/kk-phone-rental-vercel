@@ -267,27 +267,35 @@ function escXml(s) {
     .replace(/'/g, '&#39;');
 }
 
+function splitGraphemes(str) {
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const seg = new Intl.Segmenter('th', { granularity: 'grapheme' });
+    return Array.from(seg.segment(str), (x) => x.segment);
+  }
+  return Array.from(str);
+}
+
 function clip(s, max) {
   const str = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   if (!str) return '';
-  const cps = Array.from(str);
-  if (cps.length <= max) return str;
-  const cut = cps.slice(0, Math.max(1, max - 1)).join('')
-    .replace(/[\u0E31\u0E34-\u0E3A\u0E40-\u0E44\u0E47-\u0E4E]+$/u, '')
+  const gs = splitGraphemes(str);
+  if (gs.length <= max) return str;
+  const cut = gs.slice(0, Math.max(1, max - 1)).join('')
+    .replace(/[\u0E40-\u0E44]+$/u, '')
     .trimEnd();
-  return `${cut || cps[0]}…`;
+  return `${cut || gs[0]}…`;
 }
 
 function clipSmart(s, max) {
   const str = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   if (!str) return '';
-  const cps = Array.from(str);
-  if (cps.length <= max) return str;
-  const raw = cps.slice(0, Math.max(1, max - 1)).join('');
+  const gs = splitGraphemes(str);
+  if (gs.length <= max) return str;
+  const raw = gs.slice(0, Math.max(1, max - 1)).join('');
   const lastSpace = raw.lastIndexOf(' ');
   const candidate = lastSpace >= Math.floor(raw.length * 0.55) ? raw.slice(0, lastSpace) : raw;
   const clean = candidate
-    .replace(/[\u0E31\u0E34-\u0E3A\u0E40-\u0E44\u0E47-\u0E4E]+$/u, '')
+    .replace(/[\u0E40-\u0E44]+$/u, '')
     .replace(/[\s\-·•|/]+$/, '')
     .trimEnd();
   return `${clean || raw.trimEnd()}…`;

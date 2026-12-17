@@ -2333,7 +2333,8 @@
 
   async function api(action, payload={}){
     const readOnlyActions=["snapshot","snapshotHealth","systemHealth","phase1Health"];
-    const isMutation=!readOnlyActions.includes(action);
+    const isExtraReadOnly=(action==="listAccessories") || (action==="cleanupExpiredDriveFolders" && Boolean(payload && payload.dry_run===true));
+    const isMutation=!readOnlyActions.includes(action) && !isExtraReadOnly;
     if(isMutation && state.mutationAction){
       const err=new Error("มีคำสั่งกำลังบันทึกอยู่ ("+state.mutationAction+") กรุณารอให้เสร็จก่อนกดคำสั่งถัดไป");
       err.code="ADMIN_MUTATION_IN_FLIGHT";
@@ -3143,7 +3144,7 @@
 
   function compactSnapshotWarnings(warnings){
     return (Array.isArray(warnings)?warnings:[])
-      .map(w=>String(w||"").replace(/;\\s*sample\\b.*$/i,"").trim())
+      .map(w=>String(w||"").replace(/;\s*sample\b.*$/i,"").trim())
       .filter(Boolean);
   }
 
@@ -3593,7 +3594,7 @@
       if(openBtn){
         const id=openBtn.getAttribute("data-control-open-override")||"";
         const form=$("#eventPriceOverrideForm");
-        if(form && form.elements.event_id){ form.elements.event_id.value=id; populateEventOverrideForm(); form.scrollIntoView({behavior:"smooth",block:"start"}); }
+        if(form && form.elements.event_id){ form.elements.event_id.value=id; populateEventOverrideForm(); if(typeof renderEventBulkPriceEditor==="function") renderEventBulkPriceEditor(id); form.scrollIntoView({behavior:"smooth",block:"start"}); }
         return;
       }
       const preview=ev.target.closest && ev.target.closest("[data-control-preview-event]");
@@ -3673,7 +3674,7 @@
       if(edit){
         const nav=$('.nav[data-tab="packages"]'); if(nav) nav.click();
         const form=$("#eventPriceOverrideForm");
-        if(form){ form.elements.event_id.value=eventId||""; form.elements.template_id.value=templateId||""; populateEventOverrideForm(); form.scrollIntoView({behavior:"smooth",block:"center"}); }
+        if(form){ form.elements.event_id.value=eventId||""; form.elements.template_id.value=templateId||""; populateEventOverrideForm(); if(typeof renderEventBulkPriceEditor==="function") renderEventBulkPriceEditor(eventId||""); form.scrollIntoView({behavior:"smooth",block:"center"}); }
         return;
       }
       if(!override) return showNotice("รายการนี้ยังไม่มี override ให้ Apply", "warn");
@@ -4008,7 +4009,7 @@
         if(!b) return showNotice("กรุณาเลือก Booking ก่อนสร้างโฟลเดอร์ Drive", "warn");
         createDriveFolderBtn.disabled=true;
         try{
-          const res=await api("createBookingDriveFolder", { row_number: b.row_number, booking_id: b.booking_id });
+          const res=await api("createBookingDriveFolder", bookingMutationIdentity(b, b.row_number));
           const link=String(res && res.drive_link || "").trim();
           if(link && form.elements.drive_link){
             form.elements.drive_link.value=link;
@@ -4488,6 +4489,7 @@
           const selected=findBookingByRow(payload.row_number);
           if(!selected) throw new Error("ไม่พบ Booking ล่าสุด กรุณา Refresh แล้วเลือกใหม่");
           Object.assign(payload,bookingMutationIdentity(selected,payload.row_number));
+          if(payload.booking_id) delete payload.row_number;
           const res=await api("updateBooking", payload);
           markFormClean(ev.target);
           await refresh({waitForActive:true});

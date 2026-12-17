@@ -47,8 +47,9 @@
     try { window.localStorage.setItem(promptKey, termsVersion); }
     catch (_error) { /* Cookie fallback below. */ }
     try {
+      var cookieTail = (typeof location === 'undefined' || location.protocol === 'https:') ? '; SameSite=Lax; Secure' : '; SameSite=Lax';
       document.cookie = promptKey + '=' + encodeURIComponent(termsVersion) +
-        '; Path=/; Max-Age=' + cookieMaxAgeSeconds + '; SameSite=Lax; Secure';
+        '; Path=/; Max-Age=' + cookieMaxAgeSeconds + cookieTail;
     } catch (_error) { /* Current page only when storage is unavailable. */ }
   }
 
@@ -206,6 +207,7 @@
     ).filter(function (el) { return el.getClientRects().length > 0; });
     if (!focusable.length) { event.preventDefault(); return; }
     var first = focusable[0], last = focusable[focusable.length - 1];
+    if (!dialog.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); return; }
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }, true);

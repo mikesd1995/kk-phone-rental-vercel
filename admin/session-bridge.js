@@ -36,8 +36,10 @@
   try{ sessionStorage.setItem('kk_admin_pin',SENTINEL); }catch(_){ }
   revealAuthenticatedShell();
 
-  window.addEventListener('error',function(){ showBootstrapFailure(); });
-  window.addEventListener('unhandledrejection',function(){ showBootstrapFailure(); });
+  let bootFinished=false;
+  window.addEventListener('DOMContentLoaded',function(){ setTimeout(function(){ bootFinished=true; }, 2500); });
+  window.addEventListener('error',function(){ if(!bootFinished) showBootstrapFailure(); });
+  window.addEventListener('unhandledrejection',function(){ if(!bootFinished) showBootstrapFailure(); });
 
   function clearBrowserMarker(){
     try{ sessionStorage.removeItem('kk_admin_pin'); }catch(_){ }
@@ -55,7 +57,7 @@
       const raw=typeof input==='string' ? input : (input && input.url)||'';
       const url=new URL(raw,location.origin);
       if(url.origin!==location.origin) return null;
-      if(url.pathname==='/api/kk-admin' || url.pathname==='/api/kk-rental-dashboard' || (url.pathname==='/api/kk-telegram-growth' && url.searchParams.get('mode')==='admin')) return url;
+      if(url.pathname==='/api/kk-admin' || url.pathname==='/api/kk-admin-guard' || url.pathname==='/api/kk-rental-dashboard' || (url.pathname==='/api/kk-telegram-growth' && url.searchParams.get('mode')==='admin')) return url;
     }catch(_){ }
     return null;
   }

@@ -33,6 +33,11 @@ const ADMIN_OVERVIEW_URL = `${SITE_ORIGIN}/admin/app#overview`;
 const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
 const TG_API_BASE = 'https://api.telegram.org';
 
+function safeTelegramSlice(str, max) {
+  const cps = Array.from(String(str == null ? '' : str));
+  return cps.length <= max ? cps.join('') : cps.slice(0, max).join('');
+}
+
 function text(v) {
   return String(v == null ? '' : v).trim();
 }
@@ -165,20 +170,13 @@ function makeTelegramClient({ env = process.env, fetchImpl = fetch } = {}) {
   async function sendMessage(chatId, msgText, replyMarkup) {
     const body = {
       chat_id: chatId,
-      text: String(msgText || '').slice(0, 4096),
+      text: safeTelegramSlice(msgText, 4096),
       disable_web_page_preview: false
     };
     if (replyMarkup) body.reply_markup = replyMarkup;
     return callJson('sendMessage', body);
   }
 
-  function safeTelegramSlice(str, max) {
-    const s = String(str || '');
-    if (s.length <= max) return s;
-    const cut = s.slice(0, max);
-    const lastCode = cut.charCodeAt(cut.length - 1);
-    return (lastCode >= 0xd800 && lastCode <= 0xdbff) ? cut.slice(0, -1) : cut;
-  }
 
   async function sendPhoto(chatId, imageBuffer, caption, replyMarkup, photoMeta = {}) {
     const rawMime = String(photoMeta && photoMeta.mime || 'image/png').trim().toLowerCase();
@@ -213,7 +211,7 @@ function makeTelegramClient({ env = process.env, fetchImpl = fetch } = {}) {
     const body = {
       chat_id: chatId,
       message_id: Number(messageId),
-      caption: String(caption || '').slice(0, 1024)
+      caption: safeTelegramSlice(caption, 1024)
     };
     if (replyMarkup) body.reply_markup = replyMarkup;
     return callJson('editMessageCaption', body);
@@ -859,7 +857,7 @@ async function sendPromoPreviewForCandidate({
   });
 
   const liveStockLine = `📊 สต็อกหน้าเว็บจริง: มือถือ ${phones} · เลนส์ ${lenses}${Number(candidate.min_price) > 0 ? ` · เริ่ม ${Number(candidate.min_price).toLocaleString('en-US')}฿` : ''}`;
-  const previewCaption = `${captionText}\n\n${liveStockLine}\n💡 Reply รูปนี้พร้อมข้อความใหม่ได้ทันทีเพื่อแก้แคปชันก่อนโพสต์`.slice(0, 1020);
+  const previewCaption = safeTelegramSlice(`${captionText}\n\n${liveStockLine}\n💡 Reply รูปนี้พร้อมข้อความใหม่ได้ทันทีเพื่อแก้แคปชันก่อนโพสต์`, 1020);
   const sentMsg = await tgClient.sendPhoto(chatId, pngBuffer, previewCaption, promoKeyboard(item.id, nextIdx));
   if (sentMsg && sentMsg.message_id) {
     await store.updateById(item.id, {
@@ -1861,12 +1859,20 @@ async function handleTelegramUpdate(update, options = {}) {
       const kb = promoKeyboard(item.id, 1, { isCalendar });
       if (messageId) {
         await tg.editMessageCaption(chatId, messageId, preview, kb).catch(async () => {
-          await tg.sendMessage(chatId, preview, kb);
+          const sentFallback = await tg.sendMessage(chatId, preview, kb);
+          if (sentFallback && sentFallback.message_id) {
+            await store.updateById(item.id, { telegram_message_id: String(sentFallback.message_id) }).catch(() => {});
+          }
         });
       }
       return { ok: true, action: isLang ? 'p:lang' : 'p:regen', item_id: item.id, lang: nextLang, variant_index: nextVar };
     }
     if (data.startsWith('p:sched:')) {
+      const pauseState = await checkSystemPaused(store, { failClosed: true });
+      if (pauseState.paused) {
+        await tg.sendMessage(chatId, '🛑 ระบบอยู่ในโหมดหยุดชั่วคราว (Emergency Pause) — ยังไม่สามารถตั้งคิวโพสต์ได้จนกว่าจะ Resume ครับ', menuKeyboard());
+        return { ok: true, action: 'p:sched_blocked_paused' };
+      }
       const itemId = data.slice('p:sched:'.length);
       const item = await store.getById(itemId);
       if (!item) return { ok: true, action: 'promo_not_found' };
@@ -1874,6 +1880,11 @@ async function handleTelegramUpdate(update, options = {}) {
       if (item.status === 'published') {
         await tg.sendMessage(chatId, `✅ โพสต์นี้ถูกโพสต์ลง X ไปแล้วครับ:\n${item.x_post_url || ''}`, menuKeyboard());
         return { ok: true, action: 'p:already_published' };
+      }
+      const captionWeighted = XPublisher.estimateXWeightedLength(text(item.caption_text));
+      if (captionWeighted > 280) {
+        await tg.sendMessage(chatId, `⚠️ แคปชันยาวเกินลิมิต X (${captionWeighted}/280 weighted chars) กรุณา Reply เพื่อปรับแคปชันก่อนตั้งคิวครับ`, menuKeyboard());
+        return { ok: false, action: 'p:sched_caption_too_long', weighted_length: captionWeighted };
       }
       const slot = XPublisher.nextBangkokPrimeSlot(now);
       await store.updateById(item.id, {
@@ -1985,24 +1996,28 @@ async function handleTelegramUpdate(update, options = {}) {
               fetchImpl
             });
         const pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl });
-        // Persist provider receipt IMMEDIATELY before sending Telegram notification so retries can never double-post.
-        await store.updateById(item.id, {
-          status: 'published',
-          caption_text: captionToPost,
-          x_post_id: pub.post_id,
-          x_post_url: pub.post_url,
-          error_message: null,
-          meta: withMetaPatch(claimed.meta, 'X_PUBLISHED_VERIFIED', {
-            executing_lock: null,
-            lifecycle_state: 'COMPLETED',
-            media_attached: Boolean(pub.media_attached)
-          })
-        });
+        // Persist provider receipt IMMEDIATELY before sending Telegram notification; never downgrade to failed once X publish succeeded.
+        try {
+          await store.updateById(item.id, {
+            status: 'published',
+            caption_text: captionToPost,
+            x_post_id: pub.post_id,
+            x_post_url: pub.post_url,
+            error_message: null,
+            meta: withMetaPatch(claimed.meta, 'X_PUBLISHED_VERIFIED', {
+              executing_lock: null,
+              lifecycle_state: 'COMPLETED',
+              media_attached: Boolean(pub.media_attached)
+            })
+          });
+        } catch (persistErr) {
+          console.error('[kk-telegram-growth-bot] X post succeeded but receipt persist failed:', text(persistErr && persistErr.message));
+        }
         if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
         const mediaNote = pub.media_attached
           ? '🖼️ แนบรูป Promo Card 1080×1350 สำเร็จ'
           : '🔗 แสดงภาพโปสเตอร์ผ่านการ์ด OG ลิงก์ /event/... (บัญชี X ยังไม่เปิดสิทธิ์ media.write)';
-        await tg.sendMessage(chatId, `🚀 โพสต์ลง X (@KK_PhoneRental) สำเร็จแล้ว!\n${mediaNote}\n🔗 ${pub.post_url}`, menuKeyboard());
+        await tg.sendMessage(chatId, `🚀 โพสต์ลง X (@KK_PhoneRental) สำเร็จแล้ว!\n${mediaNote}\n🔗 ${pub.post_url}`, menuKeyboard()).catch(() => {});
         return { ok: true, action: 'p:post', post_id: pub.post_id, post_url: pub.post_url, media_attached: pub.media_attached };
       } catch (err) {
         const errMsg = text(err && err.message).slice(0, 240);

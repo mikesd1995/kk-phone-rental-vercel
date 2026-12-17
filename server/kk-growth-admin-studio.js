@@ -265,7 +265,7 @@ async function handleAdminAction(payload = {}, options = {}) {
   const fetchDatasetFn = options.fetchDatasetFn || (({ env: e }) => AlertHub.fetchPublicPromoDataset({ env: e }));
   const revalidateFn = options.revalidateFn || GrowthBot.revalidatePromoItemBeforePublish;
   const renderPngFn = options.renderPngFn || PromoCard.renderPromoCardPng;
-  const renderWeeklyPngFn = options.renderWeeklyPngFn || PromoCard.renderWeeklyCalendarPng;
+  const renderWeeklyPngFn = options.renderWeeklyPngFn || PromoCard.renderWeeklyCalendarCardPng;
   const publishXFn = options.publishXFn || XPublisher.publishToX;
   const loadXTokensFn = options.loadXTokensFn || (({ env: e }) => XTokenStore.loadTokens({ env: e }));
 
@@ -584,7 +584,7 @@ async function handleAdminAction(payload = {}, options = {}) {
     } else {
       const slot = XPublisher.nextBangkokPrimeSlot(now);
       scheduledIso = slot.iso;
-      slotLabel = slot.label || '';
+      slotLabel = slot.label_th || slot.label || '';
     }
 
     const updated = await store.updateById(existing.id, {

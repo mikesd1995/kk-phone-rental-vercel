@@ -547,7 +547,7 @@
     let y = 0;
     let mo = 0;
     let da = 0;
-    let m = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/);
+    let m = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/);
     if (m) {
       y = Number(m[1]);
       mo = Number(m[2]);
@@ -586,10 +586,13 @@
   }
 
   function driveRetentionInfo(bookingOrDate, nowMs) {
-    const basisRaw = (bookingOrDate && typeof bookingOrDate === 'object')
+    const raw = (bookingOrDate && typeof bookingOrDate === 'object')
       ? (bookingOrDate.drive_uploaded_at || bookingOrDate.event_date)
       : bookingOrDate;
-    const ts = parseEventDateUtc(basisRaw);
+    let ts = parseEventDateUtc(raw);
+    if (!Number.isFinite(ts) && bookingOrDate && typeof bookingOrDate === 'object' && bookingOrDate.drive_uploaded_at && bookingOrDate.event_date) {
+      ts = parseEventDateUtc(bookingOrDate.event_date);
+    }
     if (!Number.isFinite(ts)) return null;
     const expireTs = ts + 30 * 86400000;
     const dateLabel = formatUtcDateLabel(expireTs);
@@ -812,8 +815,11 @@
       setView('dashboard');
       renderBookings();
     } catch (_) {
-      setView('dashboard');
-      renderBookings();
+      if (state.view === 'dashboard' && state.bookings && Array.isArray(state.bookings.bookings) && state.bookings.bookings.length > 0) {
+        renderBookings();
+      } else {
+        setView('dashboard');
+      }
       showAlert('errLoadFailed', fetchBookings);
     } finally {
       if (btn) btn.disabled = false;
@@ -892,6 +898,8 @@
         body: JSON.stringify({ accept: true, terms_version: state.termsVersion })
       });
       if (res.status === 401 || res.status === 403) {
+        if (check) check.checked = false;
+        submitBtn.disabled = true;
         setView('guest');
         showAlert('errSessionExpired');
         return;

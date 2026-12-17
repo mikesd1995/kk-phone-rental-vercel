@@ -391,10 +391,11 @@ function renderEventSharePage(eventId, text, lang) {
     header.forEach((key, index) => { out[key] = row[index] == null ? '' : row[index]; });
     return out;
   });
-  const event = objects.find(row =>
-    String(row.event_id || '').trim() === eventId &&
-    String(row.action_for_web || '').trim().toLowerCase() !== 'hide'
-  ) || null;
+  let latestRow = null;
+  for (let i = objects.length - 1; i >= 0; i--) {
+    if (String(objects[i].event_id || '').trim() === eventId) { latestRow = objects[i]; break; }
+  }
+  const event = (latestRow && String(latestRow.action_for_web || '').trim().toLowerCase() !== 'hide') ? latestRow : null;
   const site = 'https://kk-phone-rental.vercel.app';
   const target = site + '/?event=' + encodeURIComponent(eventId) + (isEn ? '&lang=en' : '');
   const shareUrl = site + '/event/' + encodeURIComponent(eventId) + (isEn ? '?lang=en' : '');
@@ -448,19 +449,25 @@ function renderSitemapXml(text) {
   ];
 
   const seen = new Set();
+  const eventUrls = [];
   if (idIdx >= 0) {
-    for (const row of rows.slice(1)) {
+    const dataRows = rows.slice(1);
+    for (let i = dataRows.length - 1; i >= 0; i--) {
+      const row = dataRows[i];
       const id = safeShareEventId(row[idIdx]);
-      const action = actionIdx >= 0 ? String(row[actionIdx] || '').trim().toLowerCase() : '';
-      if (!id || action === 'hide' || seen.has(id)) continue;
+      if (!id || seen.has(id)) continue;
       seen.add(id);
-      urls.push({
+      const action = actionIdx >= 0 ? String(row[actionIdx] || '').trim().toLowerCase() : '';
+      if (action === 'hide') continue;
+      eventUrls.push({
         loc: site + '/?event=' + encodeURIComponent(id),
         lastmod: today,
         changefreq: 'daily',
         priority: '0.8'
       });
     }
+    eventUrls.reverse();
+    urls.push(...eventUrls);
   }
 
   return '<?xml version="1.0" encoding="UTF-8"?>\n' +

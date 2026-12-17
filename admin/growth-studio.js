@@ -82,17 +82,14 @@ function estimateXWeightedLength(input){
   let total = 0;
   for (const ch of withTco) {
     const cp = ch.codePointAt(0) || 0;
-    if (
-      cp >= 0x1F000 ||
-      (cp >= 0x2600 && cp <= 0x27BF) ||
-      (cp >= 0x2E80 && cp <= 0x9FFF) ||
-      (cp >= 0xAC00 && cp <= 0xD7AF) ||
-      (cp >= 0xF900 && cp <= 0xFAFF)
-    ) {
-      total += 2;
-    } else if (cp !== 0xFE0F && cp !== 0x200D) {
-      total += 1;
-    }
+    if (cp === 0xFE0F || cp === 0x200D) continue;
+    const isWeight1 = (
+      cp <= 0x10FF ||
+      (cp >= 0x2000 && cp <= 0x200D) ||
+      (cp >= 0x2010 && cp <= 0x201F) ||
+      (cp >= 0x2032 && cp <= 0x2037)
+    );
+    total += isWeight1 ? 1 : 2;
   }
   return total;
 }
@@ -444,7 +441,11 @@ function renderEditor(){
   if (editTpl) { editTpl.value = item.template_style || 'canva'; editTpl.disabled = state.busy || !item.can_edit; }
   if (regenBtn) regenBtn.disabled = state.busy || !item.can_edit;
   if (captionBox) {
-    captionBox.value = item.caption_text || '';
+    const keepUnsavedDraft = state.preserveDraftOnRender && captionBox.dataset.itemId === String(item.id || '');
+    if (!keepUnsavedDraft) {
+      captionBox.value = item.caption_text || '';
+      captionBox.dataset.itemId = String(item.id || '');
+    }
     captionBox.disabled = state.busy || !item.can_edit;
   }
 
@@ -459,7 +460,8 @@ function renderEditor(){
     schedInput.disabled = state.busy || paused || !item.can_schedule;
   }
   if (schedPrimeBtn) {
-    const label = state.nextPrimeSlot && state.nextPrimeSlot.label ? ` (${state.nextPrimeSlot.label})` : '';
+    const slotLabel = state.nextPrimeSlot && (state.nextPrimeSlot.label_th || state.nextPrimeSlot.label);
+    const label = slotLabel ? ` (${slotLabel})` : '';
     schedPrimeBtn.textContent = `ตั้งเวลาทองถัดไป${label}`;
     schedPrimeBtn.disabled = state.busy || paused || !item.can_schedule;
   }
@@ -626,20 +628,26 @@ async function handleSaveCaption({ regenerate = false } = {}){
   }
 
   state.busy = true;
+  state.preserveDraftOnRender = !regenerate;
   setFeedback(regenerate ? 'กำลังร่างแคปชันแบบใหม่...' : 'กำลังบันทึกแคปชัน...', '');
   renderAll();
+  let saveFailed = false;
   try {
     const payload = { id: item.id, lang, template_style: templateStyle, regenerate };
     if (!regenerate) payload.caption_text = captionText;
     const res = await api('studioUpdateDraft', payload);
     upsertLocalItem(res.item);
     state.previewBust = Date.now();
+    state.preserveDraftOnRender = false;
     setFeedback(regenerate ? 'ร่างแคปชันใหม่เรียบร้อย (ยังรออนุมัติ)' : 'บันทึกแคปชันเรียบร้อย', 'ok');
   } catch (err) {
+    saveFailed = !regenerate;
     setFeedback(err.message, 'bad');
   } finally {
     state.busy = false;
+    state.preserveDraftOnRender = saveFailed;
     renderAll();
+    state.preserveDraftOnRender = false;
   }
 }
 

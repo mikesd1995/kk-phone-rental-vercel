@@ -408,7 +408,7 @@ function getStoredLanguage(){
 function tr(key, vars){
   var dict=I18N[currentLang]||I18N.th;
   var out=String(dict[key]!==undefined?dict[key]:(I18N.th[key]!==undefined?I18N.th[key]:key));
-  Object.keys(vars||{}).forEach(function(k){out=out.replace(new RegExp("\\{"+k+"\\}","g"),String(vars[k]));});
+  Object.keys(vars||{}).forEach(function(k){out=out.replace(new RegExp("\\{"+k+"\\}","g"),function(){return String(vars[k]);});});
   return out;
 }
 function setText(selector,key,vars){var el=document.querySelector(selector);if(el)el.textContent=tr(key,vars);}
@@ -466,7 +466,9 @@ function applyPublicLegalLanguage(){
     [".kk-booking-agreement-note",copy.dialogNote],
     ["#kk-booking-terms-continue",copy.continueLine]
   ];
+  var identityMode=!!(window.KK_CONFIG&&window.KK_CONFIG.customerLoginEnabled===true);
   values.forEach(function(entry){
+    if(identityMode&&(entry[0]===".kk-booking-agreement-note"||entry[0]==="#kk-booking-terms-continue"))return;
     var node=document.querySelector(entry[0]);
     if(node)node.textContent=entry[1];
   });
@@ -782,7 +784,7 @@ function updateMetaForEvent(c){
 // ─── Date utils ───────────────────────────────────────────────────────────
 function parseDate(s){
   s=String(s||"").trim(); if(!s)return null;
-  if(/^\d{5}$/.test(s)){ return new Date(Date.UTC(1899,11,30)+Number(s)*86400000); }
+  if(/^\d{5}$/.test(s)){ var _u=new Date(Date.UTC(1899,11,30)+Number(s)*86400000); return new Date(_u.getUTCFullYear(),_u.getUTCMonth(),_u.getUTCDate()); }
   var m=s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
   if(m){ var y=parseInt(m[3],10); if(y>2500)y-=543; return new Date(y,parseInt(m[2],10)-1,parseInt(m[1],10)); }
   m=s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
@@ -798,7 +800,7 @@ function fmtDate(s){ var d=parseDate(s); if(!d)return String(s||""); return Stri
 
 // ─── Image utils — FIX 2: w600 thumbnail, w1200 only for modal ───────────
 function storefrontPosterOverride(row){
-  var name=String((row&&row.event_name)||"").normalize("NFKC").toLowerCase().replace(/\\s+/g," ").trim();
+  var name=String((row&&row.event_name)||"").normalize("NFKC").toLowerCase().replace(/\s+/g," ").trim();
   var dateKey=eventDateKey((row&& (row.event_date_text||row.event_date||row.date))||"");
   if(dateKey==="2026-11-14" && name.indexOf("masterz")>=0){
     return "/assets/event-posters/kpop-masterz-special-live-bangkok-2026-11-14.jpeg";
@@ -1187,7 +1189,7 @@ function buildPackagesFromSheet(pkgRows, eventId, phoneCnt, lensCnt){
     var sb=hasVal(b.sort_order)?toNum(b.sort_order):999999;
     return sa-sb || String(a.package_id||"").localeCompare(String(b.package_id||""));
   }).map(function(p){
-    var pkgType      = String(p.pkg_type||"phone_only").trim();
+    var pkgType      = String(p.pkg_type||"phone_only").trim().toLowerCase();
     var modelDisplay = String(p.model_display||p.phone_model_display||"มือถือ").trim();
     var lensDisplay  = String(p.lens_display||p.lens_model_display||p.lens_group||"").trim();
     var rawNote      = String(p.web_note||p.package_note||"").trim();
@@ -1381,10 +1383,16 @@ function availCnt(c){
   // phone_only and phone_lens_bundle draw from the same phones, so taking MAX can
   // make a booked phone appear available again.
   var ap=availPkgs(c);
-  var hasPhone=ap.some(function(p){return p.type==="phone_only"||p.type==="phone_lens_bundle";});
+  var hasPhoneOnly=ap.some(function(p){return p.type==="phone_only";});
+  var hasBundle=ap.some(function(p){return p.type==="phone_lens_bundle";});
   var hasLensOnly=ap.some(function(p){return p.type==="lens_only";});
-  if(hasPhone) return Math.max(0,toNum(c&&c.phoneCnt));
-  if(hasLensOnly) return Math.max(0,toNum(c&&c.lensCnt));
+  var hasAsk=ap.some(function(p){return p.type==="ask";});
+  var pCnt=Math.max(0,toNum(c&&c.phoneCnt));
+  var lCnt=Math.max(0,toNum(c&&c.lensCnt));
+  if(hasPhoneOnly) return pCnt;
+  if(hasBundle) return Math.min(pCnt,lCnt);
+  if(hasLensOnly) return lCnt;
+  if(hasAsk) return Math.max(1,pCnt);
   return 0;
 }
 function availTextFor(c){
@@ -1506,7 +1514,7 @@ function renderEmpty(msg,detail){
   var href=contextual?getSearchInquiryUrl(currentSearch):LINE_URL;
   var label=contextual?tr("search_line",{query:currentSearch}):tr("contact_line");
   if(contextual) queueSearchMissTrack(currentSearch);
-  el.innerHTML='<div class="empty-state"><h3>'+esc(msg)+'</h3><p>'+esc(detail||tr("empty_detail"))+'</p><a class="empty-line-btn" href="'+href+'" target="_blank" rel="noopener">'+esc(label)+'</a></div>';
+  el.innerHTML='<div class="empty-state"><h3>'+esc(msg)+'</h3><p>'+esc(detail||tr("empty_detail"))+'</p><a class="empty-line-btn" href="'+esc(href)+'" target="_blank" rel="noopener">'+esc(label)+'</a></div>';
   if(contextual){
     var inquiry=el.querySelector(".empty-line-btn");
     if(inquiry) inquiry.onclick=function(){
@@ -2084,24 +2092,26 @@ function openModal(){
   if(el){packageFocusReturn=document.activeElement;el.classList.add("active");lockBody();setTimeout(function(){focusDialog(el,"#modal-x-btn");},0);}
 }
 function closeModal(e){
-  var el=document.getElementById("overlay");if(e&&el&&e.target!==el&&!e.target.closest(PACKAGE_CLOSE_SELECTOR))return;
+  var el=document.getElementById("overlay");if(e&&el&&e.target!==el&&!(e.target&&typeof e.target.closest==="function"&&e.target.closest(PACKAGE_CLOSE_SELECTOR)))return;
   if(el)el.classList.remove("active");activeModalEvent=null;clearEventParam();resetMeta();unlockBodyIfNoModal();
   document.querySelectorAll("a.sticky-line").forEach(function(a){a.href=LINE_URL;a.onclick=null;});
   restoreFocus(packageFocusReturn);packageFocusReturn=null;
 }
 function showError(m){
   var el=document.getElementById("content"); if(!el)return;
-  el.innerHTML='<div class="empty-state error-state" role="alert" aria-live="assertive"><h3>'+esc(tr("error_title"))+'</h3><p>'+esc(m||tr("error_detail"))+'</p><div class="error-actions"><button class="empty-retry-btn" id="storefront-retry-btn" type="button">'+esc(tr("error_retry"))+'</button><a class="empty-line-btn" href="'+LINE_URL+'" target="_blank" rel="noopener">'+esc(tr("error_line"))+'</a></div></div>';
+  el.innerHTML='<div class="empty-state error-state" role="alert" aria-live="assertive"><h3>'+esc(tr("error_title"))+'</h3><p>'+esc(m||tr("error_detail"))+'</p><div class="error-actions"><button class="empty-retry-btn" id="storefront-retry-btn" type="button">'+esc(tr("error_retry"))+'</button><a class="empty-line-btn" href="'+esc(LINE_URL)+'" target="_blank" rel="noopener">'+esc(tr("error_line"))+'</a></div></div>';
 }
 async function refreshStorefrontData(reason){
   if(storefrontRefreshPromise) return storefrontRefreshPromise;
+  TODAY_TS=bangkokMidnightTs(bangkokDayKey(new Date()));
   storefrontRefreshPromise=loadData().then(function(data){
     concertsData=data;
     lastDataLoadAt=Date.now();
+    if(typeof setUpdateDate==="function") setUpdateDate();
     renderConcerts(concertsData);
     if(reason==="retry"){
       var note=document.getElementById("update-note");
-      if(note) note.textContent=tr("refreshed")+" · "+note.textContent;
+      if(note && note.textContent.indexOf(tr("refreshed"))!==0) note.textContent=tr("refreshed")+" · "+note.textContent;
     }
     return data;
   }).finally(function(){storefrontRefreshPromise=null;});
@@ -2113,7 +2123,7 @@ function openFaq(){
   if(el){faqFocusReturn=document.activeElement;el.classList.add("active");lockBody();setTimeout(function(){focusDialog(el,"#faq-x-btn");},0);}
 }
 function closeFaq(e){
-  var el=document.getElementById("faqOverlay");if(e&&el&&e.target!==el&&!e.target.closest(FAQ_CLOSE_SELECTOR))return;
+  var el=document.getElementById("faqOverlay");if(e&&el&&e.target!==el&&!(e.target&&typeof e.target.closest==="function"&&e.target.closest(FAQ_CLOSE_SELECTOR)))return;
   if(el)el.classList.remove("active");unlockBodyIfNoModal();restoreFocus(faqFocusReturn);faqFocusReturn=null;
 }
 function toggleFaq(btn){var item=btn&&btn.parentElement;if(item){item.classList.toggle("active");btn.setAttribute("aria-expanded",item.classList.contains("active")?"true":"false");}}
@@ -2324,6 +2334,7 @@ document.addEventListener("DOMContentLoaded",function(){
   bindClose(FAQ_CLOSE_SELECTOR,closeFaq);
   // Capture-phase close handler keeps close buttons working inside LINE/mobile browsers.
   document.addEventListener("click",function(e){
+    if(!e.target||typeof e.target.closest!=="function")return;
     if(e.target.closest(FAQ_CLOSE_SELECTOR)){e.preventDefault();e.stopPropagation();closeFaq();return;}
     if(e.target.closest(PACKAGE_CLOSE_SELECTOR)){e.preventDefault();e.stopPropagation();closeModal();return;}
   },true);
@@ -2339,6 +2350,7 @@ document.addEventListener("DOMContentLoaded",function(){
       activeModalEvent=null;
       resetMeta();
       unlockBodyIfNoModal();
+      document.querySelectorAll("a.sticky-line").forEach(function(a){a.href=LINE_URL;a.onclick=null;});
       restoreFocus(packageFocusReturn);
       packageFocusReturn=null;
     }
@@ -2371,7 +2383,7 @@ document.addEventListener("DOMContentLoaded",function(){
     if(!c)return null;
     var ymd=parseIsoEventYmd(c.date||c.rawDate||"");
     if(!ymd)return null;
-    var shareUrl=eventShareUrl(c)+(currentLang==="en"?"?lang=en":"");
+    var _baseShare=eventShareUrl(c);var shareUrl=_baseShare+(currentLang==="en"?(_baseShare.indexOf("?")>=0?"&lang=en":"?lang=en"):"");
     var summary="KK Phone Rental — "+String(c.name||c.id||"Event").trim();
     var loc=String(c.venue||"").trim();
     var desc=(currentLang==="en"
@@ -2549,6 +2561,7 @@ document.addEventListener("keydown",function(e){
     var list=focusableIn(activeOverlay);
     if(!list.length){e.preventDefault();return;}
     var first=list[0],last=list[list.length-1];
+    if(!activeOverlay.contains(document.activeElement)){e.preventDefault();(e.shiftKey?last:first).focus();return;}
     if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
     else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
   }

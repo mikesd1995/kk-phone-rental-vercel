@@ -65,7 +65,7 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
     // 1) Public storefront HTML navigation -> strictly network-only with offline fallback (never stale stock/price)
     if (isStorefrontNavigation(req, origin)) {
       event.respondWith(
-        fetch(req).catch(() => caches.match(OFFLINE_URL))
+        fetch(req).catch(() => caches.match(OFFLINE_URL).then((r) => r || new Response('Offline — please reconnect to check live availability.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })))
       );
       return;
     }

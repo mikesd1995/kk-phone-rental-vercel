@@ -94,6 +94,7 @@ module.exports = async function handler(req, res) {
       supabase_queue_configured: GrowthStore.resolveConfig(env).configured
     };
     if (text(parsedUrl.searchParams.get('probe')) === '1' && body.supabase_queue_configured) {
+      if (!AdminSecurity.authorizeApi(req, res)) return;
       try {
         const store = GrowthStore.createGrowthStore({ env, timeoutMs: 5000 });
         await store.listQueue({ limit: 1 });

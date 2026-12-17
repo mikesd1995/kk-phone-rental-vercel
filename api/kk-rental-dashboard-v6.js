@@ -10,7 +10,9 @@ const privateSheets=require('../server/lib/private-google-sheets');
 const crmFreshness=require('../server/crm-freshness');
 const crmReconciliation=require('../server/lib/crm-reconciliation');
 const CorePrivacy=require('../server/core-sheet-private-reader.js');
+const crypto=require('node:crypto');
 const AdminSecurity=require('../server/admin-session.js');
+function safeEqStr(a,b){const ha=crypto.createHash('sha256').update(String(a||'')).digest();const hb=crypto.createHash('sha256').update(String(b||'')).digest();return crypto.timingSafeEqual(ha,hb);}
 
 const DEFAULT_CRM_SHEET_ID='1mmXkDAk3NJtyWqp7qC8ByQyEgKsTY5IO1ca9xLQijaU';
 const DEFAULT_CORE_SHEET_ID='12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
@@ -31,7 +33,7 @@ function auth(req){
   const expected=String(process.env.KK_ADMIN_PIN||'').trim();
   const provided=String((req.headers&&req.headers['x-admin-pin'])||'').trim();
   if(!expected) return {ok:false,status:500,error:'KK_ADMIN_PIN is not configured'};
-  if(provided!==expected) return {ok:false,status:401,error:'Invalid admin PIN'};
+  if(!safeEqStr(provided,expected)) return {ok:false,status:401,error:'Invalid admin PIN'};
   return {ok:true};
 }
 function captureLegacy(req){
@@ -97,7 +99,7 @@ async function reconcileRuntimeDatasets({coreSheetId,crmSheetId,env}){
 
 module.exports=async function handler(req,res){
   if(!AdminSecurity.authorizeApi(req,res)) return;
-  if(req.method==='OPTIONS') return json(res,204,{});
+  if(req.method==='OPTIONS'){ res.statusCode=204; return res.end(); }
   if(req.method!=='POST') return json(res,405,{ok:false,error:'Method not allowed'});
   const a=auth(req); if(!a.ok) return json(res,a.status,{ok:false,error:a.error});
 

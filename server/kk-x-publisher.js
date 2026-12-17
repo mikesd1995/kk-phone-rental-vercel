@@ -86,7 +86,6 @@ async function refreshAndPersistTokens(currentRefreshToken, { env = process.env,
   cachedRefreshToken = refreshed.refreshToken;
   cachedExpiresAt = expiresAt;
   if (refreshed.scope) cachedScope = refreshed.scope;
-  cachedSource = 'supabase';
 
   // Persist rotated single-use refresh_token immediately (encrypted at rest) so it never dies on cold start.
   try {
@@ -96,6 +95,7 @@ async function refreshAndPersistTokens(currentRefreshToken, { env = process.env,
       expiresIn: refreshed.expiresIn,
       scope: refreshed.scope
     }, { env, fetchImpl });
+    cachedSource = 'supabase';
   } catch (err) {
     console.warn('[kk-x-publisher] failed to persist rotated X token:', text(err && err.message));
   }
@@ -119,8 +119,31 @@ async function callWithAutoRefresh(fn, { env = process.env, fetchImpl = fetch, t
 
   let res = await fn(accessToken);
   if (res.status === 401) {
-    const refreshed = await refreshAndPersistTokens(refreshToken, { env, fetchImpl, tokenStore });
-    res = await fn(refreshed.accessToken);
+    // Check if another warm instance rotated tokens in Supabase before burning our cached refresh token.
+    try {
+      if (tokenStore && typeof tokenStore.loadTokens === 'function') {
+        const latest = await tokenStore.loadTokens({ env, fetchImpl });
+        if (latest && latest.accessToken && latest.accessToken !== accessToken) {
+          cachedAccessToken = latest.accessToken;
+          cachedRefreshToken = latest.refreshToken || refreshToken;
+          cachedExpiresAt = latest.expiresAt || 0;
+          if (latest.scope) cachedScope = latest.scope;
+          cachedSource = 'supabase';
+          const retryRes = await fn(latest.accessToken);
+          if (retryRes.status !== 401) return retryRes;
+          refreshToken = cachedRefreshToken;
+        }
+      }
+    } catch (_) {}
+    try {
+      const refreshed = await refreshAndPersistTokens(refreshToken, { env, fetchImpl, tokenStore });
+      res = await fn(refreshed.accessToken);
+    } catch (refreshErr) {
+      cachedAccessToken = '';
+      cachedRefreshToken = '';
+      cachedExpiresAt = 0;
+      throw refreshErr;
+    }
   }
   return res;
 }
@@ -248,29 +271,31 @@ function estimateXWeightedLength(input = '') {
   for (const ch of withTco) {
     const cp = ch.codePointAt(0) || 0;
     // Emoji / astral planes and CJK wide ranges count as 2 in X weighted text; Thai (0E00-0E7F) & Latin count as 1.
-    if (
-      cp >= 0x1F000 ||
-      (cp >= 0x2600 && cp <= 0x27BF) ||
-      (cp >= 0x2E80 && cp <= 0x9FFF) ||
-      (cp >= 0xAC00 && cp <= 0xD7AF) ||
-      (cp >= 0xF900 && cp <= 0xFAFF)
-    ) {
-      total += 2;
-    } else if (cp !== 0xFE0F && cp !== 0x200D) {
-      total += 1;
+    if (cp === 0xFE0F || cp === 0x200D) {
+      continue;
     }
+    // twitter-text v3: weight 1 for 0x0000..0x10FF, 0x2000..0x200D, 0x2010..0x201F, 0x2032..0x2037; weight 2 for everything else (including •, …, ⏰, ⭐, →, emoji, CJK).
+    const isWeight1 = (
+      cp <= 0x10FF ||
+      (cp >= 0x2000 && cp <= 0x200D) ||
+      (cp >= 0x2010 && cp <= 0x201F) ||
+      (cp >= 0x2032 && cp <= 0x2037)
+    );
+    total += isWeight1 ? 1 : 2;
   }
   return total;
 }
 
 function clipText(s, maxChars) {
   const clean = text(s).replace(/\s+/g, ' ');
-  const cps = Array.from(clean);
-  if (cps.length <= maxChars) return clean;
-  const cut = cps.slice(0, Math.max(1, maxChars - 1)).join('')
-    .replace(/[\u0E31\u0E34-\u0E3A\u0E40-\u0E44\u0E47-\u0E4E]+$/u, '')
+  const gs = (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function')
+    ? Array.from(new Intl.Segmenter('th', { granularity: 'grapheme' }).segment(clean), (x) => x.segment)
+    : Array.from(clean);
+  if (gs.length <= maxChars) return clean;
+  const cut = gs.slice(0, Math.max(1, maxChars - 1)).join('')
+    .replace(/[\u0E40-\u0E44]+$/u, '')
     .trimEnd();
-  return `${cut || cps[0]}…`;
+  return `${cut || gs[0]}…`;
 }
 
 function formatOpenPackagePriceLines(event = {}, normDate = '') {

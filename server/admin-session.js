@@ -222,8 +222,13 @@ function hasValidLegacyPin(req){
 }
 
 function clientIp(req){
-  const forwarded=String(req&&req.headers&&req.headers['x-forwarded-for']||'').split(',')[0].trim();
-  return forwarded||String(req&&req.headers&&req.headers['x-real-ip']||'').trim()||'unknown';
+  const h=(req&&req.headers)||{};
+  const vercelIp=String(h['x-vercel-forwarded-for']||'').split(',')[0].trim();
+  if(vercelIp) return vercelIp;
+  const realIp=String(h['x-real-ip']||'').trim();
+  if(realIp) return realIp;
+  const xffParts=String(h['x-forwarded-for']||'').split(',').map(s=>s.trim()).filter(Boolean);
+  return (xffParts.length?xffParts[xffParts.length-1]:'')||'unknown';
 }
 
 function clientKey(req,scope='login'){
@@ -249,6 +254,10 @@ function rateState(req,now=Date.now(),scope='login'){
 
 function recordFailure(req,now=Date.now(),scope='login'){
   const key=clientKey(req,scope);
+  if(attempts.size>5000){
+    for(const [k,v] of attempts){ if(!cleanEntry(v,now)) attempts.delete(k); }
+    if(attempts.size>5000){ const firstKey=attempts.keys().next().value; if(firstKey!==undefined) attempts.delete(firstKey); }
+  }
   const entry=cleanEntry(attempts.get(key),now)||{count:0,firstFailureAt:now,blockedUntil:0};
   entry.count+=1;
   if(entry.count>=FAILURE_LIMIT) entry.blockedUntil=now+BLOCK_MS;

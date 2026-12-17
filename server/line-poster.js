@@ -20,8 +20,8 @@ function safePosterSource(raw,env={}){
   if(target.enabled)return TestTarget.posterSource(raw,target);
   const value=String(raw||'').trim();
   let u;try{u=new URL(value,'https://kk-phone-rental.vercel.app');}catch(_){return '';}
-  if(value.startsWith('/')&&!value.startsWith('/assets/event-posters/'))return '';
   if(u.protocol!=='https:'||!ALLOWED_HOSTS.some(re=>re.test(u.hostname)))return '';
+  if(u.hostname==='kk-phone-rental.vercel.app'&&!u.pathname.startsWith('/assets/event-posters/'))return '';
   if(u.hostname==='drive.google.com'&&u.pathname==='/thumbnail')u.searchParams.set('sz','w768');
   return u.href;
 }

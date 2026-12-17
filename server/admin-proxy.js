@@ -323,7 +323,7 @@ module.exports = async function handler(req, res) {
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Admin-Pin");
-  if (req.method === "OPTIONS") return json(res, 204, {});
+  if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
   if (!["GET", "POST"].includes(req.method)) return json(res, 405, { ok: false, error: "Method not allowed" });
 
   const scriptUrl = String(process.env.KK_ADMIN_SCRIPT_URL || "").trim();
@@ -338,7 +338,28 @@ module.exports = async function handler(req, res) {
   }
 
   const providedPin = String(req.headers["x-admin-pin"] || "").trim();
-  if (providedPin !== adminPin) return json(res, 401, { ok: false, error: "Invalid admin PIN" });
+  let pinOk = false;
+  try {
+    const _c = require("node:crypto");
+    if (_c && typeof _c.createHash === "function" && typeof _c.timingSafeEqual === "function") {
+      const _hp = _c.createHash("sha256").update(String(providedPin || "")).digest();
+      const _ha = _c.createHash("sha256").update(String(adminPin || "")).digest();
+      pinOk = _c.timingSafeEqual(_hp, _ha);
+    } else {
+      const sa = String(providedPin || ""), sb = String(adminPin || "");
+      let diff = sa.length ^ sb.length;
+      const n = Math.max(sa.length, sb.length);
+      for (let i = 0; i < n; i++) diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+      pinOk = diff === 0;
+    }
+  } catch (_) {
+    const sa = String(providedPin || ""), sb = String(adminPin || "");
+    let diff = sa.length ^ sb.length;
+    const n = Math.max(sa.length, sb.length);
+    for (let i = 0; i < n; i++) diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+    pinOk = diff === 0;
+  }
+  if (!pinOk) return json(res, 401, { ok: false, error: "Invalid admin PIN" });
 
   let payload = {};
   try {

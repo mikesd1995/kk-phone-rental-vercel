@@ -1044,14 +1044,17 @@ function kkRetireG2AssetsAndPackages_() {
 
 function kkFormulaWebPackageStatus_(rowNumber) {
   const r = rowNumber;
-  const templateExpr = `INDEX('03_Packages'!$A$5:$A,1+MOD(ROW()-5,MAX(1,COUNTA('03_Packages'!$A$5:$A))))`;
+  const templateExpr = (typeof kkWebPackageTemplateFormula_ === 'function')
+    ? kkWebPackageTemplateFormula_(r)
+    : `IF(LEFT(A${r},LEN(B${r})+1)=B${r}&"-",MID(A${r},LEN(B${r})+2,200),INDEX('03_Packages'!$A$5:$A,1+MOD(ROW()-5,MAX(1,COUNTA('03_Packages'!$A$5:$A)))))`;
   const activePhoneOnly = `SUMPRODUCT(N('00_Master_Booking'!$D$5:$D=B${r}),N(REGEXMATCH(LOWER('00_Master_Booking'!$C$5:$C),"^(pending|confirmed|prepared|picked_up)$")),N(LOWER('00_Master_Booking'!$I$5:$I)="phone_only"))`;
   const lockedById = `COUNTIFS('18_Event_Visibility_Locks'!$B$2:$B,B${r},'18_Event_Visibility_Locks'!$G$2:$G,"LOCKED")>0`;
   const lockedByIdentity = `COUNTIFS('18_Event_Visibility_Locks'!$C$2:$C,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,2,FALSE),""),'18_Event_Visibility_Locks'!$D$2:$D,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,3,FALSE),""),'18_Event_Visibility_Locks'!$E$2:$E,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,4,FALSE),""),'18_Event_Visibility_Locks'!$G$2:$G,"LOCKED")>0`;
   const historicalDifferentId = `COUNTIFS('18_Event_Visibility_Locks'!$C$2:$C,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,2,FALSE),""),'18_Event_Visibility_Locks'!$D$2:$D,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,3,FALSE),""),'18_Event_Visibility_Locks'!$E$2:$E,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,4,FALSE),""),'18_Event_Visibility_Locks'!$B$2:$B,"<>"&B${r})>0`;
   const x300RetireYmd = (typeof kkX300RetireDay_ === 'function') ? kkX300RetireDay_() : 20270101;
   const retiredX300Pkg = `AND(D${r}="VIVO_X300_PRO",IFERROR(VALUE(MID(B${r},5,8)),0)>=${x300RetireYmd})`;
-  return `=ARRAY_CONSTRAIN(ARRAYFORMULA(IF(B${r}="","",IF(OR(${lockedById},${lockedByIdentity},${historicalDifferentId},${retiredX300Pkg},IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,9,FALSE),"")<>"OK",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,6,FALSE),"")<>"open",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,7,FALSE),FALSE)<>TRUE,INDEX('03_Packages'!$H$5:$H,1+MOD(ROW()-5,MAX(1,COUNTA('03_Packages'!$A$5:$A))))<>TRUE,COUNTIFS('04_Event_Overrides'!$A$5:$A,B${r},'04_Event_Overrides'!$B$5:$B,${templateExpr},'04_Event_Overrides'!$D$5:$D,FALSE)>0,AND(C${r}="lens_only",${activePhoneOnly}=0)),"hidden",IF(I${r}>0,"available","full")))),1,1)`;
+  const pkgInactiveExpr = `IFERROR(VLOOKUP(${templateExpr},'03_Packages'!$A$5:$H,8,FALSE),FALSE)<>TRUE`;
+  return `=ARRAY_CONSTRAIN(ARRAYFORMULA(IF(B${r}="","",IF(OR(${lockedById},${lockedByIdentity},${historicalDifferentId},${retiredX300Pkg},IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,9,FALSE),"")<>"OK",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,6,FALSE),"")<>"open",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,7,FALSE),FALSE)<>TRUE,${pkgInactiveExpr},COUNTIFS('04_Event_Overrides'!$A$5:$A,B${r},'04_Event_Overrides'!$B$5:$B,${templateExpr},'04_Event_Overrides'!$D$5:$D,FALSE)>0,AND(C${r}="lens_only",${activePhoneOnly}=0)),"hidden",IF(I${r}>0,"available","full")))),1,1)`;
 }
 
 function kkFormulaWebReadyAction_(rowNumber) {
@@ -1935,9 +1938,11 @@ function kkApiFail_(err) {
 
 function kkApiRequireKey_(payload) {
   const expected = String(PropertiesService.getScriptProperties().getProperty('KK_ADMIN_API_KEY') || '').trim();
-  const provided = String(payload.apiKey || '').trim();
+  const provided = String(payload && payload.apiKey || '').trim();
   if (!expected) throw new Error('Missing Script Property KK_ADMIN_API_KEY. In Google Sheet menu, run KK Admin > CRM: Generate Admin API Key.');
-  if (!provided || provided !== expected) throw new Error('Invalid admin API key');
+  let diff = expected.length ^ provided.length;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ (provided.charCodeAt(i) || 0);
+  if (!provided || diff !== 0) throw new Error('Invalid admin API key');
 }
 
 // Separate, read-only capability. The existing Admin key can create/update
@@ -2147,15 +2152,17 @@ function kkPrivateCoreCacheGetMany_(cacheKeys, boundId) {
         encoded += piece;
       }
       if (!complete) continue;
-      let raw = encoded;
-      if (item.meta.enc === 'gz64') {
-        if (typeof Utilities === 'undefined' || !Utilities || typeof Utilities.ungzip !== 'function' || typeof Utilities.base64Decode !== 'function' || typeof Utilities.newBlob !== 'function') continue;
-        raw = Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(encoded), 'application/x-gzip')).getDataAsString('UTF-8');
-      }
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.spreadsheet_id === boundId && Array.isArray(parsed.values)) {
-        out[item.key] = parsed;
-      }
+      try {
+        let raw = encoded;
+        if (item.meta.enc === 'gz64') {
+          if (typeof Utilities === 'undefined' || !Utilities || typeof Utilities.ungzip !== 'function' || typeof Utilities.base64Decode !== 'function' || typeof Utilities.newBlob !== 'function') continue;
+          raw = Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(encoded), 'application/x-gzip')).getDataAsString('UTF-8');
+        }
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.spreadsheet_id === boundId && Array.isArray(parsed.values)) {
+          out[item.key] = parsed;
+        }
+      } catch (_) { continue; }
     }
   } catch (_) {}
   return out;
@@ -2569,12 +2576,12 @@ function kkApiWebReadyRows_() {
     event_date: kkApiDate_(r[2]),
     venue: r[3] || '',
     poster_image_url: r[4] || '',
-    phone_model_display: r[5] || '',
+    event_note: r[5] || '',
     available_phone_count: Number(r[6] || 0),
     available_lens_count: Number(r[7] || 0),
-    line_message_template: r[8] || '',
+    booking_status_for_web: r[8] || '',
     action_for_web: r[9] || '',
-    data_health: r[10] || ''
+    line_message_template: r[10] || ''
   }));
 }
 
@@ -3608,23 +3615,39 @@ function kkBookingHasPreCreatedDrive_(note) {
 }
 
 function kkBookingNoteWithDriveMeta_(note, meta) {
-  const base = String(note || '')
-    .replace(/\s*\[KK_DRIVE_(?:PRE|UP|CLEANED):[^\]\r\n]*\]\s*/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+  const driveTagRe = /\s*\[KK_DRIVE_(?:PRE|UP|CLEANED):[^\]\r\n]*\]\s*/g;
+  const isReceiptSegment = v => /^(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(v);
+  const rawSegments = String(note || '').split(' | ').map(seg =>
+    seg.replace(driveTagRe, ' ').replace(/\s{2,}/g, ' ').trim()
+  );
+  const bodySegments = [];
+  const receiptSegments = [];
+  let prevReceiptIdx = -1;
+  rawSegments.forEach((seg, idx) => {
+    if (!seg) return;
+    if (isReceiptSegment(seg)) {
+      if (prevReceiptIdx >= 0 && idx > prevReceiptIdx + 1) receiptSegments.push('');
+      receiptSegments.push(seg);
+      prevReceiptIdx = idx;
+    } else {
+      bodySegments.push(seg);
+    }
+  });
   const m = meta || {};
-  const parts = [base];
-  if (m.preCreated) parts.push('[KK_DRIVE_PRE:1]');
-  if (m.uploadedAt && /^\d{4}-\d{2}-\d{2}$/.test(String(m.uploadedAt))) parts.push('[KK_DRIVE_UP:' + m.uploadedAt + ']');
-  if (m.cleanedAt && /^\d{4}-\d{2}-\d{2}$/.test(String(m.cleanedAt))) parts.push('[KK_DRIVE_CLEANED:' + m.cleanedAt + ']');
-  return parts.filter(Boolean).join(' ');
+  const driveTags = [];
+  if (m.preCreated) driveTags.push('[KK_DRIVE_PRE:1]');
+  if (m.uploadedAt && /^\d{4}-\d{2}-\d{2}$/.test(String(m.uploadedAt))) driveTags.push('[KK_DRIVE_UP:' + m.uploadedAt + ']');
+  if (m.cleanedAt && /^\d{4}-\d{2}-\d{2}$/.test(String(m.cleanedAt))) driveTags.push('[KK_DRIVE_CLEANED:' + m.cleanedAt + ']');
+  const bodyPart = [bodySegments.join(' | '), driveTags.join(' ')].filter(Boolean).join(' ').trim();
+  return receiptSegments.length ? [bodyPart].concat(receiptSegments).filter((v, i) => i > 0 || v).join(' | ') : bodyPart;
 }
 
 function kkBookingNoteForUpdate_(note, previous) {
   const old=String(previous||'');
+  const driveTagRe=/\s*\[KK_DRIVE_(?:PRE|UP|CLEANED):[^\]\r\n]*\]\s*/g;
   const isReceiptSegment=v=>/^(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(v);
   note=String(note||'').split(' | ').map(v=>v.replace(/(?:TERMS_ACK_BACKEND|TERMS_AT):[^\s|]*/g,'').trim()).filter(Boolean).join(' | ');
-  note=note.replace(/\s*\[KK_DRIVE_(?:PRE|UP|CLEANED):[^\]\r\n]*\]\s*/g,' ').replace(/\s{2,}/g,' ').trim();
+  note=note.replace(driveTagRe,' ').replace(/\s{2,}/g,' ').trim();
   const clean=kkBookingNoteWithTemplate_(kkBookingNoteWithRequest_(note,kkBookingRequestIdFromNote_(old)),
     kkBookingTemplateIdFromNote_(old),kkBookingQuotedPriceFromNote_(old));
   const preDrive=/\[KK_DRIVE_PRE:1\]/.test(old)?'[KK_DRIVE_PRE:1]':'';
@@ -3632,10 +3655,10 @@ function kkBookingNoteForUpdate_(note, previous) {
   const cleanedMatch=old.match(/\[KK_DRIVE_CLEANED:(\d{4}-\d{2}-\d{2})\]/);
   const withDriveMeta=[clean,preDrive,upMatch?upMatch[0]:'',cleanedMatch?cleanedMatch[0]:''].filter(Boolean).join(' ');
   // Only old receipt fields are immutable. Free-text remarks remain editable.
-  // Preserve a separator for detached historical fields so editing remarks
-  // cannot make incomplete evidence eligible for approval.
+  // Strip any legacy drive meta tags from receipt segments before extracting so tags never corrupt or duplicate.
   const receipt=[];let previousIndex=-1;
-  old.split(' | ').forEach((segment,index)=>{
+  old.split(' | ').forEach((rawSegment,index)=>{
+    const segment=rawSegment.replace(driveTagRe,' ').replace(/\s{2,}/g,' ').trim();
     if(!isReceiptSegment(segment))return;
     if(previousIndex>=0&&index>previousIndex+1)receipt.push('');
     receipt.push(segment);previousIndex=index;
@@ -5201,8 +5224,9 @@ function kkApiUpdateBooking_(payload) {
       next[7] = current[7];
     }
     kkAssertCancellationSafety_(current,next,false);
+    let pendingTrashDriveFolderId = '';
     if (typeof kkClearCancelledPreCreatedDrive_ === 'function') {
-      kkClearCancelledPreCreatedDrive_(current, next, nextStatus);
+      pendingTrashDriveFolderId = kkClearCancelledPreCreatedDrive_(current, next, nextStatus, { deferTrash: true }) || '';
     }
     if (!String(next[4] || '').trim()) throw new Error('customer_name is required');
 
@@ -5250,6 +5274,10 @@ function kkApiUpdateBooking_(payload) {
     if (String(persisted[13] || '').toLowerCase().trim() !== String(next[13] || '').toLowerCase().trim()) throw new Error('Booking payment readback failed: ' + bookingId);
     kkAssertCancellationReceiptReadback_(next,persisted);
     if (String(persisted[9] || '').trim() !== String(next[9] || '').trim() || String(persisted[10] || '').trim() !== String(next[10] || '').trim()) throw new Error('Booking asset readback failed: ' + bookingId);
+
+    if (pendingTrashDriveFolderId && typeof kkTrashEmptyPreCreatedDriveFolder_ === 'function') {
+      kkTrashEmptyPreCreatedDriveFolder_(pendingTrashDriveFolderId);
+    }
 
     return {
       row_number: row,
@@ -5706,23 +5734,47 @@ function kkSyncBookingDriveMetaOnUpdate_(current, next, nextStatus) {
   }
 }
 
-function kkClearCancelledPreCreatedDrive_(current, next, nextStatus) {
-  if (nextStatus !== 'cancelled') return;
+function kkTrashEmptyPreCreatedDriveFolder_(folderId) {
+  const rootId = kkCustomerDriveRootFolderId_();
+  if (!rootId || !folderId) return false;
+  try {
+    const folder = DriveApp.getFolderById(folderId);
+    if (kkIsDirectChildOfFolder_(folder, rootId) && !folder.getFiles().hasNext() && !folder.getFolders().hasNext()) {
+      folder.setTrashed(true);
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function kkClearCancelledPreCreatedDrive_(current, next, nextStatus, opts) {
+  if (nextStatus !== 'cancelled') return '';
   const hasPre = kkBookingHasPreCreatedDrive_(current[19]);
   const hasUp = !!kkBookingDriveUploadedAtFromNote_(current[19]);
-  if (!hasPre || hasUp) return;
-  const prevLink = String(current[17] || '').trim();
-  next[17] = '';
-  next[19] = kkBookingNoteWithDriveMeta_(next[19], { preCreated: false, uploadedAt: '', cleanedAt: '' });
-  const rootId = kkCustomerDriveRootFolderId_();
-  const folderId = prevLink ? kkExtractDriveFolderId_(prevLink) : '';
-  if (rootId && folderId) {
-    try {
-      const folder = DriveApp.getFolderById(folderId);
-      if (kkIsDirectChildOfFolder_(folder, rootId) && !folder.getFiles().hasNext() && !folder.getFolders().hasNext()) {
-        folder.setTrashed(true);
-      }
-    } catch (_) {}
+  if (!hasPre || hasUp) return '';
+  const folderId = kkExtractDriveFolderId_(current[17]);
+  if (!folderId) return '';
+  if (opts && opts.deferTrash) {
+    next[17] = '';
+    next[19] = kkBookingNoteWithDriveMeta_(next[19], { preCreated: false, uploadedAt: '' });
+    return folderId;
+  }
+  try {
+    const folder = DriveApp.getFolderById(folderId);
+    const parentId = kkCustomerDriveRootFolderId_();
+    let inRoot = false;
+    const parents = folder.getParents();
+    while (parents.hasNext()) {
+      if (parents.next().getId() === parentId) { inRoot = true; break; }
+    }
+    if (!inRoot) return '';
+    if (folder.getFiles().hasNext() || folder.getFolders().hasNext()) return '';
+    folder.setTrashed(true);
+    next[17] = '';
+    next[19] = kkBookingNoteWithDriveMeta_(next[19], { preCreated: false, uploadedAt: '' });
+    return folderId;
+  } catch (e) {
+    return '';
   }
 }
 
@@ -5891,6 +5943,16 @@ function kkCleanupExpiredCustomerDriveFolders_(options) {
       if (r[0] && r[2]) eventDateById[String(r[0]).trim()] = r[2];
     });
 
+    // Build cross-row guard of folder IDs still referenced by active bookings in 00_Master_Booking.
+    const activeFolderIds = {};
+    const masterRowsForGuard = kkGetValues_(KK.booking, 5, 1, 20);
+    masterRowsForGuard.forEach(function(r) {
+      const stGuard = String(r[2] || '').toLowerCase().trim();
+      if (!r[0] || ['uploaded', 'completed', 'cancelled', 'no_show'].includes(stGuard)) return;
+      const fidGuard = kkExtractDriveFolderId_(r[17]);
+      if (fidGuard) activeFolderIds[fidGuard] = true;
+    });
+
     const scanned = [];
     let eligibleCount = 0;
     let trashedCount = 0;
@@ -5904,9 +5966,12 @@ function kkCleanupExpiredCustomerDriveFolders_(options) {
       if (kkBookingDriveCleanedAtFromNote_(noteVal)) return;
       const folderId = kkExtractDriveFolderId_(link);
       if (!folderId) return;
+      if (activeFolderIds[folderId]) return;
 
       const st = String(status || '').toLowerCase().trim();
-      const isUploadedOrClosed = isArchive || ['uploaded', 'completed'].includes(st);
+      const isUploadedOrClosed = isArchive
+        ? ['uploaded', 'completed', 'cancelled', 'no_show', ''].includes(st)
+        : ['uploaded', 'completed'].includes(st);
       const isCancelledPreCreated = ['cancelled', 'no_show'].includes(st) && kkBookingHasPreCreatedDrive_(noteVal);
       if (!isUploadedOrClosed && !isCancelledPreCreated) return;
 
@@ -5928,31 +5993,35 @@ function kkCleanupExpiredCustomerDriveFolders_(options) {
       }
 
       const uploadedTag = kkBookingDriveUploadedAtFromNote_(noteVal);
+      let uploadedDate = null;
+      if (uploadedTag) {
+        try { uploadedDate = kkDateObj_(uploadedTag); } catch (_) {}
+      }
+      const evRaw = eventDateRaw || eventDateById[String(eventId || '').trim()] || '';
+      let evDate = null;
+      if (evRaw) {
+        try { evDate = kkDateObj_(evRaw); } catch (_) {}
+      }
+      const driveLatest = kkDriveFolderLatestFileDate_(folder);
+
+      // Always protect recently modified Drive files: pick max(uploadedDate, driveLatest) when uploadedTag exists, else max(evDate, driveLatest).
       let basisDate = null;
       let basisSource = '';
-      if (uploadedTag) {
-        try {
-          basisDate = kkDateObj_(uploadedTag);
-          basisSource = 'drive_uploaded_at';
-        } catch (_) {}
-      }
-      if (!basisDate) {
-        const evRaw = eventDateRaw || eventDateById[String(eventId || '').trim()] || '';
-        let evDate = null;
-        if (evRaw) {
-          try { evDate = kkDateObj_(evRaw); } catch (_) {}
-        }
-        const driveLatest = kkDriveFolderLatestFileDate_(folder);
-        if (evDate && driveLatest) {
-          basisDate = driveLatest.getTime() >= evDate.getTime() ? driveLatest : evDate;
-          basisSource = driveLatest.getTime() >= evDate.getTime() ? 'drive_last_updated' : 'event_date';
-        } else if (driveLatest) {
-          basisDate = driveLatest;
-          basisSource = 'drive_last_updated';
-        } else if (evDate) {
-          basisDate = evDate;
-          basisSource = 'event_date';
-        }
+      if (uploadedDate && driveLatest) {
+        basisDate = driveLatest.getTime() > uploadedDate.getTime() ? driveLatest : uploadedDate;
+        basisSource = driveLatest.getTime() > uploadedDate.getTime() ? 'drive_last_updated' : 'drive_uploaded_at';
+      } else if (uploadedDate) {
+        basisDate = uploadedDate;
+        basisSource = 'drive_uploaded_at';
+      } else if (evDate && driveLatest) {
+        basisDate = driveLatest.getTime() >= evDate.getTime() ? driveLatest : evDate;
+        basisSource = driveLatest.getTime() >= evDate.getTime() ? 'drive_last_updated' : 'event_date';
+      } else if (driveLatest) {
+        basisDate = driveLatest;
+        basisSource = 'drive_last_updated';
+      } else if (evDate) {
+        basisDate = evDate;
+        basisSource = 'event_date';
       }
       if (!basisDate) return;
       const basisIso = kkApiDate_(basisDate);
