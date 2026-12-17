@@ -159,3 +159,15 @@ test('media upload failure never publishes a text-only fallback', async () => {
   } }), err => err.code === 'BUFFER_HTTP_ERROR' && err.status === 403);
   assert.equal(calls, 2);
 });
+
+
+test('Buffer standard Thai Canva poster is 1254×1254 without changing legacy dimensions', async () => {
+  const { renderPromoCardPng } = require('../server/kk-promo-card-renderer');
+  const options = { eventName: 'KK Test', eventDate: '18/12/2026', posterDataUri: '', templateStyle: 'canva', lang: 'th' };
+  const png = await renderPromoCardPng({ ...options, env: envFor('square') });
+  assert.equal(png.readUInt32BE(16), 1254);
+  assert.equal(png.readUInt32BE(20), 1254);
+  const legacy = await renderPromoCardPng({ ...options, env: {} });
+  assert.equal(legacy.readUInt32BE(16), 1024);
+  assert.equal(legacy.readUInt32BE(20), 1024);
+});
