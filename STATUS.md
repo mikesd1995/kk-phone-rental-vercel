@@ -10,8 +10,7 @@ Read before starting; overwrite stale lines at end of every task (keep `< 50` li
 | Customer Portal Live LINE Login E2E UAT (`/portal/` -> LINE OAuth -> `/portal/`) | Owner + Antigravity | Production (after deploy) | `WAITING_FOR_OWNER` | 40% | After deploy, Owner tests live LINE Login round-trip on `/portal/` (`KK_CUSTOMER_LOGIN_ENABLED=true` confirmed live) |
 | Google Login Enablement (`AG-06` live OAuth credentials + SQL apply) | Owner + Codex | Production (optional) | `WAITING_FOR_OWNER` | 40% | Owner creates Google OAuth Client ID & approves `supabase/kk_customer_google_link_v2.sql` before flipping flag ON |
 | Private Ticket Resell internal tooling (strictly non-storefront) | Codex / Antigravity | `private/ticket-resell-<date>` | `BACKLOG` | 0% | Follow `kk-ticket-resell-private`; keep out of public routes/bundles |
-
-| Targeted P0/P1 fixes 2026-12-17 | ChatGPT | `fix/kk-targeted-safety-20261217` | IN_PROGRESS / HOLD | — | Phase 1 candidate digest transport + quota guard committed; tests and live transport/trigger verification pending. |
+| Targeted P0/P1 fixes 2026-12-17 | ChatGPT | `fix/kk-targeted-safety-20261217` | IN_PROGRESS / HOLD | — | P1 digest/guard committed; P2 self-hosted Thai legal fonts + regression committed; storefront UX and browser checks pending. |
 
 ## Latest Session Handoff (V6.2 Compliant)
 - **Agent**: Antigravity (Session `d879d7e1-599b-4e01-adec-ed23c0918375`) · **Zero Additional Cost (`฿0`)** · **Vercel `api/*.js`: `10/12`**
