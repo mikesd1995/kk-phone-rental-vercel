@@ -142,3 +142,39 @@ test('publishToX via Buffer surfaces MutationError clearly', async () => {
     /Buffer createPost: Channel disconnected/
   );
 });
+
+test('buildPromoCaption outputs 5-block owner master template (TH & EN) with Thai vowels preserved in hashtags and <= 1024 chars', () => {
+  const bruno = {
+    event_id: 'EVT-20270425-BRUNO-MARS',
+    event_name: 'Bruno Mars The Romantic Tour in Bangkok',
+    event_date: '2027-04-25',
+    venue: 'ราชมังคลากีฬาสถาน',
+    min_price: 890,
+    open_packages: [
+      { model_group: 'VIVO_X300_PRO', lens_group: 'NONE', price: 590, available_count: 1 },
+      { model_group: 'VIVO_X500_PRO_MAX', lens_group: 'NONE', price: 890, available_count: 1 },
+      { model_group: 'VIVO_X500_PRO_MAX', lens_group: 'LENS_200MM', price: 1090, available_count: 1 },
+      { model_group: 'VIVO_X500_PRO_MAX', lens_group: 'LENS_400MM', price: 1390, available_count: 1 }
+    ]
+  };
+  const th0 = XPublisher.buildPromoCaption(bruno, { lang: 'th', variantIndex: 0 });
+  const th1 = XPublisher.buildPromoCaption(bruno, { lang: 'th', variantIndex: 1 });
+  const en0 = XPublisher.buildPromoCaption(bruno, { lang: 'en', variantIndex: 0 });
+
+  assert.notEqual(th0, th1);
+  assert.equal(th0.split('\n\n').length, 5);
+  assert.equal(en0.split('\n\n').length, 5);
+  assert.ok(th0.length <= 1024, `Expected <= 1024 chars, got ${th0.length}`);
+  assert.doesNotMatch(th0, /X300/i);
+  assert.match(th0, /🎤 งาน Bruno Mars The Romantic Tour in Bangkok/);
+  assert.match(th0, /25 เม\.ย\. ✅ ว่าง/);
+  assert.match(th0, /vivo X500 Pro Max 890฿/);
+  assert.match(th0, /\+200mm 1,090฿ \| \+400mm 1,390฿/);
+  assert.match(th0, /💙 ฟอล X ร้าน ฟรีประกันเครื่องและไม่มีมัดจำ/);
+  assert.match(th0, /📱 รับ–คืนมือถือหน้างาน พร้อมสอนใช้งาน/);
+  assert.match(th0, /☁️ Google Drive ฟรี 30 วัน/);
+  assert.match(th0, /🎁 ลูกค้าใหม่ลด40 \/ ลูกค้าเก่ามีรีวิวลด100/);
+  assert.match(th0, /#เช่ามือถือคอนเสิร์ต/);
+  assert.match(th0, /#Rajamangala/);
+  assert.match(th0, /#VivoX500ProMax/);
+});
