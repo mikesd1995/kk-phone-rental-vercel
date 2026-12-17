@@ -4,6 +4,7 @@
 // Uses existing OAuth 2.0 env tokens (KK_X_CLIENT_ID / SECRET / USER_ACCESS_TOKEN / REFRESH_TOKEN).
 
 const XOAuth = require('./kk-x-oauth');
+const BufferPublisher = require('./kk-buffer-publisher');
 const XTokenStore = require('./kk-x-token-store');
 const { formatShortDayMonth, normalizeDateKey } = require('./kk-bangkok-date-utils');
 
@@ -126,6 +127,14 @@ async function callWithAutoRefresh(fn, { env = process.env, fetchImpl = fetch, t
 }
 
 async function checkXAuthStatus({ env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
+  if (env.BUFFER_API_KEY) {
+    try {
+      const channel = await BufferPublisher.resolveChannel({ env, fetchImpl });
+      return { ok: true, configured: true, id: channel.id, username: text(channel.name).replace(/^@/, ''), name: channel.name, source: 'buffer', provider: 'buffer' };
+    } catch (err) {
+      return { ok: false, configured: true, code: err.code || 'BUFFER_AUTH_ERROR', error: text(err.message), provider: 'buffer' };
+    }
+  }
   const tokens = await resolveActiveTokens({ env, fetchImpl, tokenStore });
   if (!tokens) {
     return { ok: false, configured: false, code: 'X_OAUTH_NOT_CONFIGURED', error: 'ยังไม่ได้ตั้งค่า KK_X_* OAuth บน Vercel' };
@@ -195,10 +204,15 @@ async function tryUploadMediaV2(pngBuffer, { env = process.env, fetchImpl = fetc
   }
 }
 
-async function publishToX({ caption, pngBuffer = null, env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
+async function publishToX({ caption, pngBuffer = null, env = process.env, fetchImpl = fetch, tokenStore = XTokenStore, onBufferDispatch, onBufferReceipt } = {}) {
   const cleanCaption = text(caption);
   if (!cleanCaption) {
     throw Object.assign(new Error('Caption text is required'), { code: 'X_CAPTION_EMPTY' });
+  }
+
+  // Buffer is authoritative when configured. Do not consume paid X credits on any Buffer error.
+  if (env.BUFFER_API_KEY) {
+    return BufferPublisher.publishViaBuffer({ caption: cleanCaption, pngBuffer, env, fetchImpl, onBufferDispatch, onBufferReceipt });
   }
 
   let mediaId = '';
