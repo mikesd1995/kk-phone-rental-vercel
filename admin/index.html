@@ -747,10 +747,11 @@
                 <div class="section-kicker"><span>2</span><div><strong>Poster</strong><small>เลือกอย่างใดอย่างหนึ่ง: วาง URL หรืออัปโหลดรูป</small></div></div>
                 <div class="row two">
                   <label>Poster URL <input name="poster_url" placeholder="Google Drive file link / thumbnail / direct image URL" /></label>
-                  <label>Upload Poster
-                    <input id="posterFile" type="file" accept="image/*" />
-                    <small>รองรับไฟล์ไม่เกิน 3MB และต้องตั้ง <code>KK_POSTER_FOLDER_ID</code></small>
-                  </label>
+                  <div>
+                    <label for="posterFile">Upload Poster</label>
+                    <input id="posterFile" type="file" accept="image/*" aria-describedby="posterUploadHint" />
+                    <small id="posterUploadHint">รองรับไฟล์ไม่เกิน 3MB · บันทึกลง <a href="https://drive.google.com/drive/folders/1m6sOf1vl6l_tHscb-tNkTUjlEy82ELHl" target="_blank" rel="noopener noreferrer">KK Phone Rental Posters</a> (<code>KK_POSTER_FOLDER_ID</code>)</small>
+                  </div>
                 </div>
               </div>
 
@@ -1109,6 +1110,7 @@
               </div>
               <div class="inline-actions">
                 <span class="pill ok" id="adminDriveExpiryBadge">0 โฟลเดอร์</span>
+                <a class="mini-btn" id="adminOpenCustomerDriveRootLink" href="https://drive.google.com/drive/folders/1aSnHwW-ni61Lp-07LQrIwmB_SMbJ-BJR" target="_blank" rel="noopener noreferrer">เปิดโฟลเดอร์หลักลูกค้า</a>
                 <button class="mini-btn" type="button" id="adminDriveScanDryRunBtn">สแกนครบ 31 วัน (Dry Run)</button>
                 <button class="mini-btn" type="button" id="adminDriveCleanupRunBtn">ย้ายไฟล์ครบ 31 วันลงถังขยะ</button>
               </div>

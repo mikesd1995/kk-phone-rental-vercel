@@ -371,9 +371,10 @@ function isSafeExternalPosterUrl(rawUrl) {
     const u = new URL(String(rawUrl || '').trim());
     if (u.protocol !== 'https:') return false;
     if (u.username || u.password) return false;
-    const h = u.hostname.toLowerCase();
-    if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return false;
-    if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(h)) return false;
+    const h = u.hostname.toLowerCase().replace(/\.+$/, '');
+    if (!h) return false;
+    if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return false;
+    if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h)) return false;
     if (h.includes(':')) return false;
     return true;
   } catch (_) {
@@ -406,27 +407,75 @@ async function fetchRemotePosterBuffer(url, fetchImpl = fetch) {
       });
       if (r && [301, 302, 303, 307, 308].includes(r.status)) {
         const loc = r.headers && typeof r.headers.get === 'function' ? r.headers.get('location') : '';
+        discardBody(r);
         if (!loc) { r = null; break; }
         currentUrl = new URL(loc, currentUrl).toString();
+        r = null;
         continue;
       }
       break;
     }
+    if (!r) return null;
+    if (!r.ok || (r.url && !isSafeExternalPosterUrl(r.url))) { discardBody(r); return null; }
+    const headerMime = String(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-type') : '').split(';')[0].trim().toLowerCase();
+    if (headerMime && !ALLOWED_IMAGE_MIME.has(headerMime) && headerMime !== 'application/octet-stream') { discardBody(r); return null; }
+    const declaredLen = Number(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-length') : 0);
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_POSTER_BYTES) { discardBody(r); return null; }
+    // Body is read while the abort deadline is still armed, with a hard byte cap (handles chunked/no-length bodies).
+    const buf = await readBodyCapped(r, MAX_POSTER_BYTES);
+    if (!buf || buf.length < MIN_POSTER_BYTES || buf.length > MAX_POSTER_BYTES) return null;
+    const magicMime = detectMimeFromMagic(buf);
+    if (!magicMime) return null;
+    return {
+      mime: magicMime,
+      buf,
+      dimensions: detectImageDimensions(buf)
+    };
+  } catch (_) {
+    return null;
   } finally {
     clearTimeout(timer);
+    // Close any request/body still in flight (no-op once the body has been fully consumed).
+    try { controller.abort(); } catch (_) {}
   }
-  if (!r || !r.ok || (r.url && !isSafeExternalPosterUrl(r.url))) return null;
-  const headerMime = String(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-type') : '').split(';')[0].trim().toLowerCase();
-  if (headerMime && !ALLOWED_IMAGE_MIME.has(headerMime) && headerMime !== 'application/octet-stream') return null;
+}
+
+function discardBody(r) {
+  try {
+    const body = r && r.body;
+    if (body && typeof body.cancel === 'function') {
+      const p = body.cancel();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  } catch (_) {}
+}
+
+async function readBodyCapped(r, maxBytes) {
+  const stream = r && r.body;
+  if (stream && typeof stream.getReader === 'function') {
+    const reader = stream.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch (_) {}
+        return null;
+      }
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks, total);
+  }
+  // Native fetch Responses always expose a streaming body; a native Response without one is unexpected -> fail closed.
+  if (typeof Response === 'function' && r instanceof Response) return null;
+  // Injected (non-native) fetch implementations without streams: only accept a declared, in-cap length when present.
+  const declared = Number(r && r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-length') : NaN);
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (!r || typeof r.arrayBuffer !== 'function') return null;
   const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.length < MIN_POSTER_BYTES || buf.length > MAX_POSTER_BYTES) return null;
-  const magicMime = detectMimeFromMagic(buf);
-  if (!magicMime) return null;
-  return {
-    mime: magicMime,
-    buf,
-    dimensions: detectImageDimensions(buf)
-  };
+  return buf.length > maxBytes ? null : buf;
 }
 
 async function loadPosterBuffer({ eventId, posterUrl, env = process.env, fetchImpl = fetch, preferTelegramSafe = false } = {}) {
@@ -844,6 +893,7 @@ module.exports = {
   CANVA_TEMPLATE_PATH,
   CANVA_POSTER_SLOT,
   isSafeExternalPosterUrl,
+  fetchRemotePosterBuffer,
   detectMimeFromMagic,
   isValidImageMagic,
   detectImageDimensions,

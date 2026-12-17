@@ -340,6 +340,174 @@ function scanConflictConfirmKeyboard(itemId) {
   };
 }
 
+const POSTER_MIRROR_MAX_BYTES = Math.floor(2.8 * 1024 * 1024);
+const POSTER_MIRROR_FETCH_BUDGET_MS = 15000;
+const POSTER_MIRROR_TIMEOUT_MS = 15000;
+const GAS_CREATE_EVENT_TIMEOUT_MS = 20000;
+
+function driveUrlKind(url) {
+  const raw = text(url);
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    if (u.hostname.toLowerCase() !== 'drive.google.com') return '';
+    if (u.protocol !== 'https:') return 'invalid';
+    if (/\/folders\//i.test(u.pathname)) return 'folder';
+    const idParam = text(u.searchParams.get('id'));
+    const fileMatch = u.pathname.match(/^\/file\/d\/([a-zA-Z0-9_-]{10,120})(?:\/|$)/);
+    if (fileMatch) return 'file';
+    if (['/thumbnail', '/uc', '/open'].includes(u.pathname) && /^[a-zA-Z0-9_-]{10,120}$/.test(idParam)) return 'file';
+    return 'invalid';
+  } catch {
+    return '';
+  }
+}
+
+// True only for a Google Drive FILE link that Code.gs kkPosterForWrite_ accepts as a poster.
+function isGoogleDriveUrl(url) {
+  return driveUrlKind(url) === 'file';
+}
+
+function scrubSecret(message, secret) {
+  let out = text(message);
+  const s = text(secret);
+  if (s && s.length >= 6) out = out.split(s).join('[redacted]');
+  return out;
+}
+
+function withTimeout(promise, ms, code) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error(code), { code })), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+function buildSafePosterFilename(eventName, eventDate, mime) {
+  const datePart = (normalizeDateKey(eventDate) || '').replace(/-/g, '') || '00000000';
+  const slug = text(eventName)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 48)
+    .replace(/^-+|-+$/g, '') || 'event';
+  const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
+  return `poster-${datePart}-${slug}.${ext}`;
+}
+
+function isStrictDrivePosterUrl(url) {
+  const raw = text(url);
+  if (!raw) return false;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:' || u.hostname.toLowerCase() !== 'drive.google.com') return false;
+    const id = text(u.searchParams.get('id'));
+    return (u.pathname === '/thumbnail' || u.pathname === '/uc') && /^[a-zA-Z0-9_-]{10,120}$/.test(id);
+  } catch {
+    return false;
+  }
+}
+
+async function mirrorPosterToDriveViaGas(
+  { posterUrl, eventName = '', eventDate = '' },
+  { env = process.env, fetchImpl = fetch, loadPosterBufferFn = PromoCard.loadPosterBuffer } = {}
+) {
+  const rawPoster = text(posterUrl);
+  if (!rawPoster) {
+    return { ok: false, skipped: true, poster_url: '', reason: 'NO_POSTER_URL' };
+  }
+  const driveKind = driveUrlKind(rawPoster);
+  if (driveKind === 'file') {
+    return { ok: false, skipped: true, poster_url: rawPoster, reason: 'ALREADY_GOOGLE_DRIVE' };
+  }
+  if (driveKind === 'folder' || driveKind === 'invalid') {
+    return { ok: false, skipped: false, poster_url: '', reason: driveKind === 'folder' ? 'DRIVE_FOLDER_NOT_POSTER' : 'DRIVE_URL_NOT_FILE' };
+  }
+  const scriptUrl = text(env.KK_ADMIN_SCRIPT_URL);
+  const apiKey = text(env.KK_ADMIN_API_KEY);
+  if (!scriptUrl || !apiKey) {
+    return { ok: false, skipped: true, poster_url: rawPoster, reason: 'GAS_CONFIG_MISSING' };
+  }
+
+  let loaded = null;
+  try {
+    loaded = await withTimeout(
+      Promise.resolve(loadPosterBufferFn({
+        posterUrl: rawPoster,
+        env,
+        fetchImpl,
+        preferTelegramSafe: true
+      })),
+      POSTER_MIRROR_FETCH_BUDGET_MS,
+      'POSTER_FETCH_TIMEOUT'
+    );
+  } catch (err) {
+    return { ok: false, skipped: false, poster_url: rawPoster, reason: `POSTER_FETCH_ERROR: ${scrubSecret(err && err.message, apiKey).slice(0, 120)}` };
+  }
+
+  const imgBuf = loaded && (Buffer.isBuffer(loaded.buf) ? loaded.buf : (Buffer.isBuffer(loaded.buffer) ? loaded.buffer : null));
+  if (!imgBuf || imgBuf.length === 0) {
+    return { ok: false, skipped: false, poster_url: rawPoster, reason: 'POSTER_FETCH_UNAVAILABLE' };
+  }
+  if (imgBuf.length > POSTER_MIRROR_MAX_BYTES) {
+    return { ok: false, skipped: false, poster_url: rawPoster, reason: 'POSTER_TOO_LARGE' };
+  }
+  const mime = text(loaded.mime || 'image/jpeg').toLowerCase();
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+    return { ok: false, skipped: false, poster_url: rawPoster, reason: `POSTER_MIME_UNSUPPORTED:${mime}` };
+  }
+
+  const fileName = buildSafePosterFilename(eventName, eventDate, mime);
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), POSTER_MIRROR_TIMEOUT_MS) : null;
+  try {
+    const res = await fetchImpl(scriptUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      redirect: 'follow',
+      signal: ac ? ac.signal : undefined,
+      body: JSON.stringify({
+        action: 'uploadPoster',
+        apiKey,
+        fileName,
+        mimeType: mime,
+        base64: imgBuf.toString('base64')
+      })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.ok === false) {
+      return {
+        ok: false,
+        skipped: false,
+        poster_url: rawPoster,
+        reason: `GAS_UPLOAD_POSTER_FAILED(${res.status}): ${scrubSecret(body.error || body.message, apiKey).slice(0, 140)}`
+      };
+    }
+    const data = body.data || body;
+    const driveUrl = text(data.poster_url || data.url);
+    const fileId = text(data.file_id);
+    if (!isStrictDrivePosterUrl(driveUrl)) {
+      return { ok: false, skipped: false, poster_url: rawPoster, reason: 'INVALID_DRIVE_POSTER_URL' };
+    }
+    return {
+      ok: true,
+      skipped: false,
+      poster_url: driveUrl,
+      file_id: fileId,
+      view_url: text(data.view_url),
+      original_poster_url: rawPoster
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      skipped: false,
+      poster_url: rawPoster,
+      reason: `GAS_UPLOAD_POSTER_ERROR: ${scrubSecret(err && err.message, apiKey).slice(0, 120)}`
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function createEventViaGas(candidate, { env = process.env, fetchImpl = fetch } = {}) {
   const scriptUrl = text(env.KK_ADMIN_SCRIPT_URL);
   const apiKey = text(env.KK_ADMIN_API_KEY);
@@ -349,7 +517,7 @@ async function createEventViaGas(candidate, { env = process.env, fetchImpl = fet
   const poster = text(candidate.poster_url || candidate.poster_image_url);
   const payload = {
     action: 'createEvent',
-    api_key: apiKey,
+    apiKey,
     event_name: text(candidate.event_name),
     event_date: normalizeDateKey(candidate.event_date) || text(candidate.event_date),
     venue: text(candidate.venue || 'Bangkok'),
@@ -362,20 +530,47 @@ async function createEventViaGas(candidate, { env = process.env, fetchImpl = fet
   if (Array.isArray(candidate.event_price_overrides) && candidate.event_price_overrides.length) {
     payload.event_price_overrides = candidate.event_price_overrides;
   }
-  const res = await fetchImpl(scriptUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    redirect: 'follow',
-    body: JSON.stringify(payload)
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok || body.ok === false) {
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), GAS_CREATE_EVENT_TIMEOUT_MS) : null;
+  let res;
+  let body;
+  try {
+    res = await fetchImpl(scriptUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      redirect: 'follow',
+      signal: ac ? ac.signal : undefined,
+      body: JSON.stringify(payload)
+    });
+    try {
+      body = await res.json();
+    } catch (parseErr) {
+      // Request may already have been applied by GAS: outcome is UNKNOWN, never success.
+      throw Object.assign(
+        new Error(`GAS createEvent response unconfirmed (${res.status}): ${scrubSecret(parseErr && (parseErr.name || parseErr.message), apiKey).slice(0, 80)}`),
+        { code: 'GAS_CREATE_EVENT_UNCONFIRMED', status: res.status }
+      );
+    }
+  } catch (err) {
+    if (err && err.code === 'GAS_CREATE_EVENT_UNCONFIRMED') throw err;
     throw Object.assign(
-      new Error(`GAS createEvent failed (${res.status}): ${text(body.error || body.message).slice(0, 180)}`),
+      new Error(`GAS createEvent request unconfirmed: ${scrubSecret(err && (err.name === 'AbortError' ? 'timeout' : err.message), apiKey).slice(0, 120)}`),
+      { code: 'GAS_CREATE_EVENT_UNCONFIRMED' }
+    );
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  body = body && typeof body === 'object' ? body : {};
+  if (!res.ok || body.ok !== true) {
+    throw Object.assign(
+      new Error(`GAS createEvent failed (${res.status}): ${scrubSecret(body.error || body.message, apiKey).slice(0, 180)}`),
       { code: 'GAS_CREATE_EVENT_FAILED', status: res.status }
     );
   }
   const eventId = text((body.data && body.data.event_id) || body.event_id);
+  if (!eventId) {
+    throw Object.assign(new Error('GAS createEvent returned no event_id (unconfirmed)'), { code: 'GAS_CREATE_EVENT_UNCONFIRMED', status: res.status });
+  }
   return { ok: true, event_id: eventId, raw: body };
 }
 
@@ -396,7 +591,7 @@ async function upsertEventOverrideViaGas(
   }
   const payload = {
     action: 'upsertEventOverride',
-    api_key: apiKey,
+    apiKey,
     event_id: cleanEventId,
     template_id: cleanTemplateId,
     override_price: priceNum,
@@ -414,7 +609,7 @@ async function upsertEventOverrideViaGas(
   const body = await res.json().catch(() => ({}));
   if (!res.ok || body.ok === false) {
     throw Object.assign(
-      new Error(`GAS upsertEventOverride failed (${res.status}): ${text(body.error || body.message).slice(0, 180)}`),
+      new Error(`GAS upsertEventOverride failed (${res.status}): ${scrubSecret(body.error || body.message, apiKey).slice(0, 180)}`),
       { code: 'GAS_UPSERT_OVERRIDE_FAILED', status: res.status }
     );
   }
@@ -1487,6 +1682,9 @@ async function handleTelegramUpdate(update, options = {}) {
   const publishXFn = options.publishXFn || XPublisher.publishToX;
   const checkXFn = options.checkXFn || XPublisher.checkXAuthStatus;
   const createEventFn = options.createEventFn || createEventViaGas;
+  const mirrorPosterFn = options.mirrorPosterFn !== undefined
+    ? options.mirrorPosterFn
+    : (options.createEventFn ? null : mirrorPosterToDriveViaGas);
   const upsertOverrideFn = options.upsertOverrideFn || upsertEventOverrideViaGas;
 
   // 1) Inline button callback_query
@@ -1908,11 +2106,27 @@ async function handleTelegramUpdate(update, options = {}) {
       }
 
       try {
+        const rawPosterUrl = text(item.poster_url);
+        let finalPosterUrl = rawPosterUrl;
+        let posterMirror = null;
+        const rawDriveKind = driveUrlKind(rawPosterUrl);
+        if (rawDriveKind === 'folder' || rawDriveKind === 'invalid') {
+          // Code.gs rejects Drive folder / non-file links; publish without poster instead of failing the event.
+          finalPosterUrl = '';
+          posterMirror = { ok: false, skipped: false, poster_url: '', reason: rawDriveKind === 'folder' ? 'DRIVE_FOLDER_NOT_POSTER' : 'DRIVE_URL_NOT_FILE' };
+        } else if (rawPosterUrl && rawDriveKind !== 'file' && typeof mirrorPosterFn === 'function') {
+          posterMirror = await Promise.resolve(mirrorPosterFn(
+            { posterUrl: rawPosterUrl, eventName: item.event_name, eventDate: item.event_date },
+            { env, fetchImpl, loadPosterBufferFn }
+          )).catch(err => ({ ok: false, skipped: false, poster_url: rawPosterUrl, reason: scrubSecret(err && err.message, env.KK_ADMIN_API_KEY).slice(0, 120) }));
+        }
+        const posterMirrored = Boolean(posterMirror && posterMirror.ok && isStrictDrivePosterUrl(posterMirror.poster_url));
+        if (posterMirrored) finalPosterUrl = posterMirror.poster_url;
         const created = await createEventFn({
           event_name: item.event_name,
           event_date: item.event_date,
           venue: item.venue,
-          poster_url: item.poster_url,
+          poster_url: finalPosterUrl,
           source_url: item.meta && item.meta.source_url
         }, { env, fetchImpl });
         const newEventId = created.event_id;
@@ -1930,16 +2144,29 @@ async function handleTelegramUpdate(update, options = {}) {
           }
         }
 
+        const mirrorPatch = posterMirrored
+          ? {
+              poster_mirrored_to_drive: true,
+              poster_mirrored_drive_file_id: posterMirror.file_id || '',
+              poster_original_url: rawPosterUrl
+            }
+          : (posterMirror && !posterMirror.skipped
+              ? {
+                  poster_mirrored_to_drive: false,
+                  poster_mirror_warning: scrubSecret(posterMirror.reason, env.KK_ADMIN_API_KEY).slice(0, 160)
+                }
+              : {});
         await store.updateById(item.id, {
           status: 'published',
           published_event_id: newEventId,
+          poster_url: finalPosterUrl,
           error_message: null,
-          meta: withMetaPatch(claimed.meta, 'GAS_CREATE_EVENT_COMPLETED', {
+          meta: withMetaPatch(claimed.meta, 'GAS_CREATE_EVENT_COMPLETED', Object.assign({
             executing_lock: null,
             lifecycle_state: 'COMPLETED',
             verified_readback: readbackVerified,
             force_approved_over_booking: Boolean(hasBookingConflict && isForce)
-          })
+          }, mirrorPatch))
         });
         if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
         const link = newEventId ? `${SITE_ORIGIN}/event/${encodeURIComponent(newEventId)}` : `${SITE_ORIGIN}/`;
@@ -1947,24 +2174,45 @@ async function handleTelegramUpdate(update, options = {}) {
           ? { inline_keyboard: [[{ text: '🎨 ทำรูปโพสต์งานนี้ลง X เลย', callback_data: `p:event:${newEventId}` }]] }
           : menuKeyboard();
         const readbackLine = readbackVerified === true ? '\n🔍 Readback 01_Events: VERIFIED' : '';
+        const posterLine = posterMirrored
+          ? '\n🖼️ โปสเตอร์: บันทึกลง Google Drive (KK Phone Rental Posters) แล้ว'
+          : (posterMirror && !posterMirror.skipped
+              ? (finalPosterUrl
+                  ? '\n🖼️ โปสเตอร์: ใช้ลิงก์ต้นทางชั่วคราว (อัปโหลดลง Drive ไม่สำเร็จ)'
+                  : '\n🖼️ โปสเตอร์: ลิงก์เดิมเป็นโฟลเดอร์/ไม่ใช่ไฟล์รูป — เปิดงานแบบไม่มีโปสเตอร์ กรุณาอัปโหลดโปสเตอร์ในหลังบ้าน')
+              : '');
         await tg.sendMessage(
           chatId,
-          `✅ อนุมัติขึ้นหน้าเว็บเรียบร้อย!\n🎤 ${item.event_name}\n📅 ${formatDateDisplay(item.event_date)}\n🆔 ${newEventId || '(บันทึกใน 01_Events แล้ว)'}${readbackLine}\n🔗 ${link}`,
+          `✅ อนุมัติขึ้นหน้าเว็บเรียบร้อย!\n🎤 ${item.event_name}\n📅 ${formatDateDisplay(item.event_date)}\n🆔 ${newEventId || '(บันทึกใน 01_Events แล้ว)'}${posterLine}${readbackLine}\n🔗 ${link}`,
           kb
         );
-        return { ok: true, action: 's:approve', event_id: newEventId, readback_verified: readbackVerified };
+        return {
+          ok: true,
+          action: 's:approve',
+          event_id: newEventId,
+          poster_url: finalPosterUrl,
+          poster_mirrored: posterMirrored,
+          readback_verified: readbackVerified
+        };
       } catch (err) {
-        const errMsg = text(err && err.message).slice(0, 240);
+        const errMsg = scrubSecret(err && err.message, env.KK_ADMIN_API_KEY).slice(0, 240);
+        const unconfirmed = Boolean(err && err.code === 'GAS_CREATE_EVENT_UNCONFIRMED');
         await store.updateById(item.id, {
           status: 'failed',
           error_message: errMsg,
-          meta: withMetaPatch(claimed.meta, 'GAS_CREATE_EVENT_FAILED', {
+          meta: withMetaPatch(claimed.meta, unconfirmed ? 'GAS_CREATE_EVENT_UNCONFIRMED' : 'GAS_CREATE_EVENT_FAILED', {
             executing_lock: null,
-            lifecycle_state: 'FAILED'
+            lifecycle_state: unconfirmed ? 'UNCONFIRMED' : 'FAILED'
           })
         });
-        await tg.sendMessage(chatId, `❌ เพิ่มงานลง Core Sheet ไม่สำเร็จ: ${errMsg.slice(0, 220)}`, menuKeyboard());
-        return { ok: false, action: 's:approve_failed', error: errMsg };
+        await tg.sendMessage(
+          chatId,
+          unconfirmed
+            ? `⚠️ ส่งคำสั่งเพิ่มงานแล้วแต่ยังยืนยันผลไม่ได้ (${errMsg.slice(0, 160)})\nกรุณาเช็คในหลังบ้าน/01_Events ก่อนสั่งเพิ่มซ้ำ เพื่อป้องกันงานซ้ำ`
+            : `❌ เพิ่มงานลง Core Sheet ไม่สำเร็จ: ${errMsg.slice(0, 220)}`,
+          menuKeyboard()
+        );
+        return { ok: false, action: unconfirmed ? 's:approve_unconfirmed' : 's:approve_failed', error: errMsg };
       }
     }
     if (data.startsWith('s:skip:')) {
@@ -2634,6 +2882,8 @@ module.exports = {
   normalizeEventFingerprint,
   parseOwnerNaturalIntent,
   makeTelegramClient,
+  isGoogleDriveUrl,
+  mirrorPosterToDriveViaGas,
   createEventViaGas,
   upsertEventOverrideViaGas,
   fetchGovernanceContext,

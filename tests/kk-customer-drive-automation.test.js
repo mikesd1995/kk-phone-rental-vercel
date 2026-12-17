@@ -127,6 +127,8 @@ function buildDriveHarness(options = {}) {
   const ctx = vm.createContext({
     KK: { bookings: '00_Master_Booking', events: '01_Events', bookingArchive: '12_Booking_Archive' },
     KK_DEFAULT_DRIVE_RETENTION_DAYS: 31,
+    KK_DEFAULT_POSTER_FOLDER_ID: (CODE_GS.match(/const KK_DEFAULT_POSTER_FOLDER_ID = '([^']+)'/) || [])[1],
+    KK_DEFAULT_CUSTOMER_DRIVE_ROOT_FOLDER_ID: (CODE_GS.match(/const KK_DEFAULT_CUSTOMER_DRIVE_ROOT_FOLDER_ID = '([^']+)'/) || [])[1],
     Logger: { log() {} },
     SpreadsheetApp: { flush() {} },
     PropertiesService: {
@@ -200,6 +202,7 @@ function buildDriveHarness(options = {}) {
     'kkBookingNoteForUpdate_',
     'kkBookingNoteForDisplay_',
     'kkAssertCancellationSafety_',
+    'kkPosterFolderId_',
     'kkCustomerDriveRootFolderId_',
     'kkIsStrictDriveUrl_',
     'kkCustomerDriveFolderName_',
@@ -383,4 +386,20 @@ test('Admin UI wires Auto-Create Drive Folder, Copy Folder Name, /portal/ messag
   const fallbackSrc = fs.readFileSync(path.join(ROOT, 'server/admin-sheet-fallback.js'), 'utf8');
   assert.match(fallbackSrc, /DRIVE_PRE\|DRIVE_UP\|DRIVE_CLEANED/);
   assert.match(fallbackSrc, /drive_uploaded_at:extractDriveTagDate/);
+  assert.match(ADMIN_HTML, /https:\/\/drive\.google\.com\/drive\/folders\/1m6sOf1vl6l_tHscb-tNkTUjlEy82ELHl/);
+  assert.match(ADMIN_HTML, /https:\/\/drive\.google\.com\/drive\/folders\/1aSnHwW-ni61Lp-07LQrIwmB_SMbJ-BJR/);
+});
+
+test('AG-30 — Canonical Drive folder IDs default to owner-approved Poster & Customer folders and still allow Script Property override', () => {
+  const withDefaults = buildDriveHarness({
+    props: { KK_POSTER_FOLDER_ID: '', KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID: '' }
+  });
+  assert.equal(withDefaults.ctx.kkPosterFolderId_(), '1m6sOf1vl6l_tHscb-tNkTUjlEy82ELHl');
+  assert.equal(withDefaults.ctx.kkCustomerDriveRootFolderId_(), '1aSnHwW-ni61Lp-07LQrIwmB_SMbJ-BJR');
+
+  const withOverrides = buildDriveHarness({
+    props: { KK_POSTER_FOLDER_ID: 'CUSTOM_POSTER_99', KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID: 'CUSTOM_CUST_99' }
+  });
+  assert.equal(withOverrides.ctx.kkPosterFolderId_(), 'CUSTOM_POSTER_99');
+  assert.equal(withOverrides.ctx.kkCustomerDriveRootFolderId_(), 'CUSTOM_CUST_99');
 });

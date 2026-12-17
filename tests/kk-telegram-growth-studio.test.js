@@ -1489,3 +1489,482 @@ test('AG-29 Scan Approval Card sends raw event poster (never X promo template), 
   assert.equal(sentForms[2].photo.type, 'image/png');
   assert.equal(sentForms[2].photo.name, 'kk-promo-card.png');
 });
+
+test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rental Posters Drive folder with safe fallback', async () => {
+  const fakeJpeg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0xFF, 0xD9]);
+  const env = {
+    KK_TELEGRAM_BOT_TOKEN: '123456:synthetic-token',
+    KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT,
+    KK_ADMIN_SCRIPT_URL: 'https://script.google.com/macros/s/test-exec/exec',
+    KK_ADMIN_API_KEY: 'synthetic-gas-key'
+  };
+
+  // 1) Already on Google Drive -> skip upload with zero network calls
+  let netCalls = 0;
+  const alreadyDrive = await GrowthBot.mirrorPosterToDriveViaGas(
+    { posterUrl: 'https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQr&sz=w1200', eventName: 'Test Show', eventDate: '2027-02-28' },
+    { env, fetchImpl: async () => { netCalls++; throw new Error('should not fetch'); } }
+  );
+  assert.equal(alreadyDrive.ok, false);
+  assert.equal(alreadyDrive.skipped, true);
+  assert.equal(alreadyDrive.reason, 'ALREADY_GOOGLE_DRIVE');
+  assert.equal(netCalls, 0);
+
+  // 2) External poster -> downloads via loadPosterBufferFn, uploads via GAS uploadPoster, returns Drive thumbnail URL
+  const gasCalls = [];
+  const mirrored = await GrowthBot.mirrorPosterToDriveViaGas(
+    { posterUrl: 'https://www.thaiticketmajor.com/img/ullavee.jpg', eventName: 'ULLAVEE LOVE BEYOND TIME', eventDate: '2027-02-28' },
+    {
+      env,
+      loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' }),
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        gasCalls.push(body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            data: {
+              file_id: '1DrivePosterFileId12345',
+              poster_url: 'https://drive.google.com/thumbnail?id=1DrivePosterFileId12345&sz=w1200'
+            }
+          })
+        };
+      }
+    }
+  );
+  assert.equal(mirrored.ok, true);
+  assert.equal(mirrored.file_id, '1DrivePosterFileId12345');
+  assert.equal(mirrored.poster_url, 'https://drive.google.com/thumbnail?id=1DrivePosterFileId12345&sz=w1200');
+  assert.equal(gasCalls.length, 1);
+  assert.equal(gasCalls[0].action, 'uploadPoster');
+  assert.equal(gasCalls[0].mimeType, 'image/jpeg');
+  assert.equal(gasCalls[0].fileName, 'poster-20270228-ullavee-love-beyond-time.jpg');
+  assert.equal(gasCalls[0].base64, fakeJpeg.toString('base64'));
+  assert.equal('folder_id' in gasCalls[0], false, 'Client must never pass folder_id override to GAS');
+
+  // 3) Rejects non-Drive URL returned by GAS or oversized image (> 2.8 MB) safely
+  const badReturn = await GrowthBot.mirrorPosterToDriveViaGas(
+    { posterUrl: 'https://www.thaiticketmajor.com/img/ullavee.jpg', eventName: 'Bad Return', eventDate: '2027-02-28' },
+    {
+      env,
+      loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' }),
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, data: { poster_url: 'https://evil.example/poster.jpg' } })
+      })
+    }
+  );
+  assert.equal(badReturn.ok, false);
+  assert.equal(badReturn.reason, 'INVALID_DRIVE_POSTER_URL');
+  assert.equal(badReturn.poster_url, 'https://www.thaiticketmajor.com/img/ullavee.jpg');
+
+  const oversized = await GrowthBot.mirrorPosterToDriveViaGas(
+    { posterUrl: 'https://www.thaiticketmajor.com/img/huge.jpg', eventName: 'Huge', eventDate: '2027-02-28' },
+    {
+      env,
+      loadPosterBufferFn: async () => ({ buf: Buffer.alloc(3 * 1024 * 1024), mime: 'image/jpeg' }),
+      fetchImpl: async () => { throw new Error('should not upload oversized buffer'); }
+    }
+  );
+  assert.equal(oversized.ok, false);
+  assert.equal(oversized.reason, 'POSTER_TOO_LARGE');
+
+  // 4) Full s:approve: flow with default createEventViaGas mirrors poster first, then creates event with Drive URL
+  const store = makeMemoryStore();
+  const item = await store.upsertItem({
+    kind: 'scan_event',
+    dedupe_key: 'scan:ag30-mirror',
+    event_name: 'ULLAVEE LOVE BEYOND TIME',
+    event_date: '2027-02-28',
+    venue: 'BITEC Bangna',
+    poster_url: 'https://www.thaiticketmajor.com/img/ullavee.jpg',
+    status: 'pending',
+    meta: { source_url: 'https://www.thaiticketmajor.com/concert/ullavee.html' }
+  });
+  const tg = makeFakeTg();
+  const sequence = [];
+  const res = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-ag30', data: `s:approve:${item.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 501 } } },
+    {
+      env,
+      store,
+      tg,
+      now: NOW_BKK,
+      loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' }),
+      fetchImpl: async (_url, init) => {
+        const payload = JSON.parse(init.body);
+        sequence.push(payload);
+        if (payload.action === 'uploadPoster') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              data: {
+                file_id: '1DriveMirroredId99999',
+                poster_url: 'https://drive.google.com/thumbnail?id=1DriveMirroredId99999&sz=w1200'
+              }
+            })
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, data: { event_id: 'EVT-20270228-ULLAVEE' } })
+        };
+      }
+    }
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.poster_mirrored, true);
+  assert.equal(sequence.length, 2);
+  assert.equal(sequence[0].action, 'uploadPoster');
+  assert.equal(sequence[1].action, 'createEvent');
+  assert.equal(sequence[1].poster_url, 'https://drive.google.com/thumbnail?id=1DriveMirroredId99999&sz=w1200');
+  const updated = await store.getById(item.id);
+  assert.equal(updated.poster_url, 'https://drive.google.com/thumbnail?id=1DriveMirroredId99999&sz=w1200');
+  assert.equal(updated.meta.poster_mirrored_to_drive, true);
+  assert.equal(updated.meta.poster_mirrored_drive_file_id, '1DriveMirroredId99999');
+  assert.equal(updated.meta.poster_original_url, 'https://www.thaiticketmajor.com/img/ullavee.jpg');
+  const receipt = tg.log.find(m => m.method === 'sendMessage' && /อนุมัติขึ้นหน้าเว็บเรียบร้อย/.test(m.text));
+  assert.ok(receipt);
+  assert.match(receipt.text, /บันทึกลง Google Drive/);
+
+  // 5) Graceful fallback: if uploadPoster fails, s:approve still succeeds with original external poster_url
+  const storeFail = makeMemoryStore();
+  const itemFail = await storeFail.upsertItem({
+    kind: 'scan_event',
+    dedupe_key: 'scan:ag30-fallback',
+    event_name: 'FALLBACK CONCERT',
+    event_date: '2027-03-05',
+    venue: 'IMPACT Arena',
+    poster_url: 'https://www.thaiticketmajor.com/img/fallback.jpg',
+    status: 'pending',
+    meta: {}
+  });
+  const tgFail = makeFakeTg();
+  const seqFail = [];
+  const resFail = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-ag30-fb', data: `s:approve:${itemFail.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 502 } } },
+    {
+      env,
+      store: storeFail,
+      tg: tgFail,
+      now: NOW_BKK,
+      loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' }),
+      fetchImpl: async (_url, init) => {
+        const payload = JSON.parse(init.body);
+        seqFail.push(payload);
+        if (payload.action === 'uploadPoster') {
+          return { ok: false, status: 500, json: async () => ({ ok: false, error: 'Drive busy' }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true, data: { event_id: 'EVT-20270305-FALLBACK' } }) };
+      }
+    }
+  );
+  assert.equal(resFail.ok, true);
+  assert.equal(resFail.poster_mirrored, false);
+  assert.equal(seqFail[1].action, 'createEvent');
+  assert.equal(seqFail[1].poster_url, 'https://www.thaiticketmajor.com/img/fallback.jpg');
+  const fbReceipt = tgFail.log.find(m => m.method === 'sendMessage' && /อนุมัติขึ้นหน้าเว็บเรียบร้อย/.test(m.text));
+  assert.ok(fbReceipt);
+  assert.match(fbReceipt.text, /ใช้ลิงก์ต้นทางชั่วคราว/);
+
+  // 6) Review fixes: Drive folder/non-file links are never treated as posters; only strict Drive file links skip mirroring
+  assert.equal(GrowthBot.isGoogleDriveUrl('https://drive.google.com/drive/folders/1m6sOf1vl6l_tHscb-tNkTUjlEy82ELHl'), false);
+  assert.equal(GrowthBot.isGoogleDriveUrl('http://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQr'), false);
+  assert.equal(GrowthBot.isGoogleDriveUrl('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view'), true);
+  assert.equal(GrowthBot.isGoogleDriveUrl('https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQr&sz=w1200'), true);
+  const folderMirror = await GrowthBot.mirrorPosterToDriveViaGas(
+    { posterUrl: 'https://drive.google.com/drive/folders/1m6sOf1vl6l_tHscb-tNkTUjlEy82ELHl', eventName: 'X', eventDate: '2027-02-28' },
+    { env, fetchImpl: async () => { throw new Error('should not fetch'); } }
+  );
+  assert.equal(folderMirror.ok, false);
+  assert.equal(folderMirror.reason, 'DRIVE_FOLDER_NOT_POSTER');
+
+  const storeFolder = makeMemoryStore();
+  const itemFolder = await storeFolder.upsertItem({
+    kind: 'scan_event', dedupe_key: 'scan:ag30-folder', event_name: 'FOLDER LINK SHOW', event_date: '2027-03-06',
+    venue: 'Union Hall', poster_url: 'https://drive.google.com/drive/folders/1m6sOf1vl6l_tHscb-tNkTUjlEy82ELHl', status: 'pending', meta: {}
+  });
+  const seqFolder = [];
+  const tgFolder = makeFakeTg();
+  const resFolder = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-ag30-fd', data: `s:force:${itemFolder.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 503 } } },
+    {
+      env, store: storeFolder, tg: tgFolder, now: NOW_BKK,
+      fetchImpl: async (_url, init) => {
+        const payload = JSON.parse(init.body);
+        seqFolder.push(payload);
+        return { ok: true, status: 200, json: async () => ({ ok: true, data: { event_id: 'EVT-20270306-FOLDER' } }) };
+      }
+    }
+  );
+  assert.equal(resFolder.ok, true);
+  assert.equal(resFolder.poster_mirrored, false);
+  assert.equal(seqFolder.length, 1, 'folder link must not trigger uploadPoster');
+  assert.equal(seqFolder[0].action, 'createEvent');
+  assert.equal(seqFolder[0].poster_url, '', 'folder link must be cleared so Code.gs does not reject the event');
+
+  // 7) Injected mirrorPosterFn returning ok:true with a non-Drive URL must NOT be reported as mirrored
+  const storeFake = makeMemoryStore();
+  const itemFake = await storeFake.upsertItem({
+    kind: 'scan_event', dedupe_key: 'scan:ag30-fake', event_name: 'FAKE MIRROR', event_date: '2027-03-07',
+    venue: 'Union Hall', poster_url: 'https://www.thaiticketmajor.com/img/fake.jpg', status: 'pending', meta: {}
+  });
+  const seqFake = [];
+  const resFake = await GrowthBot.handleTelegramUpdate(
+    { callback_query: { id: 'cq-ag30-fk', data: `s:approve:${itemFake.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 504 } } },
+    {
+      env, store: storeFake, tg: makeFakeTg(), now: NOW_BKK,
+      mirrorPosterFn: async () => ({ ok: true, poster_url: 'https://non-drive.example/x.jpg', file_id: 'x' }),
+      fetchImpl: async (_url, init) => {
+        seqFake.push(JSON.parse(init.body));
+        return { ok: true, status: 200, json: async () => ({ ok: true, data: { event_id: 'EVT-20270307-FAKE' } }) };
+      }
+    }
+  );
+  assert.equal(resFake.poster_mirrored, false);
+  assert.equal(seqFake[0].poster_url, 'https://www.thaiticketmajor.com/img/fake.jpg');
+  assert.notEqual((await storeFake.getById(itemFake.id)).meta.poster_mirrored_to_drive, true);
+
+  // 8) Error reasons never leak the GAS api key
+  const leak = await GrowthBot.mirrorPosterToDriveViaGas(
+    { posterUrl: 'https://www.thaiticketmajor.com/img/leak.jpg', eventName: 'ทดสอบ ไทยล้วน', eventDate: '2027-02-28' },
+    {
+      env,
+      loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' }),
+      fetchImpl: async (_url, init) => {
+        assert.equal(JSON.parse(init.body).fileName, 'poster-20270228-event.jpg');
+        return { ok: false, status: 403, json: async () => ({ ok: false, error: 'bad key synthetic-gas-key' }) };
+      }
+    }
+  );
+  assert.equal(leak.ok, false);
+  assert.doesNotMatch(leak.reason, /synthetic-gas-key/);
+});
+
+test('AG-30 Codex review — GAS auth contract (apiKey), createEvent fails closed when unconfirmed, SSRF trailing-dot & capped body', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const codeGs = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
+  const start = codeGs.indexOf('function kkApiRequireKey_(');
+  const end = codeGs.indexOf('\nfunction ', start + 10);
+  const ctx = vm.createContext({
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k === 'KK_ADMIN_API_KEY' ? 'synthetic-gas-key-0123456789' : '') }) }
+  });
+  vm.runInContext(codeGs.slice(start, end), ctx);
+
+  const env = {
+    KK_ADMIN_SCRIPT_URL: 'https://script.google.com/macros/s/test-exec/exec',
+    KK_ADMIN_API_KEY: 'synthetic-gas-key-0123456789'
+  };
+  const fakeJpeg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0xFF, 0xD9]);
+  const sent = [];
+  // Fake GAS that enforces the REAL Code.gs key check on every payload
+  const realGas = async (_url, init) => {
+    const payload = JSON.parse(init.body);
+    sent.push(payload);
+    try {
+      ctx.kkApiRequireKey_(payload);
+    } catch (e) {
+      return { ok: true, status: 200, json: async () => ({ ok: false, error: e.message }) };
+    }
+    if (payload.action === 'uploadPoster') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, file_id: '1RealGasFileId1234', poster_url: 'https://drive.google.com/thumbnail?id=1RealGasFileId1234&sz=w1200' }) };
+    }
+    if (payload.action === 'createEvent') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, event_id: 'EVT-20270228-REAL' }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  const mirrored = await GrowthBot.mirrorPosterToDriveViaGas(
+    { posterUrl: 'https://www.thaiticketmajor.com/img/x.jpg', eventName: 'Real', eventDate: '2027-02-28' },
+    { env, fetchImpl: realGas, loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' }) }
+  );
+  assert.equal(mirrored.ok, true, 'uploadPoster must pass the real kkApiRequireKey_ check');
+  const created = await GrowthBot.createEventViaGas({ event_name: 'Real', event_date: '2027-02-28', venue: 'BITEC' }, { env, fetchImpl: realGas });
+  assert.equal(created.event_id, 'EVT-20270228-REAL', 'createEvent must pass the real kkApiRequireKey_ check');
+  const upserted = await GrowthBot.upsertEventOverrideViaGas(
+    { event_id: 'EVT-20270228-REAL', template_id: 'TPL-1', override_price: 990 },
+    { env, fetchImpl: realGas }
+  );
+  assert.equal(upserted.ok, true);
+  for (const p of sent) {
+    assert.equal(p.apiKey, env.KK_ADMIN_API_KEY);
+    assert.equal('api_key' in p, false);
+  }
+
+  // HTTP 200 whose body read aborts (timeout) must be UNCONFIRMED, never success
+  await assert.rejects(
+    () => GrowthBot.createEventViaGas({ event_name: 'X', event_date: '2027-02-28' }, {
+      env,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); } })
+    }),
+    err => err && err.code === 'GAS_CREATE_EVENT_UNCONFIRMED' && !/synthetic-gas-key/.test(err.message)
+  );
+  // ok:true without event_id is also unconfirmed
+  await assert.rejects(
+    () => GrowthBot.createEventViaGas({ event_name: 'X', event_date: '2027-02-28' }, {
+      env,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) })
+    }),
+    err => err && err.code === 'GAS_CREATE_EVENT_UNCONFIRMED'
+  );
+  // Network abort is unconfirmed
+  await assert.rejects(
+    () => GrowthBot.createEventViaGas({ event_name: 'X', event_date: '2027-02-28' }, {
+      env,
+      fetchImpl: async () => { throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }); }
+    }),
+    err => err && err.code === 'GAS_CREATE_EVENT_UNCONFIRMED'
+  );
+
+  // SSRF: trailing-dot absolute hostnames are rejected
+  for (const u of ['https://localhost./a.jpg', 'https://x.localhost./a.jpg', 'https://a.local./a.jpg', 'https://a.internal./a.jpg', 'https://100.64.0.1/a.jpg']) {
+    assert.equal(PromoCard.isSafeExternalPosterUrl(u), false, u);
+  }
+  assert.equal(PromoCard.isSafeExternalPosterUrl('https://www.thaiticketmajor.com/a.jpg'), true);
+
+  // Redirect to a trailing-dot internal host is refused
+  const redirected = await PromoCard.loadPosterBuffer({
+    posterUrl: 'https://cdn.example.com/poster.jpg',
+    fetchImpl: async (url) => {
+      if (String(url).startsWith('https://cdn.example.com/')) {
+        return { ok: false, status: 302, headers: { get: k => (k.toLowerCase() === 'location' ? 'https://metadata.localhost./x.jpg' : '') } };
+      }
+      throw new Error('must not fetch internal host: ' + url);
+    }
+  }).catch(() => null);
+  assert.ok(!redirected || redirected.source !== 'remote');
+
+  // Chunked body with no Content-Length exceeding the cap is cancelled, not buffered
+  let cancelled = false;
+  const bigChunk = new Uint8Array(1024 * 1024);
+  bigChunk.set([0xFF, 0xD8, 0xFF, 0xE0]);
+  const oversized = await PromoCard.loadPosterBuffer({
+    posterUrl: 'https://huge.example.com/poster.jpg',
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: k => (k.toLowerCase() === 'content-type' ? 'image/jpeg' : '') },
+      body: {
+        getReader() {
+          let n = 0;
+          return {
+            read: async () => (n++ < 50 ? { done: false, value: bigChunk } : { done: true }),
+            cancel: async () => { cancelled = true; }
+          };
+        }
+      }
+    })
+  }).catch(() => null);
+  assert.equal(cancelled, true, 'oversized stream must be cancelled');
+  assert.ok(!oversized || oversized.source !== 'remote');
+
+  // Rejected responses (bad MIME / oversized Content-Length / redirect hop) cancel their body and abort the request
+  const signals = [];
+  let bodyCancels = 0;
+  const mkBody = () => ({ getReader() { return { read: async () => ({ done: true }), cancel: async () => {} }; }, cancel: async () => { bodyCancels++; } });
+  await PromoCard.loadPosterBuffer({
+    posterUrl: 'https://reject.example.com/p.jpg',
+    fetchImpl: async (url, init) => {
+      signals.push(init && init.signal);
+      if (String(url).includes('reject.example.com/p.jpg')) {
+        return { ok: false, status: 302, headers: { get: k => (k.toLowerCase() === 'location' ? 'https://reject.example.com/html' : '') }, body: mkBody() };
+      }
+      if (String(url).includes('reject.example.com/html')) {
+        return { ok: true, status: 200, headers: { get: k => (k.toLowerCase() === 'content-type' ? 'text/html' : '') }, body: mkBody() };
+      }
+      return { ok: true, status: 200, headers: { get: k => (k.toLowerCase() === 'content-length' ? String(50 * 1024 * 1024) : (k.toLowerCase() === 'content-type' ? 'image/jpeg' : '')) }, body: mkBody() };
+    }
+  }).catch(() => null);
+  assert.ok(bodyCancels >= 2, 'redirect + rejected bodies must be cancelled');
+  assert.ok(signals.length > 0 && signals.every(s => s && s.aborted === true), 'every request signal must be aborted after the attempt');
+
+  // Stalled body: read() only settles when the request signal aborts (deadline guard is exercised separately with fake timers)
+  const stalled = await PromoCard.loadPosterBuffer({
+    posterUrl: 'https://stall.example.com/p.jpg',
+    fetchImpl: async (_url, init) => ({
+      ok: true,
+      status: 200,
+      headers: { get: k => (k.toLowerCase() === 'content-type' ? 'image/jpeg' : '') },
+      body: {
+        getReader() {
+          return {
+            read: () => new Promise((_, reject) => {
+              init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+              setTimeout(() => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), 5);
+            }),
+            cancel: async () => {}
+          };
+        }
+      }
+    })
+  }).catch(() => null);
+  assert.ok(!stalled || stalled.source !== 'remote');
+
+  // s:approve UNCONFIRMED: lifecycle UNCONFIRMED, no success receipt, duplicate callback fenced
+  const storeU = makeMemoryStore();
+  const itemU = await storeU.upsertItem({
+    kind: 'scan_event', dedupe_key: 'scan:ag30-unconfirmed', event_name: 'UNCONFIRMED SHOW', event_date: '2027-03-08',
+    venue: 'Union Hall', poster_url: '', status: 'pending', meta: {}
+  });
+  const tgU = makeFakeTg();
+  let createCalls = 0;
+  const cb = id => ({ callback_query: { id, data: `s:approve:${itemU.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 601 } } });
+  const opts = {
+    env: Object.assign({ KK_TELEGRAM_BOT_TOKEN: '123456:synthetic-token', KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, env),
+    store: storeU, tg: tgU, now: NOW_BKK,
+    fetchImpl: async () => { createCalls++; return { ok: true, status: 200, json: async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); } }; }
+  };
+  const resU = await GrowthBot.handleTelegramUpdate(cb('cq-u1'), opts);
+  assert.equal(resU.action, 's:approve_unconfirmed');
+  const afterU = await storeU.getById(itemU.id);
+  assert.equal(afterU.meta.lifecycle_state, 'UNCONFIRMED');
+  assert.ok(!tgU.log.some(m => /อนุมัติขึ้นหน้าเว็บเรียบร้อย/.test(m.text || '')), 'no success receipt when unconfirmed');
+  assert.ok(tgU.log.some(m => /ยังยืนยันผลไม่ได้/.test(m.text || '')));
+  const resU2 = await GrowthBot.handleTelegramUpdate(cb('cq-u2'), opts);
+  assert.notEqual(resU2.action, 's:approve');
+  assert.equal(createCalls, 1, 'duplicate callback must not re-send createEvent');
+});
+
+test('AG-30 Codex review — fetchRemotePosterBuffer 7s deadline aborts a stalled body (fake timers, no self-rejecting mock)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let capturedSignal = null;
+  let readStarted = false;
+  const pending = PromoCard.fetchRemotePosterBuffer('https://stall.example.com/p.jpg', async (_url, init) => {
+    capturedSignal = init.signal;
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: k => (k.toLowerCase() === 'content-type' ? 'image/jpeg' : '') },
+      body: {
+        getReader() {
+          return {
+            // Settles ONLY when the request signal aborts
+            read: () => new Promise((_, reject) => {
+              readStarted = true;
+              init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+            }),
+            cancel: async () => {}
+          };
+        }
+      }
+    };
+  });
+  for (let i = 0; i < 5 && !readStarted; i++) await Promise.resolve();
+  assert.equal(readStarted, true, 'body read must be in progress');
+  t.mock.timers.tick(6999);
+  await Promise.resolve();
+  assert.equal(capturedSignal.aborted, false, 'must not abort before 7s');
+  t.mock.timers.tick(1);
+  assert.equal(capturedSignal.aborted, true, 'deadline must abort the stalled body read at exactly 7s');
+  const result = await pending;
+  assert.equal(result, null);
+});

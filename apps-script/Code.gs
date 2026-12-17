@@ -95,7 +95,7 @@ function kkSafeStringify_(value, maxLen) {
   const limit = maxLen || 1500;
   try {
     const clean = JSON.parse(JSON.stringify(value || {}, function(key, val) {
-      if (key === 'apiKey' || key === 'readKey' || key === 'KK_CORE_PRIVATE_READ_KEY' || key === 'outbox_dispatch_key' || key === 'initial_dispatch_key' || key === 'context_json' || key === 'initial_notification') return '[redacted]';
+      if (key === 'apiKey' || key === 'api_key' || key === 'readKey' || key === 'KK_CORE_PRIVATE_READ_KEY' || key === 'outbox_dispatch_key' || key === 'initial_dispatch_key' || key === 'context_json' || key === 'initial_notification') return '[redacted]';
       if (key === 'base64') return '[base64 omitted]';
       if (typeof val === 'string' && val.length > 300) return val.slice(0, 300) + '…';
       return val;
@@ -222,8 +222,10 @@ function kkPhase1Diagnostics_(payload) {
     frontend_sheet_id: frontendSheetId,
     frontend_backend_same_sheet: !!frontendSheetId && frontendSheetId === spreadsheetId,
     admin_api_key_set: !!String(props.getProperty('KK_ADMIN_API_KEY') || '').trim(),
-    poster_folder_id_set: !!String(props.getProperty('KK_POSTER_FOLDER_ID') || '').trim(),
-    customer_drive_root_set: !!String(props.getProperty('KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID') || '').trim(),
+    poster_folder_id_set: !!kkPosterFolderId_(),
+    poster_folder_id: kkPosterFolderId_(),
+    customer_drive_root_set: !!kkCustomerDriveRootFolderId_(),
+    customer_drive_root_folder_id: kkCustomerDriveRootFolderId_(),
     audit_log_sheet_exists: kkSheetExists_(KK.adminAuditLog),
     error_log_sheet_exists: kkSheetExists_(KK.adminErrorLog),
     log_sheets_ready: kkSheetExists_(KK.adminAuditLog) && kkSheetExists_(KK.adminErrorLog),
@@ -2986,7 +2988,7 @@ function kkApplyCreateEventOverridePricesToWebPackages_(eventId, overrides) {
 }
 
 function kkApiUploadPoster_(payload) {
-  const folderId = String(PropertiesService.getScriptProperties().getProperty('KK_POSTER_FOLDER_ID') || '').trim();
+  const folderId = kkPosterFolderId_();
   if (!folderId) throw new Error('Missing Script Property KK_POSTER_FOLDER_ID. Run KK Admin > CRM: Set Poster Folder ID.');
   const base64 = String(payload.base64 || '').trim();
   const mimeType = String(payload.mimeType || 'image/jpeg').trim().toLowerCase();
@@ -5588,24 +5590,25 @@ function kkSetPosterFolderId() {
 }
 
 function kkAuthorizeDriveAccess() {
-  const props = PropertiesService.getScriptProperties();
-  const posterId = String(props.getProperty('KK_POSTER_FOLDER_ID') || '').trim();
-  const customerRootId = String(props.getProperty('KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID') || '').trim();
+  const posterId = kkPosterFolderId_();
+  const customerRootId = kkCustomerDriveRootFolderId_();
   if (!posterId && !customerRootId) {
     kkSafeAlert_('Missing KK_POSTER_FOLDER_ID and KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID. Set at least one folder ID first.');
     return;
   }
   const lines = [];
-  if (posterId) lines.push('Poster folder OK: ' + DriveApp.getFolderById(posterId).getName());
-  if (customerRootId) lines.push('Customer Drive root OK: ' + DriveApp.getFolderById(customerRootId).getName());
+  if (posterId) lines.push('Poster folder OK: ' + DriveApp.getFolderById(posterId).getName() + ' (' + posterId + ')');
+  if (customerRootId) lines.push('Customer Drive root OK: ' + DriveApp.getFolderById(customerRootId).getName() + ' (' + customerRootId + ')');
   kkSafeAlert_('Drive permission OK\n' + lines.join('\n'));
 }
 
 function kkShowAdminCrmSetupInfo() {
   const props = PropertiesService.getScriptProperties();
   const hasKey = props.getProperty('KK_ADMIN_API_KEY') ? 'YES' : 'NO';
-  const hasFolder = props.getProperty('KK_POSTER_FOLDER_ID') ? 'YES' : 'NO';
-  const hasCustomerDriveRoot = props.getProperty('KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID') ? 'YES' : 'NO';
+  const posterId = kkPosterFolderId_();
+  const customerRootId = kkCustomerDriveRootFolderId_();
+  const hasFolder = posterId ? 'YES (' + posterId + ')' : 'NO';
+  const hasCustomerDriveRoot = customerRootId ? 'YES (' + customerRootId + ')' : 'NO';
   kkSafeAlert_(
     'KK Admin CRM API Setup v16.7.0_CRM_PRO_PHASE3_6_7\n\n' +
     '1) Deploy Apps Script as Web app. Execute as: Me. Access: Anyone with the link.\n' +
@@ -5624,9 +5627,20 @@ function kkShowAdminCrmSetupInfo() {
 // ============================================================
 
 const KK_DEFAULT_DRIVE_RETENTION_DAYS = 31;
+// Owner-approved canonical Google Drive folder IDs (Script Properties still override when explicitly set)
+const KK_DEFAULT_POSTER_FOLDER_ID = '1m6sOf1vl6l_tHscb-tNkTUjlEy82ELHl';
+const KK_DEFAULT_CUSTOMER_DRIVE_ROOT_FOLDER_ID = '1aSnHwW-ni61Lp-07LQrIwmB_SMbJ-BJR';
+
+function kkPosterFolderId_() {
+  const configured = String(PropertiesService.getScriptProperties().getProperty('KK_POSTER_FOLDER_ID') || '').trim();
+  if (configured) return configured;
+  return typeof KK_DEFAULT_POSTER_FOLDER_ID === 'string' ? KK_DEFAULT_POSTER_FOLDER_ID : '';
+}
 
 function kkCustomerDriveRootFolderId_() {
-  return String(PropertiesService.getScriptProperties().getProperty('KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID') || '').trim();
+  const configured = String(PropertiesService.getScriptProperties().getProperty('KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID') || '').trim();
+  if (configured) return configured;
+  return typeof KK_DEFAULT_CUSTOMER_DRIVE_ROOT_FOLDER_ID === 'string' ? KK_DEFAULT_CUSTOMER_DRIVE_ROOT_FOLDER_ID : '';
 }
 
 function kkIsStrictDriveUrl_(url) {
