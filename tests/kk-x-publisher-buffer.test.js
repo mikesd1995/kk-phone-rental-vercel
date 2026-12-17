@@ -19,7 +19,7 @@ test('publishToX via Buffer auto-discovers X channelId, uploads PNG via tus, pub
     calls.push({ url, init });
     if (url === 'https://api.buffer.com') {
       const payload = JSON.parse(init.body);
-      if (payload.query.includes('GetBufferAccount')) {
+      if (payload.query.includes('query Account')) {
         return jsonRes({
           data: {
             account: {
@@ -29,7 +29,7 @@ test('publishToX via Buffer auto-discovers X channelId, uploads PNG via tus, pub
           }
         });
       }
-      if (payload.query.includes('GetBufferChannels')) {
+      if (payload.query.includes('query Channels')) {
         return jsonRes({
           data: {
             channels: [
@@ -39,19 +39,16 @@ test('publishToX via Buffer auto-discovers X channelId, uploads PNG via tus, pub
           }
         });
       }
-      if (payload.query.includes('CreateBufferPost')) {
-        assert.equal(payload.variables.text, 'Test KK Promo Caption');
-        assert.match(payload.query, /channelId:\s*"ch_x_999"/);
-        assert.match(payload.query, /schedulingType:\s*automatic/);
-        assert.match(payload.query, /mode:\s*shareNow/);
-        assert.match(payload.query, /assets:\s*\[\{\s*image:\s*\{\s*id:\s*"asset_png_777"\s*\}\s*\}\]/);
+      if (payload.query.includes('mutation CreatePost')) {
+        assert.deepEqual(payload.variables.input, { text: 'Test KK Promo Caption', channelId: 'ch_x_999', schedulingType: 'automatic', mode: 'shareNow', assets: [{ image: { id: 'asset_png_777' } }] });
         return jsonRes({
           data: {
             createPost: {
               post: {
                 id: 'buf_post_001',
-                text: payload.variables.text,
+                text: payload.variables.input.text,
                 status: 'sent',
+                externalLink: 'https://x.com/KK_PhoneRental/status/123',
                 assets: [{ id: 'asset_png_777', mimeType: 'image/png' }]
               }
             }
@@ -76,10 +73,10 @@ test('publishToX via Buffer auto-discovers X channelId, uploads PNG via tus, pub
   const res1 = await XPublisher.publishToX({ caption: 'Test KK Promo Caption', pngBuffer, env, fetchImpl });
   assert.equal(res1.ok, true);
   assert.equal(res1.provider, 'buffer');
-  assert.equal(res1.post_id, 'buf_post_001');
-  assert.equal(res1.post_url, 'https://x.com/KK_PhoneRental');
+  assert.equal(res1.post_id, '123');
+  assert.equal(res1.buffer_post_id, 'buf_post_001');
+  assert.equal(res1.post_url, 'https://x.com/KK_PhoneRental/status/123');
   assert.equal(res1.media_attached, true);
-  assert.equal(res1.channel_id, 'ch_x_999');
   assert.equal(calls.length, 4); // account + channels + tus upload + createPost
 
   // Second call should reuse cached channel (0 discovery queries -> only upload + createPost)
@@ -88,51 +85,33 @@ test('publishToX via Buffer auto-discovers X channelId, uploads PNG via tus, pub
   assert.equal(calls.length, 6);
 });
 
-test('publishToX via Buffer gracefully falls back to text-only if media upload returns 403', async () => {
+test('publishToX via Buffer rejects media upload failure without publishing an incomplete card', async () => {
   XPublisher._clearTokenCache();
+  let mutations = 0;
   const fetchImpl = async (url, init = {}) => {
-    if (url === 'https://api.buffer.com') {
-      const payload = JSON.parse(init.body);
-      if (payload.query.includes('GetBufferAccount')) {
-        return jsonRes({ data: { account: { id: 'acc_1', organizations: [{ id: 'org_1', name: 'KK' }] } } });
-      }
-      if (payload.query.includes('GetBufferChannels')) {
-        return jsonRes({ data: { channels: [{ id: 'ch_x_1', name: 'KK_PhoneRental', service: 'twitter' }] } });
-      }
-      if (payload.query.includes('CreateBufferPost')) {
-        assert.ok(!payload.query.includes('assets:'));
-        return jsonRes({ data: { createPost: { post: { id: 'buf_post_text_only', text: payload.variables.text, status: 'sent' } } } });
-      }
-    }
-    if (url === 'https://uploads.buffer.com/uploads') {
-      return jsonRes({ error: 'Missing assets:write scope' }, 403);
-    }
-    throw new Error(`Unexpected URL: ${url}`);
+    if (url === 'https://uploads.buffer.com/uploads') return jsonRes({ error: 'Missing assets:write scope' }, 403);
+    const payload = JSON.parse(init.body);
+    if (payload.query.includes('query Account')) return jsonRes({ data: { account: { organizations: [{ id: 'org_1' }] } } });
+    if (payload.query.includes('query Channels')) return jsonRes({ data: { channels: [{ id: 'ch_x_1', name: 'KK_PhoneRental', service: 'twitter' }] } });
+    mutations++;
+    throw new Error('Unexpected publish attempt');
   };
-
-  const res = await XPublisher.publishToX({
-    caption: 'Fallback text post',
-    pngBuffer: Buffer.from('fake-png'),
-    env: { BUFFER_API_KEY: 'buf_key_no_media_scope' },
-    fetchImpl
-  });
-  assert.equal(res.ok, true);
-  assert.equal(res.media_attached, false);
-  assert.match(res.media_fallback_reason, /assets:write/);
+  await assert.rejects(XPublisher.publishToX({ caption: 'Must not send without media', pngBuffer: Buffer.from('fake-png'), env: { BUFFER_API_KEY: 'buf_key_no_media_scope' }, fetchImpl }), err => err.code === 'BUFFER_HTTP_ERROR' && err.status === 403);
+  assert.equal(mutations, 0);
 });
 
 test('checkXAuthStatus returns Buffer X channel info when BUFFER_API_KEY is set', async () => {
   XPublisher._clearTokenCache();
   const fetchImpl = async (url, init = {}) => {
     const payload = JSON.parse(init.body);
-    if (payload.query.includes('GetBufferAccount')) {
+    if (payload.query.includes('query Account')) {
       return jsonRes({ data: { account: { id: 'acc_1', organizations: [{ id: 'org_1', name: 'KK' }] } } });
     }
     return jsonRes({ data: { channels: [{ id: 'ch_x_555', name: '@KK_PhoneRental', displayName: 'KK Phone Rental', service: 'twitter' }] } });
   };
 
   const status = await XPublisher.checkXAuthStatus({
-    env: { BUFFER_API_KEY: 'buf_key_status' },
+    env: { KK_BUFFER_API_KEY: 'buf_key_status' },
     fetchImpl
   });
   assert.equal(status.ok, true);
@@ -145,10 +124,10 @@ test('publishToX via Buffer surfaces MutationError clearly', async () => {
   XPublisher._clearTokenCache();
   const fetchImpl = async (url, init = {}) => {
     const payload = JSON.parse(init.body);
-    if (payload.query.includes('GetBufferAccount')) {
+    if (payload.query.includes('query Account')) {
       return jsonRes({ data: { account: { id: 'acc_1', organizations: [{ id: 'org_1', name: 'KK' }] } } });
     }
-    if (payload.query.includes('GetBufferChannels')) {
+    if (payload.query.includes('query Channels')) {
       return jsonRes({ data: { channels: [{ id: 'ch_x_1', name: 'KK_PhoneRental', service: 'twitter' }] } });
     }
     return jsonRes({ data: { createPost: { message: 'Channel disconnected' } } });
@@ -160,6 +139,6 @@ test('publishToX via Buffer surfaces MutationError clearly', async () => {
       env: { BUFFER_API_KEY: 'buf_key_err' },
       fetchImpl
     }),
-    /Buffer publish failed: Channel disconnected/
+    /Buffer createPost: Channel disconnected/
   );
 });

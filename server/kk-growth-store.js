@@ -151,7 +151,7 @@ function createGrowthStore(options = {}) {
     const clean = text(id);
     if (!isUuid(clean)) return null;
     const current = await getById(clean);
-    if (!current) return null;
+    if (!current || (current.meta && current.meta.buffer_reconciliation_required === true)) return null;
     const statuses = (Array.isArray(allowedStatuses) ? allowedStatuses : ['pending'])
       .map(s => text(s))
       .filter(Boolean);

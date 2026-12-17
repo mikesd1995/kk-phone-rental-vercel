@@ -793,7 +793,9 @@ async function renderPromoCardPng(options = {}) {
   const isEn = String(options.lang || 'th').toLowerCase() === 'en';
   const useCanva = !isEn && (styleKey === 'canva' || styleKey === 'standard') && Boolean(getCanvaTemplateDataUri());
   const svg = buildPromoCardSvg(Object.assign({}, options, { posterDataUri, posterDimensions }));
-  const targetWidth = Number(options.width) || (useCanva ? 1024 : 1080);
+  // Buffer receives the approved square Canva artwork at 1254px; editorial/weekly layouts retain their aspect ratio.
+  const bufferConfigured = require('./kk-buffer-publisher').isBufferConfigured(options.env || process.env);
+  const targetWidth = Number(options.width) || (useCanva ? (bufferConfigured ? 1254 : 1024) : 1080);
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: targetWidth },
     font: {

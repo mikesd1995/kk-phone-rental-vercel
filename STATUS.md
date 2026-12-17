@@ -11,6 +11,11 @@ Read before starting; overwrite stale lines at end of every task (keep `< 50` li
 | Google Login Enablement (`AG-06` live OAuth credentials + SQL apply) | Owner + Codex | Production (optional) | `WAITING_FOR_OWNER` | 40% | Owner creates Google OAuth Client ID & approves `supabase/kk_customer_google_link_v2.sql` before flipping flag ON |
 | Private Ticket Resell internal tooling (strictly non-storefront) | Codex / Antigravity | `private/ticket-resell-<date>` | `BACKLOG` | 0% | Follow `kk-ticket-resell-private`; keep out of public routes/bundles |
 
+## Buffer X publisher — 2026-12-18 (isolated change)
+- Branch `fix/buffer-x-publisher-reconciled-20261218`; base `c7a53097e6557d7c5f02abd65ac6d4cb2572df78`; implementation + mock tests committed. Owner authorized merge after tests; exact-head verification evidence in PR #906.
+- Buffer `shareNow` + binary PNG upload (assets:write), cached channel discovery/override, no new API routes or npm dependencies; direct X fallback only without key. Manual/scheduled/Admin approval gates retained; unconfirmed mutation fenced pending manual reconciliation; no live post attempted.
+- Prior head `410afb7` passed Node 24 syntax (595 files), Buffer tests (7/7), targeted regression and full regression (3371 + 29 poster ACL); Vercel verification build deliberately stopped before deployment after restoring Git-only test inputs. Production Buffer key/channel env metadata and connected unlocked @KK_PhoneRental verified read-only; live key scopes and publishing not yet exercised. PR #906 head `74e9bf9c` passed 3372 + 29 tests and ordinary preview READY. Concurrent direct main Buffer commit `c7a53097` caused merge conflict; reconcile one authoritative implementation and preserve legacy env aliases. Re-run exact-head tests before merge. Final head adds 1254×1254 default Canva poster + regression. Alternative editorial/weekly layouts retain their aspect ratio.
+
 ## Latest Session Handoff (V6.2 Compliant)
 - **Agent**: Antigravity (Session `d879d7e1-599b-4e01-adec-ed23c0918375`) · **Zero Additional Cost (`฿0`)** · **Vercel `api/*.js`: `10/12`**
 - **Base / Prod SHA**: `c6244537ba4b51cce14e457410e5d7de57fb848c` (`dpl_BqMZKXzDKVH4JbnkNc4QsgGtzAYp`, `READY`; live `/api/kk-customer-auth?action=session` `HTTP 200`)
