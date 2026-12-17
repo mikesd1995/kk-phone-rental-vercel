@@ -372,8 +372,8 @@ function isSafeExternalPosterUrl(rawUrl) {
     if (u.protocol !== 'https:') return false;
     if (u.username || u.password) return false;
     const h = u.hostname.toLowerCase();
-    if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return false;
-    if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(h)) return false;
+    if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return false;
+    if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h)) return false;
     if (h.includes(':')) return false;
     return true;
   } catch (_) {
@@ -418,6 +418,8 @@ async function fetchRemotePosterBuffer(url, fetchImpl = fetch) {
   if (!r || !r.ok || (r.url && !isSafeExternalPosterUrl(r.url))) return null;
   const headerMime = String(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-type') : '').split(';')[0].trim().toLowerCase();
   if (headerMime && !ALLOWED_IMAGE_MIME.has(headerMime) && headerMime !== 'application/octet-stream') return null;
+  const declaredLen = Number(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-length') : 0);
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_POSTER_BYTES) return null;
   const buf = Buffer.from(await r.arrayBuffer());
   if (buf.length < MIN_POSTER_BYTES || buf.length > MAX_POSTER_BYTES) return null;
   const magicMime = detectMimeFromMagic(buf);
