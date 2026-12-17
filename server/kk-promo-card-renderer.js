@@ -893,6 +893,7 @@ module.exports = {
   CANVA_TEMPLATE_PATH,
   CANVA_POSTER_SLOT,
   isSafeExternalPosterUrl,
+  fetchRemotePosterBuffer,
   detectMimeFromMagic,
   isValidImageMagic,
   detectImageDimensions,

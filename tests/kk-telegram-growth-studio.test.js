@@ -1887,7 +1887,7 @@ test('AG-30 Codex review — GAS auth contract (apiKey), createEvent fails close
   assert.ok(bodyCancels >= 2, 'redirect + rejected bodies must be cancelled');
   assert.ok(signals.length > 0 && signals.every(s => s && s.aborted === true), 'every request signal must be aborted after the attempt');
 
-  // Stalled body is aborted by the deadline (simulated via signal) rather than hanging
+  // Stalled body: read() only settles when the request signal aborts (deadline guard is exercised separately with fake timers)
   const stalled = await PromoCard.loadPosterBuffer({
     posterUrl: 'https://stall.example.com/p.jpg',
     fetchImpl: async (_url, init) => ({
@@ -1932,4 +1932,39 @@ test('AG-30 Codex review — GAS auth contract (apiKey), createEvent fails close
   const resU2 = await GrowthBot.handleTelegramUpdate(cb('cq-u2'), opts);
   assert.notEqual(resU2.action, 's:approve');
   assert.equal(createCalls, 1, 'duplicate callback must not re-send createEvent');
+});
+
+test('AG-30 Codex review — fetchRemotePosterBuffer 7s deadline aborts a stalled body (fake timers, no self-rejecting mock)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let capturedSignal = null;
+  let readStarted = false;
+  const pending = PromoCard.fetchRemotePosterBuffer('https://stall.example.com/p.jpg', async (_url, init) => {
+    capturedSignal = init.signal;
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: k => (k.toLowerCase() === 'content-type' ? 'image/jpeg' : '') },
+      body: {
+        getReader() {
+          return {
+            // Settles ONLY when the request signal aborts
+            read: () => new Promise((_, reject) => {
+              readStarted = true;
+              init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+            }),
+            cancel: async () => {}
+          };
+        }
+      }
+    };
+  });
+  for (let i = 0; i < 5 && !readStarted; i++) await Promise.resolve();
+  assert.equal(readStarted, true, 'body read must be in progress');
+  t.mock.timers.tick(6999);
+  await Promise.resolve();
+  assert.equal(capturedSignal.aborted, false, 'must not abort before 7s');
+  t.mock.timers.tick(1);
+  assert.equal(capturedSignal.aborted, true, 'deadline must abort the stalled body read at exactly 7s');
+  const result = await pending;
+  assert.equal(result, null);
 });
