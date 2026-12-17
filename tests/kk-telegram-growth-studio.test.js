@@ -430,7 +430,12 @@ test('AlertHub & XPublisher enforce Jan 2027 X300 Pro sunset, <=280 X weighted c
   assert.doesNotMatch(caption, /X300/i, 'Jan 2027 X caption must never advertise X300 Pro');
   assert.match(caption, /vivo X500 Pro Max 1,290฿/);
   assert.match(caption, /\+200mm 1,490฿ \| \+400mm 1,790฿/);
-  assert.ok(XPublisher.estimateXWeightedLength(caption) <= 280, `X weighted length must be <= 280, got ${XPublisher.estimateXWeightedLength(caption)}`);
+  assert.equal(caption.split('\n\n').length, 5, 'Owner-locked X caption must use exact 5-block layout');
+  assert.match(caption, /💙 ฟอล X ร้าน ฟรีประกันเครื่องและไม่มีมัดจำ/);
+  assert.match(caption, /📱 รับ–คืนมือถือหน้างาน พร้อมสอนใช้งาน/);
+  assert.match(caption, /☁️ Google Drive ฟรี 30 วัน/);
+  assert.match(caption, /🎁 ลูกค้าใหม่ลด40 \/ ลูกค้าเก่ามีรีวิวลด100/);
+  assert.ok(caption.length <= 1024, `Telegram photo caption must be <= 1024 chars, got ${caption.length}`);
 
   // Verify PromoCard SVG renders live phone/lens slot counts & urgency badge when phones===1
   const svg = PromoCard.buildPromoCardSvg({
@@ -687,7 +692,7 @@ test('Independent Review P1 Guards: same-day published promo cannot be overwritt
   assert.equal(afterTransient.status, 'scheduled', 'Scheduled item must remain scheduled for next cron retry');
   assert.equal(afterTransient.meta.executing_lock, null, 'executing_lock must be released on transient revalidation failure');
 
-  // 4) P1-4: EN and multi-tier pre-2027 TH captions stay <= 280 X weighted chars without mid-word slice corruption
+  // 4) P1-4: EN and multi-tier pre-2027 TH captions use full 5-block Owner Template (X Premium 25k / Buffer) and stay within Telegram 1024-char photo caption limit
   const heavyEvent = {
     event_id: 'EVT-20261220-VERY-LONG-IDENTIFIER-BANGKOK',
     event_name: 'THE GRAND INTERNATIONAL SUPER LONG CONCERT & FANMEETING FESTIVAL ENCORE IN BANGKOK 2026',
@@ -705,8 +710,8 @@ test('Independent Review P1 Guards: same-day published promo cannot be overwritt
   for (const lang of ['en', 'th']) {
     for (const variantIndex of [0, 1, 2]) {
       const cap = XPublisher.buildPromoCaption(heavyEvent, { lang, variantIndex });
-      const wlen = XPublisher.estimateXWeightedLength(cap);
-      assert.ok(wlen <= 280, `Expected ${lang} variant ${variantIndex} <= 280 weighted chars, got ${wlen}`);
+      assert.equal(cap.split('\n\n').length, 5, `Expected 5 blocks for ${lang} variant ${variantIndex}`);
+      assert.ok(cap.length <= 1024, `Expected ${lang} variant ${variantIndex} <= 1024 chars, got ${cap.length}`);
     }
   }
 });
@@ -1308,14 +1313,15 @@ test('AG-25 Creative, X Copy & Telegram QA fixes: no hardcoded X500 Pro Max on n
   assert.doesNotMatch(calSvg, /X500 Pro Max/i);
   assert.match(calSvg, /NINE 2026 9TH MOMENT ASIA TOUR…/);
 
-  // 4) XPublisher never hardcodes X500 Pro Max when open_packages is absent & never slices Thai hooks mid-word
+  // 4) XPublisher never hardcodes X500 Pro Max when open_packages is absent & uses full 5-block Owner Template
   const capNoPkgs = XPublisher.buildPromoCaption(
     { event_id: 'EVT-20261220-DEMO', event_name: 'Super Long Concert Festival Showcase Encore Bangkok 2026', event_date: '2026-12-20', venue: 'Phenix Grand Ballroom', min_price: 890 },
     { lang: 'th', variantIndex: 1 }
   );
   assert.doesNotMatch(capNoPkgs, /X500 Pro Max/i);
   assert.doesNotMatch(capNoPkgs, /ตั้งค่าถ่$/m);
-  assert.ok(XPublisher.estimateXWeightedLength(capNoPkgs) <= 280);
+  assert.equal(capNoPkgs.split('\n\n').length, 5);
+  assert.ok(capNoPkgs.length <= 1024);
 });
 
 test('AG-29 Scan Approval Card sends raw event poster (never X promo template), handles WebP->JPEG upgrade, and falls back to explicit text warning on failure', async () => {

@@ -336,152 +336,176 @@ function formatOpenPackagePriceLines(event = {}, normDate = '') {
   return lines;
 }
 
+const THAI_SHORT_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+
+function formatThaiShortDate(normDate = '') {
+  const m = String(normDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const day = Number(m[3]);
+  const monthIdx = Number(m[2]) - 1;
+  if (!(day >= 1 && day <= 31) || !(monthIdx >= 0 && monthIdx < 12)) return '';
+  return `${day} ${THAI_SHORT_MONTHS[monthIdx]}`;
+}
+
+function buildEventHashtags(event = {}, { rawName = '', venue = '', joinedPkgs = '', en = false } = {}) {
+  const tags = [];
+  const seen = new Set();
+  const pushTag = (raw) => {
+    const cleaned = String(raw || '').replace(/^#+/, '').replace(/[^\p{L}\p{M}\p{N}_]/gu, '');
+    if (!cleaned || cleaned.length < 2) return;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    tags.push(`#${cleaned}`);
+  };
+
+  if (event.official_hashtag) pushTag(event.official_hashtag);
+  if (Array.isArray(event.hashtags)) {
+    for (const t of event.hashtags) pushTag(t);
+  }
+
+  // Derive a readable event hashtag from up to first 4 alphanumeric/Thai words of event name
+  const nameWords = text(rawName)
+    .replace(/['’`]/g, '')
+    .split(/[^A-Za-z0-9\u0E00-\u0E7F]+/)
+    .filter(w => w && !/^(in|at|the|of|and|for|to|bangkok|bkk|202\d)$/i.test(w));
+  if (nameWords.length) {
+    const camel = nameWords
+      .slice(0, 4)
+      .map(w => /^[A-Za-z]/.test(w) ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w)
+      .join('');
+    pushTag(camel);
+  }
+
+  // Venue hashtag when recognizable
+  const vLow = text(venue).toLowerCase();
+  if (/ราชมัง|rajamangala/.test(vLow)) pushTag('Rajamangala');
+  else if (/impact|อิมแพ็ค|อิมแพค/.test(vLow)) pushTag('IMPACTArena');
+  else if (/thunder\s*dome|ธันเดอร์โดม/.test(vLow)) pushTag('ThunderDome');
+  else if (/bitec|ไบเทค/.test(vLow)) pushTag('BITEC');
+  else if (/centralworld|เซ็นทรัลเวิลด์/.test(vLow)) pushTag('centralwOrld');
+  else if (/iconsiam|ไอคอนสยาม/.test(vLow)) pushTag('ICONSIAM');
+  else if (/paragon|พารากอน/.test(vLow)) pushTag('ParagonHall');
+  else if (/union\s*hall|ยูเนี่ยน/.test(vLow)) pushTag('UnionHall');
+  else if (/qsncc|ศูนย์สิริกิติ์/.test(vLow)) pushTag('QSNCC');
+
+  if (/x\s*500/i.test(joinedPkgs)) pushTag('VivoX500ProMax');
+  if (/x\s*300/i.test(joinedPkgs)) pushTag('VivoX300Pro');
+
+  if (en) {
+    pushTag('ConcertBangkok');
+    pushTag('PhoneRentalBKK');
+    pushTag('KKPhoneRental');
+  } else {
+    pushTag('เช่ามือถือคอนเสิร์ต');
+    pushTag('เช่ามือถือถ่ายคอนเสิร์ต');
+    pushTag('เช่ามือถือไปคอน');
+    pushTag('KKPhoneRental');
+  }
+  return tags;
+}
+
 function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
   const en = String(lang || 'th').toLowerCase() === 'en';
   const eid = text(event.event_id);
   const rawName = text(event.event_name || eid || 'Concert');
   const normDate = normalizeDateKey(event.event_date || event.event_date_text);
-  const dateDisplay = normDate ? formatShortDayMonth(normDate) : text(event.event_date || event.event_date_text || '-');
-  const venue = clipText(event.venue || 'Bangkok', 28);
+  const dateDisplayEn = normDate ? formatShortDayMonth(normDate) : text(event.event_date || event.event_date_text || '-');
+  const dateDisplayTh = formatThaiShortDate(normDate) || dateDisplayEn;
+  const venueClean = text(event.venue);
   const minPrice = Number(event.min_price) || 0;
   const shareUrl = eid
     ? `${SITE_ORIGIN}/event/${encodeURIComponent(eid)}${en ? '?lang=en' : ''}`
     : `${SITE_ORIGIN}/${en ? '?lang=en' : ''}`;
   const idx = ((Number(variantIndex) || 0) % 3 + 3) % 3;
 
+  const pkgLines = formatOpenPackagePriceLines(event, normDate);
+  const joinedPkgs = pkgLines.join(' ');
+  const hashtags = buildEventHashtags(event, { rawName, venue: venueClean, joinedPkgs, en });
+
   if (en) {
-    const enPkgLines = formatOpenPackagePriceLines(event, normDate);
-    const enJoined = enPkgLines.join(' ');
-    const enModelTag = /x\s*500/i.test(enJoined)
-      ? '#VivoX500ProMax'
-      : (/x\s*300/i.test(enJoined) ? '#VivoX300Pro' : '#ConcertCameraRental');
-    const priceStr = minPrice > 0 ? `From ${minPrice.toLocaleString('en-US')} THB/day` : 'Check live packages';
+    const fallbackPriceLine = minPrice > 0
+      ? `📸 Concert Phone Rental from ${minPrice.toLocaleString('en-US')} THB/day`
+      : '📸 Check live models & rates on our site';
+    const priceBlock = pkgLines.length ? pkgLines : [fallbackPriceLine];
     const hooks = [
-      'Zoom crisp from any seat with our concert camera phone & telephoto lens!',
-      'Open slots available! Zero deposit, free insurance & venue handover.',
-      'Capture stage moments clearly — venue pickup & 30-day free Drive.'
+      '✨ Zoom crisp from any seat — capture every stage moment in 4K!',
+      '🔥 Open slots ready! Pre-tuned concert camera phone & telephoto lens.',
+      '📸 Front-row clarity from anywhere in the hall — ready at the venue.'
     ];
-    const assembleEn = ({ titleMax = 48, venueMax = 24, compact = false } = {}) => {
-      const vEn = clipText(event.venue || 'Bangkok', venueMax);
-      if (compact) {
-        return [
-          '📱 KK Phone Rental | Concert Phone',
-          `🎤 ${clipText(rawName, titleMax)}`,
-          `📅 ${dateDisplay} ✅ Open · ${vEn}`,
-          `💰 ${priceStr} · Zero deposit`,
-          `👉 ${shareUrl}`,
-          `#ConcertBangkok ${enModelTag}`
-        ].join('\n');
-      }
-      return [
-        '📱 KK Phone Rental | Concert Phone',
-        `🎤 ${clipText(rawName, titleMax)}`,
-        `📅 ${dateDisplay} ✅ Open · 📍 ${vEn}`,
-        `💰 ${priceStr} · Zero deposit`,
-        hooks[idx],
-        `👉 Book: ${shareUrl}`,
-        `#ConcertBangkok #PhoneRentalBKK ${enModelTag}`
-      ].join('\n');
-    };
-    for (const cfg of [
-      { titleMax: 48, venueMax: 24, compact: false },
-      { titleMax: 28, venueMax: 18, compact: false },
-      { titleMax: 32, venueMax: 18, compact: true },
-      { titleMax: 16, venueMax: 12, compact: true }
-    ]) {
-      const candEn = assembleEn(cfg);
-      if (estimateXWeightedLength(candEn) <= 280) return candEn;
-    }
-    return [
-      '📱 KK Phone Rental',
-      `🎤 ${clipText(rawName, 20)} (${dateDisplay})`,
-      `💰 ${priceStr}`,
-      shareUrl
+    const bodies = [
+      `Heading to ${rawName}${venueClean ? ` at ${venueClean}` : ''}? Rent a flagship concert camera phone with telephoto zoom and bring home sharp photos and 4K videos.`,
+      `Enjoy ${rawName}${venueClean ? ` at ${venueClean}` : ''} stress-free with on-site pickup, quick camera setup guidance, and full accessories included.`,
+      `Capture every favorite moment at ${rawName}${venueClean ? ` (${venueClean})` : ''} with zero deposit and 30-day free Google Drive file backup.`
+    ];
+    const ctas = [
+      `👉 Check live packages & book: ${shareUrl}`,
+      `👉 View available slots for this show: ${shareUrl}`,
+      `👉 Reserve venue pickup here: ${shareUrl}`
+    ];
+
+    const block1 = [
+      '📱 KK Phone Rental | Concert Phone Rental',
+      `🎤 ${rawName}`,
+      ...priceBlock,
+      `${dateDisplayEn} ✅ Open`
     ].join('\n');
+    const block2 = hooks[idx];
+    const block3 = bodies[idx];
+    const block4 = [
+      ctas[idx],
+      '💙 Follow our X for free insurance & zero deposit',
+      '📱 On-site venue pickup & return + quick setup guide',
+      '☁️ Free 30-day Google Drive backup',
+      '🎁 40 THB off (new) / 100 THB off (returning with review)'
+    ].join('\n');
+    const block5 = hashtags.join(' ');
+    return [block1, block2, block3, block4, block5].join('\n\n');
   }
 
-  const pkgLines = formatOpenPackagePriceLines(event, normDate);
+  // Owner-locked 5-block Master Post Template (4 blank lines separating 5 blocks, no unit counts, no ticket-buying CTAs)
   const fallbackPriceLine = minPrice > 0
     ? `📸 เช่ามือถือถ่ายคอน เริ่ม ${minPrice.toLocaleString('en-US')}฿`
     : '📸 เช็กรุ่นและราคาว่างหน้าเว็บ';
   const priceBlock = pkgLines.length ? pkgLines : [fallbackPriceLine];
-  const joinedPkgs = pkgLines.join(' ');
-  const modelTag = /x\s*500/i.test(joinedPkgs)
-    ? '#VivoX500ProMax'
-    : (/x\s*300/i.test(joinedPkgs) ? '#VivoX300Pro' : '#เช่ามือถือถ่ายคอนเสิร์ต');
+  const eventHeaderLine = event.official_hashtag
+    ? `🎤 งาน #${String(event.official_hashtag).replace(/^#+/, '').trim()}`
+    : `🎤 งาน ${rawName}`;
 
   const hooks = [
-    'ดอยแค่ไหนก็ซูมชัดถึงหน้าเวที!',
-    'คิวยังว่าง ตั้งค่าถ่ายคอนให้ครบก่อนเข้างาน',
-    'เก็บโมเมนต์เมนคมชัดทุกช็อต ซูมไกลชัดเป๊ะ'
+    '✨ ซูมชัดทุกโมเมนต์จากทุกโซนที่นั่ง ไม่พลาดสักช็อตสำคัญ!',
+    '🔥 คิวว่างพร้อมออกงาน! ตั้งค่ากล้องถ่ายคอนเสิร์ตให้ครบพร้อมใช้งาน',
+    '📸 เก็บภาพและวิดีโอ 4K คมชัดทุกมุมเวที กลับไปดูซ้ำได้เต็มอิ่ม'
   ];
-  const shortHooks = [
-    'ซูมชัดถึงหน้าเวที!',
-    'คิวว่าง ตั้งค่าครบพร้อมถ่าย',
-    'เก็บทุกช็อตเมนคมชัด!'
+  const bodies = [
+    `เตรียมกล้องให้พร้อมสำหรับ ${rawName}${venueClean ? ` ที่ ${venueClean}` : ''} เลือกเช่ามือถือเรือธงพร้อมเลนส์ซูมไกล เก็บทุกโมเมนต์หน้าเวทีได้คมชัดทั้งภาพนิ่งและวิดีโอ`,
+    `ไปงาน ${rawName}${venueClean ? ` ที่ ${venueClean}` : ''} แบบไม่ต้องกังวลเรื่องแบตหรือเมมเต็ม รับเครื่องพร้อมชุดอุปกรณ์ครบเซ็ตที่หน้างานและมีทีมงานสอนใช้งานก่อนเข้าฮอลล์`,
+    `ใครมีแพลนไป ${rawName}${venueClean ? ` ที่ ${venueClean}` : ''} อยากได้รูปสวยๆ วิดีโอซูมชัดๆ เก็บไว้ดูยาวๆ หลังจบงาน แนะนำจองคิวล่วงหน้าได้เลยครับ`
+  ];
+  const ctas = [
+    `👉 เช็กแพ็กเกจและจองคิวงานนี้: ${shareUrl}`,
+    `👉 ดูราคาและจองเครื่องสำหรับงานนี้: ${shareUrl}`,
+    `👉 จองคิวรับเครื่องหน้างานได้ที่: ${shareUrl}`
   ];
 
-  const assembleTh = ({ titleMax = 48, venueMax = 28, tier = 'full' } = {}) => {
-    const vShort = clipText(event.venue || 'Bangkok', venueMax);
-    if (tier === 'minimal') {
-      return [
-        '📱 KK Phone Rental | #เช่ามือถือ',
-        `🎤 ${clipText(rawName, titleMax)} (${dateDisplay} ✅ ว่าง)`,
-        ...priceBlock.slice(0, 2),
-        shareUrl,
-        '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน·Drive30วัน'
-      ].join('\n');
-    }
-    if (tier === 'ultra_compact') {
-      return [
-        '📱 KK Phone Rental | #เช่ามือถือ',
-        `🎤 ${clipText(rawName, titleMax)}`,
-        ...priceBlock,
-        `${dateDisplay} ✅ ว่าง · ${vShort}`,
-        shortHooks[idx],
-        shareUrl,
-        '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน·Drive30วัน·ลด40/100'
-      ].join('\n');
-    }
-    const lines = [
-      '📱 KK Phone Rental | #เช่ามือถือ',
-      `🎤 ${clipText(rawName, titleMax)}`,
-      ...priceBlock,
-      `📅 ${dateDisplay} ✅ ว่าง · 📍 ${vShort}`,
-      hooks[idx],
-      `👉 จอง: ${shareUrl}`
-    ];
-    if (tier === 'full') {
-      lines.push(
-        '💙 ฟอล X ฟรีประกันเครื่อง·ไม่มีมัดจำ',
-        '📱 รับ–คืนหน้างาน · ☁️ Drive ฟรี 30 วัน',
-        '🎁 ลูกค้าใหม่ลด40 / ลูกค้าเก่ามีรีวิวลด100',
-        `#เช่ามือถือคอนเสิร์ต ${modelTag}`
-      );
-    } else {
-      lines.push(
-        '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน',
-        '☁️ Drive30วัน · 🎁 ใหม่ลด40/เก่าลด100'
-      );
-    }
-    return lines.join('\n');
-  };
-
-  for (const cfg of [
-    { titleMax: 48, venueMax: 28, tier: 'full' },
-    { titleMax: 34, venueMax: 22, tier: 'compact' },
-    { titleMax: 24, venueMax: 16, tier: 'ultra_compact' },
-    { titleMax: 16, venueMax: 12, tier: 'minimal' }
-  ]) {
-    const candidate = assembleTh(cfg);
-    if (estimateXWeightedLength(candidate) <= 280) return candidate;
-  }
-  return [
+  const block1 = [
     '📱 KK Phone Rental | #เช่ามือถือ',
-    `🎤 ${clipText(rawName, 18)} (${dateDisplay} ✅ ว่าง)`,
-    fallbackPriceLine,
-    shareUrl
+    eventHeaderLine,
+    ...priceBlock,
+    `${dateDisplayTh} ✅ ว่าง`
   ].join('\n');
+  const block2 = hooks[idx];
+  const block3 = bodies[idx];
+  const block4 = [
+    ctas[idx],
+    '💙 ฟอล X ร้าน ฟรีประกันเครื่องและไม่มีมัดจำ',
+    '📱 รับ–คืนมือถือหน้างาน พร้อมสอนใช้งาน',
+    '☁️ Google Drive ฟรี 30 วัน',
+    '🎁 ลูกค้าใหม่ลด40 / ลูกค้าเก่ามีรีวิวลด100'
+  ].join('\n');
+  const block5 = hashtags.join(' ');
+
+  return [block1, block2, block3, block4, block5].join('\n\n');
 }
 
 function buildWeeklyCalendarCaption(candidates = [], { lang = 'th', variantIndex = 0 } = {}) {
