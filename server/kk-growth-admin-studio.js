@@ -9,6 +9,7 @@
 const GrowthStore = require('./kk-growth-store');
 const GrowthBot = require('./kk-telegram-growth-bot');
 const XPublisher = require('./kk-x-publisher');
+const { createReceiptGuard } = require('./kk-buffer-publisher');
 const XOAuth = require('./kk-x-oauth');
 const XTokenStore = require('./kk-x-token-store');
 const PromoCard = require('./kk-promo-card-renderer');
@@ -48,6 +49,7 @@ function safeVariant(v) {
 }
 
 function isItemActivelyLocked(item, nowMs = Date.now()) {
+  if (item && item.meta && item.meta.buffer_reconciliation_required === true) return true;
   if (!item || !item.meta || !text(item.meta.executing_lock)) return false;
   const lockedAtMs = Date.parse(text(item.meta.executing_locked_at));
   if (!Number.isFinite(lockedAtMs)) return true;
@@ -234,6 +236,7 @@ async function readPauseStateFailClosed(store) {
 }
 
 async function claimExecution(store, item, allowedStatuses, lifecycleState) {
+  if (item && item.meta && item.meta.buffer_reconciliation_required === true) return null;
   if (store && typeof store.claimForExecution === 'function') {
     return store.claimForExecution(item.id, allowedStatuses, {
       lifecycle_state: lifecycleState,
@@ -699,6 +702,7 @@ async function handleAdminAction(payload = {}, options = {}) {
       });
     }
 
+    const receiptGuard = createReceiptGuard(store, claimed, env);
     let pub;
     let captionToPost = captionToCheck;
     try {
@@ -730,10 +734,10 @@ async function handleAdminAction(payload = {}, options = {}) {
             fetchImpl
           });
 
-      pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl });
+      pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl, ...receiptGuard.hooks });
     } catch (err) {
       const errMsg = text(err && err.message).slice(0, 240);
-      const isOAuthErr = /oauth|refresh|401|unauthorized|token/i.test(errMsg);
+      const isOAuthErr = !env.BUFFER_API_KEY && /oauth|refresh|401|unauthorized|token/i.test(errMsg);
       let saved = null;
       try {
         saved = await store.updateById(existing.id, {
@@ -741,7 +745,8 @@ async function handleAdminAction(payload = {}, options = {}) {
           error_message: errMsg,
           meta: withMetaPatch(claimed.meta, 'ADMIN_STUDIO_X_PUBLISH_FAILED', {
             executing_lock: null,
-            lifecycle_state: 'FAILED'
+            lifecycle_state: 'FAILED',
+            ...receiptGuard.failureMeta(err)
           }, { actor: 'admin_web_studio' })
         });
       } catch (_) {
@@ -764,6 +769,7 @@ async function handleAdminAction(payload = {}, options = {}) {
         executing_lock: null,
         lifecycle_state: 'COMPLETED',
         media_attached: Boolean(pub.media_attached),
+        ...receiptGuard.successMeta(pub),
         conflict_code: null,
         conflict_reason: null
       }, { actor: 'admin_web_studio', post_id: pub.post_id })
