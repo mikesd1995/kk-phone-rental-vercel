@@ -1866,4 +1866,70 @@ test('AG-30 Codex review — GAS auth contract (apiKey), createEvent fails close
   }).catch(() => null);
   assert.equal(cancelled, true, 'oversized stream must be cancelled');
   assert.ok(!oversized || oversized.source !== 'remote');
+
+  // Rejected responses (bad MIME / oversized Content-Length / redirect hop) cancel their body and abort the request
+  const signals = [];
+  let bodyCancels = 0;
+  const mkBody = () => ({ getReader() { return { read: async () => ({ done: true }), cancel: async () => {} }; }, cancel: async () => { bodyCancels++; } });
+  await PromoCard.loadPosterBuffer({
+    posterUrl: 'https://reject.example.com/p.jpg',
+    fetchImpl: async (url, init) => {
+      signals.push(init && init.signal);
+      if (String(url).includes('reject.example.com/p.jpg')) {
+        return { ok: false, status: 302, headers: { get: k => (k.toLowerCase() === 'location' ? 'https://reject.example.com/html' : '') }, body: mkBody() };
+      }
+      if (String(url).includes('reject.example.com/html')) {
+        return { ok: true, status: 200, headers: { get: k => (k.toLowerCase() === 'content-type' ? 'text/html' : '') }, body: mkBody() };
+      }
+      return { ok: true, status: 200, headers: { get: k => (k.toLowerCase() === 'content-length' ? String(50 * 1024 * 1024) : (k.toLowerCase() === 'content-type' ? 'image/jpeg' : '')) }, body: mkBody() };
+    }
+  }).catch(() => null);
+  assert.ok(bodyCancels >= 2, 'redirect + rejected bodies must be cancelled');
+  assert.ok(signals.length > 0 && signals.every(s => s && s.aborted === true), 'every request signal must be aborted after the attempt');
+
+  // Stalled body is aborted by the deadline (simulated via signal) rather than hanging
+  const stalled = await PromoCard.loadPosterBuffer({
+    posterUrl: 'https://stall.example.com/p.jpg',
+    fetchImpl: async (_url, init) => ({
+      ok: true,
+      status: 200,
+      headers: { get: k => (k.toLowerCase() === 'content-type' ? 'image/jpeg' : '') },
+      body: {
+        getReader() {
+          return {
+            read: () => new Promise((_, reject) => {
+              init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+              setTimeout(() => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), 5);
+            }),
+            cancel: async () => {}
+          };
+        }
+      }
+    })
+  }).catch(() => null);
+  assert.ok(!stalled || stalled.source !== 'remote');
+
+  // s:approve UNCONFIRMED: lifecycle UNCONFIRMED, no success receipt, duplicate callback fenced
+  const storeU = makeMemoryStore();
+  const itemU = await storeU.upsertItem({
+    kind: 'scan_event', dedupe_key: 'scan:ag30-unconfirmed', event_name: 'UNCONFIRMED SHOW', event_date: '2027-03-08',
+    venue: 'Union Hall', poster_url: '', status: 'pending', meta: {}
+  });
+  const tgU = makeFakeTg();
+  let createCalls = 0;
+  const cb = id => ({ callback_query: { id, data: `s:approve:${itemU.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 601 } } });
+  const opts = {
+    env: Object.assign({ KK_TELEGRAM_BOT_TOKEN: '123456:synthetic-token', KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, env),
+    store: storeU, tg: tgU, now: NOW_BKK,
+    fetchImpl: async () => { createCalls++; return { ok: true, status: 200, json: async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); } }; }
+  };
+  const resU = await GrowthBot.handleTelegramUpdate(cb('cq-u1'), opts);
+  assert.equal(resU.action, 's:approve_unconfirmed');
+  const afterU = await storeU.getById(itemU.id);
+  assert.equal(afterU.meta.lifecycle_state, 'UNCONFIRMED');
+  assert.ok(!tgU.log.some(m => /อนุมัติขึ้นหน้าเว็บเรียบร้อย/.test(m.text || '')), 'no success receipt when unconfirmed');
+  assert.ok(tgU.log.some(m => /ยังยืนยันผลไม่ได้/.test(m.text || '')));
+  const resU2 = await GrowthBot.handleTelegramUpdate(cb('cq-u2'), opts);
+  assert.notEqual(resU2.action, 's:approve');
+  assert.equal(createCalls, 1, 'duplicate callback must not re-send createEvent');
 });

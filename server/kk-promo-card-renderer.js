@@ -407,17 +407,20 @@ async function fetchRemotePosterBuffer(url, fetchImpl = fetch) {
       });
       if (r && [301, 302, 303, 307, 308].includes(r.status)) {
         const loc = r.headers && typeof r.headers.get === 'function' ? r.headers.get('location') : '';
+        discardBody(r);
         if (!loc) { r = null; break; }
         currentUrl = new URL(loc, currentUrl).toString();
+        r = null;
         continue;
       }
       break;
     }
-    if (!r || !r.ok || (r.url && !isSafeExternalPosterUrl(r.url))) return null;
+    if (!r) return null;
+    if (!r.ok || (r.url && !isSafeExternalPosterUrl(r.url))) { discardBody(r); return null; }
     const headerMime = String(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-type') : '').split(';')[0].trim().toLowerCase();
-    if (headerMime && !ALLOWED_IMAGE_MIME.has(headerMime) && headerMime !== 'application/octet-stream') return null;
+    if (headerMime && !ALLOWED_IMAGE_MIME.has(headerMime) && headerMime !== 'application/octet-stream') { discardBody(r); return null; }
     const declaredLen = Number(r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-length') : 0);
-    if (Number.isFinite(declaredLen) && declaredLen > MAX_POSTER_BYTES) return null;
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_POSTER_BYTES) { discardBody(r); return null; }
     // Body is read while the abort deadline is still armed, with a hard byte cap (handles chunked/no-length bodies).
     const buf = await readBodyCapped(r, MAX_POSTER_BYTES);
     if (!buf || buf.length < MIN_POSTER_BYTES || buf.length > MAX_POSTER_BYTES) return null;
@@ -432,7 +435,19 @@ async function fetchRemotePosterBuffer(url, fetchImpl = fetch) {
     return null;
   } finally {
     clearTimeout(timer);
+    // Close any request/body still in flight (no-op once the body has been fully consumed).
+    try { controller.abort(); } catch (_) {}
   }
+}
+
+function discardBody(r) {
+  try {
+    const body = r && r.body;
+    if (body && typeof body.cancel === 'function') {
+      const p = body.cancel();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  } catch (_) {}
 }
 
 async function readBodyCapped(r, maxBytes) {
@@ -453,6 +468,12 @@ async function readBodyCapped(r, maxBytes) {
     }
     return Buffer.concat(chunks, total);
   }
+  // Native fetch Responses always expose a streaming body; a native Response without one is unexpected -> fail closed.
+  if (typeof Response === 'function' && r instanceof Response) return null;
+  // Injected (non-native) fetch implementations without streams: only accept a declared, in-cap length when present.
+  const declared = Number(r && r.headers && typeof r.headers.get === 'function' ? r.headers.get('content-length') : NaN);
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (!r || typeof r.arrayBuffer !== 'function') return null;
   const buf = Buffer.from(await r.arrayBuffer());
   return buf.length > maxBytes ? null : buf;
 }
