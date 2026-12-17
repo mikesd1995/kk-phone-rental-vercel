@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const AlertHub = require('./kk-agent-alert-hub');
 const PromoCard = require('./kk-promo-card-renderer');
 const XPublisher = require('./kk-x-publisher');
+const { createReceiptGuard } = require('./kk-buffer-publisher');
 const XTokenStore = require('./kk-x-token-store');
 const GrowthStore = require('./kk-growth-store');
 const CorePrivacy = require('./core-sheet-private-reader');
@@ -92,6 +93,7 @@ function withMetaPatch(existingMeta, eventName, patch = {}) {
 }
 
 function isItemActivelyLocked(item) {
+  if (item && item.meta && item.meta.buffer_reconciliation_required === true) return true;
   const lock = text(item && item.meta && item.meta.executing_lock);
   if (!lock) return false;
   const lockedAtMs = Date.parse(text(item && item.meta && item.meta.executing_locked_at));
@@ -108,7 +110,7 @@ async function checkSystemPaused(store, { failClosed = false } = {}) {
 }
 
 async function claimItemExecution(store, item, allowedStatuses = ['pending', 'scheduled'], lifecycleState = 'EXECUTING') {
-  if (!item || !item.id) return null;
+  if (!item || !item.id || (item.meta && item.meta.buffer_reconciliation_required === true)) return null;
   if (store && typeof store.claimForExecution === 'function') {
     return store.claimForExecution(item.id, allowedStatuses, { lifecycle_state: lifecycleState });
   }
@@ -1184,7 +1186,7 @@ async function sendOwnerStatusReport({ chatId, store, tg, checkXFn, env, fetchIm
     `• โหมดทำงานอัตโนมัติ: ${pauseState.paused ? '⏸️ PAUSED (หยุดชั่วคราวโดยเจ้าของ)' : '🟢 ACTIVE (ปกติ)'}`,
     `• Telegram Bot: ✅ เชื่อมต่อแล้ว`,
     `• Durable Queue (Supabase): ${queueOk ? '✅ พร้อมใช้งาน' : `❌ ขัดข้อง (${queueErr})`}`,
-    `• X API (@KK_PhoneRental): ${xStatus.ok ? `✅ พร้อมโพสต์ (@${xStatus.username})` : `⚠️ ${xStatus.code || 'ยังไม่พร้อม'}`}`,
+    `• ${env.BUFFER_API_KEY ? 'Buffer → X' : 'X API'} (@KK_PhoneRental): ${xStatus.ok ? `✅ พร้อมโพสต์ (@${xStatus.username})` : `⚠️ ${xStatus.code || 'ยังไม่พร้อม'}`}`,
     `• คิวรอโพสต์ X เวลาทอง: ${scheduled.length} รายการ`,
     `• งานใหม่รออนุมัติขึ้นเว็บ: ${pendingScans.length} งาน${unsentCount ? ` (รอส่งการ์ด ${unsentCount})` : ''}`
   ];
@@ -1772,9 +1774,9 @@ async function handleTelegramUpdate(update, options = {}) {
     if (data === 'menu:xstatus') {
       const st = await checkXFn({ env, fetchImpl });
       const msg = st.ok
-        ? `✅ X OAuth Token ปกติพร้อมโพสต์!\nบัญชี: @${st.username} (${st.name})${st.source ? `\nแหล่งเก็บ: ${st.source}` : ''}${st.scope ? `\nสิทธิ์: ${st.scope}` : ''}`
-        : `⚠️ X OAuth Token ยังไม่พร้อม: ${st.code}\nรายละเอียด: ${st.error}\n\nกดปุ่มด้านล่างเพื่อเชื่อมต่อบัญชี X ใหม่ (1 คลิก):`;
-      await tg.sendMessage(chatId, msg, st.ok ? menuKeyboard() : xAuthKeyboard(env, now));
+        ? `✅ ${env.BUFFER_API_KEY ? 'Buffer' : 'X OAuth Token'} พร้อมโพสต์!\nบัญชี: @${st.username} (${st.name})${st.source ? `\nแหล่งเก็บ: ${st.source}` : ''}${st.scope ? `\nสิทธิ์: ${st.scope}` : ''}`
+        : `⚠️ ${env.BUFFER_API_KEY ? 'Buffer' : 'X OAuth Token'} ยังไม่พร้อม: ${st.code}\nรายละเอียด: ${st.error}${env.BUFFER_API_KEY ? '\nตรวจสอบ Buffer API key และ X channel' : '\n\nกดปุ่มด้านล่างเพื่อเชื่อมต่อบัญชี X ใหม่ (1 คลิก):'}`;
+      await tg.sendMessage(chatId, msg, st.ok || env.BUFFER_API_KEY ? menuKeyboard() : xAuthKeyboard(env, now));
       return { ok: true, action: 'menu:xstatus', x_ok: st.ok };
     }
 
@@ -1954,6 +1956,7 @@ async function handleTelegramUpdate(update, options = {}) {
         return { ok: false, action: 'p:revalidation_conflict', code: recheck.code };
       }
 
+      const receiptGuard = createReceiptGuard(store, claimed, env);
       try {
         const isCalendar = Boolean(item.meta && item.meta.card_type === 'weekly_calendar');
         const liveCand = recheck.live || null;
@@ -1984,7 +1987,7 @@ async function handleTelegramUpdate(update, options = {}) {
               env,
               fetchImpl
             });
-        const pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl });
+        const pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl, ...receiptGuard.hooks });
         // Persist provider receipt IMMEDIATELY before sending Telegram notification so retries can never double-post.
         await store.updateById(item.id, {
           status: 'published',
@@ -1995,14 +1998,15 @@ async function handleTelegramUpdate(update, options = {}) {
           meta: withMetaPatch(claimed.meta, 'X_PUBLISHED_VERIFIED', {
             executing_lock: null,
             lifecycle_state: 'COMPLETED',
-            media_attached: Boolean(pub.media_attached)
+            media_attached: Boolean(pub.media_attached),
+            ...receiptGuard.successMeta(pub)
           })
         });
         if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
         const mediaNote = pub.media_attached
-          ? '🖼️ แนบรูป Promo Card 1080×1350 สำเร็จ'
+          ? '🖼️ แนบรูป Promo Card สำเร็จ'
           : '🔗 แสดงภาพโปสเตอร์ผ่านการ์ด OG ลิงก์ /event/... (บัญชี X ยังไม่เปิดสิทธิ์ media.write)';
-        await tg.sendMessage(chatId, `🚀 โพสต์ลง X (@KK_PhoneRental) สำเร็จแล้ว!\n${mediaNote}\n🔗 ${pub.post_url}`, menuKeyboard());
+        await tg.sendMessage(chatId, `🚀 โพสต์ลง X (@KK_PhoneRental) สำเร็จแล้ว!\n${mediaNote}\n🔗 ${pub.post_url}`, menuKeyboard()).catch(() => {});
         return { ok: true, action: 'p:post', post_id: pub.post_id, post_url: pub.post_url, media_attached: pub.media_attached };
       } catch (err) {
         const errMsg = text(err && err.message).slice(0, 240);
@@ -2011,10 +2015,11 @@ async function handleTelegramUpdate(update, options = {}) {
           error_message: errMsg,
           meta: withMetaPatch(claimed.meta, 'X_PUBLISH_FAILED', {
             executing_lock: null,
-            lifecycle_state: 'FAILED'
+            lifecycle_state: 'FAILED',
+            ...receiptGuard.failureMeta(err)
           })
         });
-        const isOAuthErr = /oauth|refresh|401|unauthorized|token/i.test(errMsg);
+        const isOAuthErr = !env.BUFFER_API_KEY && /oauth|refresh|401|unauthorized|token/i.test(errMsg);
         await tg.sendMessage(
           chatId,
           `❌ โพสต์ลง X ไม่สำเร็จ: ${errMsg.slice(0, 220)}${isOAuthErr ? '\n\nกดปุ่มด้านล่างเพื่อต่ออายุ X Token ใหม่ใน 1 คลิก แล้วกดโพสต์ซ้ำได้เลยครับ:' : ''}`,
@@ -2518,9 +2523,9 @@ async function handleTelegramUpdate(update, options = {}) {
   if (cmd === '/xstatus') {
     const st = await checkXFn({ env, fetchImpl });
     const reply = st.ok
-      ? `✅ X OAuth Token ปกติพร้อมโพสต์!\nบัญชี: @${st.username} (${st.name})${st.source ? `\nแหล่งเก็บ: ${st.source}` : ''}${st.scope ? `\nสิทธิ์: ${st.scope}` : ''}`
-      : `⚠️ X OAuth Token ยังไม่พร้อม: ${st.code}\nรายละเอียด: ${st.error}\n\nกดปุ่มด้านล่างเพื่อเชื่อมต่อบัญชี X ใหม่ (1 คลิก):`;
-    await tg.sendMessage(chatId, reply, st.ok ? menuKeyboard() : xAuthKeyboard(env, now));
+      ? `✅ ${env.BUFFER_API_KEY ? 'Buffer' : 'X OAuth Token'} พร้อมโพสต์!\nบัญชี: @${st.username} (${st.name})${st.source ? `\nแหล่งเก็บ: ${st.source}` : ''}${st.scope ? `\nสิทธิ์: ${st.scope}` : ''}`
+      : `⚠️ ${env.BUFFER_API_KEY ? 'Buffer' : 'X OAuth Token'} ยังไม่พร้อม: ${st.code}\nรายละเอียด: ${st.error}${env.BUFFER_API_KEY ? '\nตรวจสอบ Buffer API key และ X channel' : '\n\nกดปุ่มด้านล่างเพื่อเชื่อมต่อบัญชี X ใหม่ (1 คลิก):'}`;
+    await tg.sendMessage(chatId, reply, st.ok || env.BUFFER_API_KEY ? menuKeyboard() : xAuthKeyboard(env, now));
     return { ok: true, action: 'cmd:xstatus', x_ok: st.ok };
   }
   if (cmd === '/queue' || cmd === '/approvals' || nlIntent === 'queue') {
@@ -2802,6 +2807,7 @@ async function handleCronTask(payload = {}, options = {}) {
         continue;
       }
 
+      const receiptGuard = createReceiptGuard(store, claimed, env);
       try {
         const isCalendar = Boolean(item.meta && item.meta.card_type === 'weekly_calendar');
         const liveCand = recheck.live || null;
@@ -2832,7 +2838,7 @@ async function handleCronTask(payload = {}, options = {}) {
               env,
               fetchImpl
             });
-        const pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl });
+        const pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl, ...receiptGuard.hooks });
         await store.updateById(item.id, {
           status: 'published',
           caption_text: captionToPost,
@@ -2842,7 +2848,8 @@ async function handleCronTask(payload = {}, options = {}) {
           meta: withMetaPatch(claimed.meta, 'SCHEDULED_X_PUBLISHED', {
             executing_lock: null,
             lifecycle_state: 'COMPLETED',
-            media_attached: Boolean(pub.media_attached)
+            media_attached: Boolean(pub.media_attached),
+            ...receiptGuard.successMeta(pub)
           })
         });
         await tg.sendMessage(
@@ -2857,7 +2864,8 @@ async function handleCronTask(payload = {}, options = {}) {
           error_message: errMsg,
           meta: withMetaPatch(claimed.meta, 'SCHEDULED_X_PUBLISH_FAILED', {
             executing_lock: null,
-            lifecycle_state: 'FAILED'
+            lifecycle_state: 'FAILED',
+            ...receiptGuard.failureMeta(err)
           })
         });
         await tg.sendMessage(
