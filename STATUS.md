@@ -12,9 +12,9 @@ Read before starting; overwrite stale lines at end of every task (keep `< 50` li
 | Private Ticket Resell internal tooling (strictly non-storefront) | Codex / Antigravity | `private/ticket-resell-<date>` | `BACKLOG` | 0% | Follow `kk-ticket-resell-private`; keep out of public routes/bundles |
 
 ## Buffer X publisher — 2026-12-18 (isolated change)
-- Branch `fix/buffer-x-publisher-20261218`; base `aeec99f49c0ab80bba8c8dc181c42c261d81bfa2`; implementation + mock tests committed. Release **HOLD** until exact-head Node 24 CI, independent review and runtime configuration checks.
+- Branch `fix/buffer-x-publisher-20261218`; base `aeec99f49c0ab80bba8c8dc181c42c261d81bfa2`; implementation + mock tests committed. Owner authorized merge after tests; exact-head verification evidence in PR #906.
 - Buffer `shareNow` + binary PNG upload (assets:write), cached channel discovery/override, no new API routes or npm dependencies; direct X fallback only without key. Manual/scheduled/Admin approval gates retained; unconfirmed mutation fenced pending manual reconciliation; no live post attempted.
-- Next: confirm Node 24 syntax + targeted/full regression; check key scopes and connected X channel without publishing. Preserve approved artwork dimensions (renderer currently varies by template; 1254-square not verified).
+- Prior head `410afb7` passed Node 24 syntax (595 files), Buffer tests (7/7), targeted regression and full regression (3371 + 29 poster ACL); Vercel verification build deliberately stopped before deployment after restoring Git-only test inputs. Production Buffer key/channel env metadata and connected unlocked @KK_PhoneRental verified read-only; live key scopes and publishing not yet exercised. Final head adds 1254×1254 default Canva poster + regression; rerun exact-head checks before merge. Alternative editorial/weekly layouts retain their aspect ratio.
 
 ## Latest Session Handoff (V6.2 Compliant)
 - **Agent**: Antigravity (Session `d879d7e1-599b-4e01-adec-ed23c0918375`) · **Zero Additional Cost (`฿0`)** · **Vercel `api/*.js`: `10/12`**
