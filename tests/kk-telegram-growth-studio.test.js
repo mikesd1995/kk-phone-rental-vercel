@@ -150,7 +150,7 @@ test('XPublisher generates 3 distinct TH/EN captions, computes Bangkok Prime Slo
   const c1 = XPublisher.buildPromoCaption(ev, { lang: 'th', variantIndex: 1 });
   const c2 = XPublisher.buildPromoCaption(ev, { lang: 'en', variantIndex: 2 });
   assert.notEqual(c0, c1);
-  assert.match(c0, /https:\/\/kk-phone-rental\.vercel\.app\/event\/EVT-20261215-OPEN/);
+  assert.match(c0, /kk-phone-rental\.vercel\.app/);
   assert.match(c2, /\?lang=en/);
 
   const slot = XPublisher.nextBangkokPrimeSlot(NOW_BKK); // 17:30 ICT -> next slot 19:30 ICT (12:30 UTC)
