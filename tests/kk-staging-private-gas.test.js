@@ -21,9 +21,9 @@ const pkgHeaders = ['package_id','event_id','package_type','model_group','model_
   'web_note','raw_available_count','use_case'];
 const eventRows = [
   eventHeaders,
-  ['EVT-20261218-SYNTHETIC-01','STAGING MOCK EVENT ALPHA','18/12/2026','SANDBOX TEST HALL','',
+  ['EVT-20261218-SYNTHETIC-01','STAGING MOCK EVENT ALPHA','18/12/2099','SANDBOX TEST HALL','',
     'SYNTHETIC ONLY — NOT REAL','2','1','เปิดจอง','show','SYNTHETIC — DO NOT SEND'],
-  ['EVT-20261219-SYNTHETIC-02','STAGING MOCK EVENT BETA','19/12/2026','SANDBOX TEST HALL','',
+  ['EVT-20261219-SYNTHETIC-02','STAGING MOCK EVENT BETA','19/12/2099','SANDBOX TEST HALL','',
     'SYNTHETIC ONLY — NOT REAL','0','0','เต็ม','hide','SYNTHETIC — DO NOT SEND']
 ];
 const packageRows = [
