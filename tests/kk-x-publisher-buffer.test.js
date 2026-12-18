@@ -143,7 +143,7 @@ test('publishToX via Buffer surfaces MutationError clearly', async () => {
   );
 });
 
-test('buildPromoCaption matches 18_X_Post_Queue 5-block template (short domain, artist hook/CTA, venue hashtags, <= 1024 chars)', () => {
+test('buildPromoCaption matches 18_X_Post_Queue 4-block Gold-Standard template (short domain, artist hook/CTA, 3-5 hashtags, <= 1024 chars)', () => {
   const disturbed = {
     event_id: 'EVT-20270516-DISTURBED-THE-SICKNESS-THE-G',
     event_name: 'Disturbed - The Sickness & the Greatest Hits',
@@ -162,13 +162,16 @@ test('buildPromoCaption matches 18_X_Post_Queue 5-block template (short domain, 
   const en0 = XPublisher.buildPromoCaption(disturbed, { lang: 'en', variantIndex: 0 });
 
   assert.notEqual(th0, th1);
-  assert.equal(th0.split('\n\n').length, 5);
-  assert.equal(en0.split('\n\n').length, 5);
+  assert.equal(th0.split('\n\n').length, 4);
+  assert.equal(en0.split('\n\n').length, 4);
   assert.ok(th0.length <= 1024, `Expected <= 1024 chars, got ${th0.length}`);
   assert.doesNotMatch(th0, /X300/i);
   assert.doesNotMatch(th0, /\/event\/EVT-/);
   assert.match(th0, /kk-phone-rental\.vercel\.app/);
-  assert.match(th0, /🎤 งาน Disturbed - The Sickness & the Greatest Hits/);
+  assert.match(th0, /📱 KK Phone Rental \| #เช่ามือถือ/);
+  assert.match(th0, /✨ งาน #DisturbedInBKK/);
+  const tailHashtags = (th0.split('\n\n')[3] || '').match(/#[^\s#]+/g) || [];
+  assert.ok(tailHashtags.length >= 3 && tailHashtags.length <= 5, `Expected 3-5 anti-spam tail hashtags, got ${tailHashtags.length}`);
   assert.match(th0, /16 พ\.ค\. ✅ ว่าง/);
   assert.match(th0, /vivo X500 Pro Max 890฿/);
   assert.match(th0, /\+200mm 1,090฿ \| \+400mm 1,390฿/);
