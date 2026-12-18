@@ -57,7 +57,38 @@ tbody tr:hover td{background:#f5f9ff}
   :root[data-admin-theme="dark"] .tablewrap th:last-child{background:#0b1a2e}
 }
 @media(prefers-color-scheme:dark){
-  :root:not([data-admin-theme="light"]){color-scheme:dark;color:#e2e8f0;background:#071426}
-  :root:not([data-admin-theme="light"]) .top p,:root:not([data-admin-theme="light"]) .kpi span,:root:not([data-admin-theme="light"]) .paneltop small,:root:not([data-admin-theme="light"]) .muted,:root:not([data-admin-theme="light"]) .tiny,:root:not([data-admin-theme="light"]) .filters label,:root:not([data-admin-theme="light"]) .plan-card small,:root:not([data-admin-theme="light"]) footer{color:#94a3b8}
-  :root:not([data-admin-theme="light"]) .btn,:root:not([data-admin-theme="light"]) .tab,:root:not([data-admin-theme="light"]) .kpi,:root:not([data-admin-theme="light"]) .panel{background:#0f2138;border-color:#1e3a5f;color:#e2e8f0}
+  :root:not([data-admin-theme="light"]){color-scheme:dark;color:#f5f5f3;background:#07080a}
+  :root:not([data-admin-theme="light"]) .top p,:root:not([data-admin-theme="light"]) .kpi span,:root:not([data-admin-theme="light"]) .paneltop small,:root:not([data-admin-theme="light"]) .muted,:root:not([data-admin-theme="light"]) .tiny,:root:not([data-admin-theme="light"]) .filters label,:root:not([data-admin-theme="light"]) .plan-card small,:root:not([data-admin-theme="light"]) footer{color:#a0a6b3}
+  :root:not([data-admin-theme="light"]) .btn,:root:not([data-admin-theme="light"]) .tab,:root:not([data-admin-theme="light"]) .kpi,:root:not([data-admin-theme="light"]) .panel{background:#101217;border-color:#252a36;color:#f5f5f3}
+}
+
+/* Wave 9: Unified Nocturne Obsidian & Gallery Alabaster (Operations Audit) */
+:root,:root[data-admin-theme="light"]{color:#0d0f14;background:#f6f5f1}
+:root[data-admin-theme="light"] .eyebrow{color:#7c5e2a}
+:root[data-admin-theme="light"] .pill{background:#f5efe3;border-color:rgba(124,94,42,.28);color:#6b4f1f}
+:root[data-admin-theme="light"] .kpi,:root[data-admin-theme="light"] .panel,:root[data-admin-theme="light"] .cal-day,:root[data-admin-theme="light"] .qa-box,:root[data-admin-theme="light"] .plan-card{background:#ffffff;border-color:rgba(13,15,20,.11);box-shadow:0 1px 2px rgba(13,15,20,.04),0 8px 24px rgba(13,15,20,.03)}
+:root[data-admin-theme="light"] .btn,:root[data-admin-theme="light"] .tab,:root[data-admin-theme="light"] .mini-btn{background:#ffffff;border-color:rgba(13,15,20,.16);color:#0d0f14}
+:root[data-admin-theme="light"] .btn.primary,:root[data-admin-theme="light"] .tab.active{background:#0d0f14;border-color:#0d0f14;color:#ffffff}
+:root[data-admin-theme="light"] th{background:#f0eee8;color:#5a606d;border-bottom-color:rgba(13,15,20,.12)}
+:root[data-admin-theme="light"] tbody tr:hover td{background:#f6f4ee}
+:root[data-admin-theme="light"] .state{background:#f5efe3;color:#6b4f1f}
+:root[data-admin-theme="light"] .qa-box button{color:#7c5e2a}
+:root[data-admin-theme="dark"]{color-scheme:dark;color:#f5f5f3;background:#07080a}
+:root[data-admin-theme="dark"] .top p,:root[data-admin-theme="dark"] .kpi span,:root[data-admin-theme="dark"] .paneltop small,:root[data-admin-theme="dark"] .muted,:root[data-admin-theme="dark"] .tiny,:root[data-admin-theme="dark"] .filters label,:root[data-admin-theme="dark"] .plan-card small,:root[data-admin-theme="dark"] .admin-theme-control,:root[data-admin-theme="dark"] footer{color:#a0a6b3}
+:root[data-admin-theme="dark"] .eyebrow{color:#dec392}
+:root[data-admin-theme="dark"] .pill,:root[data-admin-theme="dark"] .state{background:rgba(222,195,146,.12);border-color:rgba(222,195,146,.28);color:#dec392}
+:root[data-admin-theme="dark"] .btn,:root[data-admin-theme="dark"] .tab,:root[data-admin-theme="dark"] .kpi,:root[data-admin-theme="dark"] .panel,:root[data-admin-theme="dark"] .cal-day,:root[data-admin-theme="dark"] .qa-box,:root[data-admin-theme="dark"] .plan-card{background:#101217;border-color:#252a36;color:#f5f5f3;box-shadow:none}
+:root[data-admin-theme="dark"] .btn.primary,:root[data-admin-theme="dark"] .tab.active{background:#f5f5f3;border-color:#f5f5f3;color:#080a0d}
+:root[data-admin-theme="dark"] .filters input,:root[data-admin-theme="dark"] .filters select,:root[data-admin-theme="dark"] .admin-theme-control select{background:#0b0d12;border-color:#2c3240;color:#f5f5f3}
+:root[data-admin-theme="dark"] th{background:#161922;color:#c5cbd6;border-bottom-color:#252a36}
+:root[data-admin-theme="dark"] td{border-bottom-color:#1d212c}
+:root[data-admin-theme="dark"] tbody tr:hover td{background:#1a1e29}
+:root[data-admin-theme="dark"] .mini-btn,:root[data-admin-theme="dark"] .cal-day button{background:#161922;border-color:#2c3240;color:#dec392}
+:root[data-admin-theme="dark"] .qa-box button{color:#dec392}
+:root[data-admin-theme="dark"] #detailBody img{background:#0b0d12}
+:root[data-admin-theme="dark"] :is(.btn,.tab,.mini-btn,.filters input,.filters select,.cal-day button,.qa-box button,.admin-theme-control select):focus-visible{outline:2px solid #dec392}
+:root[data-admin-theme="light"] :is(.btn,.tab,.mini-btn,.filters input,.filters select,.cal-day button,.qa-box button,.admin-theme-control select):focus-visible{outline:2px solid #7c5e2a}
+@media(max-width:900px){
+  :root[data-admin-theme="dark"] .tablewrap td:last-child{background:#101217;box-shadow:-6px 0 9px rgba(0,0,0,.5)}
+  :root[data-admin-theme="dark"] .tablewrap th:last-child{background:#161922}
 }

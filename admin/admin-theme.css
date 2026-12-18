@@ -210,6 +210,250 @@
   :root[data-admin-theme] :is(td,#actionTable td,#eventsTable td,#bookingsTable td){font-size:13.5px!important}
 }
 
+/* ==========================================================================
+   Wave 9: Unified Nocturne Obsidian & Gallery Alabaster (Admin CRM + Analytics)
+   Matches Storefront, Customer Portal, Event Share & Admin Login luxury tokens.
+   Zero layout break; preserves AG-28 typography, 44px targets & A4 print sheet.
+   ========================================================================== */
+:root[data-admin-theme="light"]{
+  --kk-aw-bg:#f6f5f1;
+  --kk-aw-surface:#ffffff;
+  --kk-aw-surface-2:#f0eee8;
+  --kk-aw-surface-hover:#ece9e0;
+  --kk-aw-line:rgba(13,15,20,.11);
+  --kk-aw-line-strong:rgba(13,15,20,.18);
+  --kk-aw-ink:#0d0f14;
+  --kk-aw-muted:#5a606d;
+  --kk-aw-champagne:#7c5e2a;
+  --kk-aw-champagne-soft:#f5efe3;
+  --kk-aw-cta-bg:#0d0f14;
+  --kk-aw-cta-ink:#ffffff;
+  --bg:var(--kk-aw-bg);
+  --panel:var(--kk-aw-surface);
+  --panel-soft:var(--kk-aw-surface-2);
+  --card:var(--kk-aw-surface);
+  --ink:var(--kk-aw-ink);
+  --muted:var(--kk-aw-muted);
+  --line:var(--kk-aw-line);
+  --line-strong:var(--kk-aw-line-strong);
+  --soft:var(--kk-aw-surface-2);
+  --brand-soft:var(--kk-aw-champagne-soft);
+  --brand-dark:var(--kk-aw-champagne);
+  --blue:var(--kk-aw-cta-bg);
+  --blue2:var(--kk-aw-champagne);
+  --ux3-bg:var(--kk-aw-bg);
+  --ux3-surface:var(--kk-aw-surface);
+  --ux3-surface-soft:var(--kk-aw-surface-2);
+  --ux3-ink:var(--kk-aw-ink);
+  --ux3-muted:var(--kk-aw-muted);
+  --ux3-line:var(--kk-aw-line);
+  --ux31-ink:var(--kk-aw-ink);
+  --ux31-muted:var(--kk-aw-muted);
+  --ux31-line:var(--kk-aw-line);
+  --ux31-soft:var(--kk-aw-surface-2);
+  --ux4-bg:var(--kk-aw-bg);
+  --ux4-surface:var(--kk-aw-surface);
+  --ux4-line:var(--kk-aw-line);
+  --ux4-ink:var(--kk-aw-ink);
+  --ux4-muted:var(--kk-aw-muted);
+}
+:root[data-admin-theme="light"] :is(body,.shell,main){
+  background:var(--kk-aw-bg)!important;
+  color:var(--kk-aw-ink)!important;
+}
+:root[data-admin-theme="light"] :is(.topbar,.card,.pro-hero,.quickbar,.login-card,.kpi,.hero,.snapshot>div){
+  background:var(--kk-aw-surface)!important;
+  border-color:var(--kk-aw-line)!important;
+  box-shadow:0 1px 2px rgba(13,15,20,.04),0 8px 24px rgba(13,15,20,.03)!important;
+}
+:root[data-admin-theme="light"] :is(#statsGrid,#actionStats,#todayStats,#systemGuardGrid,#eventControlStats,#pricingKpis) .stat{
+  background:var(--kk-aw-surface)!important;
+  border-color:var(--kk-aw-line)!important;
+  box-shadow:0 1px 2px rgba(13,15,20,.03)!important;
+}
+:root[data-admin-theme="light"] :is(.eyebrow,.kicker,.brand-kicker){
+  color:var(--kk-aw-champagne)!important;
+  background:var(--kk-aw-champagne-soft)!important;
+  border-color:rgba(124,94,42,.22)!important;
+}
+:root[data-admin-theme="light"] :is(.btn.primary,.btn[type="submit"],.mini-btn.active,.quick-actions .btn.primary){
+  background:var(--kk-aw-cta-bg)!important;
+  color:var(--kk-aw-cta-ink)!important;
+  border-color:var(--kk-aw-cta-bg)!important;
+}
+:root[data-admin-theme="light"] :is(.btn.primary,.btn[type="submit"]):hover{
+  background:#222631!important;
+}
+:root[data-admin-theme="light"] :is(.btn.secondary,.btn.ghost,.mini-btn){
+  background:var(--kk-aw-surface)!important;
+  color:var(--kk-aw-ink)!important;
+  border-color:var(--kk-aw-line-strong)!important;
+}
+:root[data-admin-theme="light"] :is(.btn.secondary,.btn.ghost,.mini-btn):hover{
+  background:var(--kk-aw-surface-2)!important;
+}
+:root[data-admin-theme="light"] :is(.top-badge,.meta-chip:not(.live),.pro-hero-metrics span,.growth-safety-pill,.growth-chip:not([data-state])){
+  background:var(--kk-aw-surface-2)!important;
+  color:var(--kk-aw-ink)!important;
+  border-color:var(--kk-aw-line)!important;
+}
+:root[data-admin-theme="light"] th{
+  background:var(--kk-aw-surface-2)!important;
+  color:var(--kk-aw-muted)!important;
+  border-color:var(--kk-aw-line)!important;
+}
+:root[data-admin-theme="light"] tr:hover td{
+  background:var(--kk-aw-surface-hover)!important;
+}
+:root[data-admin-theme="light"] .fill{
+  background:linear-gradient(90deg,#0d0f14,#7c5e2a)!important;
+}
+:root[data-admin-theme="light"] .kpi strong,
+:root[data-admin-theme="light"] .barvalue{
+  color:var(--kk-aw-ink)!important;
+}
+:root[data-admin-theme="light"] .snapshot-status.snapshot-loading{
+  border-left-color:var(--kk-aw-champagne)!important;
+}
+:root[data-admin-theme="light"] .snapshot-loading .snapshot-dot{
+  background:var(--kk-aw-champagne)!important;
+  box-shadow:0 0 0 3px rgba(124,94,42,.22)!important;
+}
+
+/* Shared Nocturne Obsidian Sidebar (both Light & Dark modes) */
+:root[data-admin-theme] .sidebar{
+  background:#07080a!important;
+  border-right:1px solid rgba(255,255,255,.08)!important;
+}
+:root[data-admin-theme] .sidebar .logo{
+  background:#f5f5f3!important;
+  color:#080a0d!important;
+  box-shadow:0 2px 10px rgba(0,0,0,.35)!important;
+}
+:root[data-admin-theme] .sidebar .brand strong{
+  color:#f5f5f3!important;
+}
+:root[data-admin-theme] .sidebar .brand span{
+  color:#9ea4b0!important;
+}
+:root[data-admin-theme] .sidebar .nav-section-label{
+  color:#dec392!important;
+  opacity:.82;
+}
+:root[data-admin-theme] .sidebar .nav{
+  color:#c9ced8!important;
+  background:transparent!important;
+  border-color:transparent!important;
+}
+:root[data-admin-theme] .sidebar .nav:hover{
+  background:rgba(255,255,255,.06)!important;
+  color:#f5f5f3!important;
+}
+:root[data-admin-theme] .sidebar .nav.active{
+  background:rgba(222,195,146,.12)!important;
+  color:#f5f5f3!important;
+  box-shadow:inset 3px 0 0 #dec392!important;
+}
+:root[data-admin-theme] .sidebar .nav[data-icon]::before{
+  background:rgba(255,255,255,.07)!important;
+  color:#dec392!important;
+  border:1px solid rgba(222,195,146,.2)!important;
+}
+:root[data-admin-theme] .sidebar .nav.active[data-icon]::before{
+  background:#dec392!important;
+  color:#080a0d!important;
+  border-color:#dec392!important;
+}
+
+/* Wave 9 Dark Mode: True Nocturne Obsidian + Warm Champagne */
+:root[data-admin-theme="dark"]{
+  --kk-admin-canvas:#07080a;
+  --kk-admin-panel:#101217;
+  --kk-admin-soft:#161922;
+  --kk-admin-line:#252a36;
+  --kk-admin-text:#f5f5f3;
+  --kk-admin-muted:#a0a6b3;
+  --kk-admin-blue:#dec392;
+  --kk-admin-blue-soft:#241f16;
+  --kk-admin-green:#6ee7b7;
+  --kk-admin-green-soft:#0d2a20;
+  --kk-admin-yellow:#fde68a;
+  --kk-admin-yellow-soft:#2c220f;
+  --kk-admin-red:#fda4af;
+  --kk-admin-red-soft:#34161b;
+  --bg:var(--kk-admin-canvas);
+  --panel:var(--kk-admin-panel);
+  --panel-soft:var(--kk-admin-soft);
+  --card:var(--kk-admin-panel);
+  --ink:var(--kk-admin-text);
+  --muted:var(--kk-admin-muted);
+  --line:var(--kk-admin-line);
+  --line-strong:#343b4c;
+  --brand-soft:var(--kk-admin-blue-soft);
+  --brand-dark:var(--kk-admin-blue);
+  --blue:var(--kk-admin-blue);
+  --blue2:var(--kk-admin-blue);
+  --soft:var(--kk-admin-soft);
+  --surface-glass:#101217;
+  --glass:#101217;
+  --glass-line:#252a36;
+  --admin-bg-1:#07080a;
+  --admin-bg-2:#07080a;
+  --table-head:#161922;
+  --table-hover:#1d212d;
+  --ux3-bg:var(--kk-admin-canvas);
+  --ux3-surface:var(--kk-admin-panel);
+  --ux3-surface-soft:var(--kk-admin-soft);
+  --ux3-ink:var(--kk-admin-text);
+  --ux3-muted:var(--kk-admin-muted);
+  --ux3-line:var(--kk-admin-line);
+  --ux4-bg:var(--kk-admin-canvas);
+  --ux4-surface:var(--kk-admin-panel);
+  --ux4-line:var(--kk-admin-line);
+  --ux4-line-soft:#1d222e;
+  --ux4-ink:var(--kk-admin-text);
+  --ux4-muted:var(--kk-admin-muted);
+}
+:root[data-admin-theme="dark"] tr:nth-child(even) td{
+  background:#12151d!important;
+}
+:root[data-admin-theme="dark"] tr:hover td{
+  background:#1b1f2a!important;
+}
+:root[data-admin-theme="dark"] :is(.btn.primary,.btn[type="submit"],.mini-btn.active){
+  background:#f5f5f3!important;
+  color:#080a0d!important;
+  border-color:#f5f5f3!important;
+}
+:root[data-admin-theme="dark"] :is(.btn.primary,.btn[type="submit"],.mini-btn.active):hover{
+  background:#e6e4dc!important;
+}
+:root[data-admin-theme="dark"] :is(.eyebrow,.kicker,.growth-safety-pill){
+  background:rgba(222,195,146,.12)!important;
+  color:#dec392!important;
+  border-color:rgba(222,195,146,.28)!important;
+}
+:root[data-admin-theme="dark"] .fill{
+  background:linear-gradient(90deg,#dec392,#f5e7c6)!important;
+}
+:root[data-admin-theme="dark"] .snapshot-status.snapshot-loading{
+  border-left-color:#dec392!important;
+}
+:root[data-admin-theme="dark"] .snapshot-loading .snapshot-dot{
+  background:#dec392!important;
+  box-shadow:0 0 0 3px rgba(222,195,146,.24)!important;
+}
+:root[data-admin-theme="dark"] :is(button,input,select,textarea,a):focus-visible{
+  outline:2px solid #dec392!important;
+  outline-offset:2px;
+}
+:root[data-admin-theme="light"] :is(button,input,select,textarea,a):focus-visible{
+  outline:2px solid #7c5e2a!important;
+  outline-offset:2px;
+}
+:root[data-admin-theme="dark"] .table-wrap::-webkit-scrollbar-thumb{background:#343b4c}
+:root[data-admin-theme="dark"] .table-wrap::-webkit-scrollbar-track{background:#07080a}
+
 /* AG-16: Clean A4 printable venue handover sheet (works even when Admin is in Dark Mode) */
 @media print{
   :root,:root[data-admin-theme="dark"],:root[data-admin-theme="light"]{

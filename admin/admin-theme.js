@@ -10,7 +10,7 @@
     const effective=preference==="system"?(media.matches?"dark":"light"):preference;
     root.dataset.adminTheme=effective;
     const themeMeta=document.querySelector('meta[name="theme-color"]');
-    if(themeMeta) themeMeta.setAttribute("content",effective==="dark"?"#0f1724":"#f5f8fc");
+    if(themeMeta) themeMeta.setAttribute("content",effective==="dark"?"#07080a":"#f6f5f1");
     const control=document.getElementById("adminThemePreference");
     if(control) control.value=preference;
   }
