@@ -70,6 +70,7 @@ test('/api/health checks inspect canonical KK_* env vars, CorePrivacy state, and
     supabaseConfigured: false,
     privateSheetReaderConfigured: false,
     privateSheetStrict: false,
+    adminScriptConfigured: false,
     telegramConfigured: false,
     adminPinRateStore: 'memory'
   });
@@ -81,6 +82,7 @@ test('/api/health checks inspect canonical KK_* env vars, CorePrivacy state, and
     KK_CORE_SHEET_REQUIRE_PRIVATE: '1',
     KK_CORE_PRIVATE_TRANSPORT: 'apps-script',
     KK_ADMIN_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbDummyDeploymentIdForUnitTest/exec',
+    KK_ADMIN_API_KEY: 'dummy_admin_api_key_for_unit_test_only',
     KK_CORE_PRIVATE_READ_KEY: 'dummy_private_read_key_at_least_32_chars_long_1234',
     KK_TELEGRAM_BOT_TOKEN: '12345:dummy-tg-token',
     KK_ADMIN_PIN_RATE_STORE: 'supabase'
@@ -89,6 +91,7 @@ test('/api/health checks inspect canonical KK_* env vars, CorePrivacy state, and
     supabaseConfigured: true,
     privateSheetReaderConfigured: true,
     privateSheetStrict: true,
+    adminScriptConfigured: true,
     telegramConfigured: true,
     adminPinRateStore: 'supabase'
   });
