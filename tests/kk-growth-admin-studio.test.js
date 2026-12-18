@@ -276,7 +276,16 @@ test('AG-06 studioCreateDraft creates pending draft only (0 auto-publish), respe
   assert.equal(publishCalls, 0);
   // 2027-02-14 must NOT mention X300 Pro (Jan 2027 X300 sunset rule)
   assert.doesNotMatch(created.body.item.caption_text, /X300/i);
-  assert.ok(created.body.item.weighted_length <= 280);
+  assert.ok(created.body.item.weighted_length <= 1024, `5-block draft must fit <=1024 weighted chars, got ${created.body.item.weighted_length}`);
+  assert.equal(created.body.item.x_char_limit, 1024);
+
+  // Newly created 5-block draft (~580 chars) MUST be schedulable without hitting CAPTION_EXCEEDS_X_LIMIT
+  const sched = await Studio.handleAdminAction(
+    { action: 'studioScheduleItem', id: created.body.item.id },
+    { store, now: new Date('2026-12-15T07:10:00.000Z') }
+  );
+  assert.equal(sched.httpStatus, 200);
+  assert.equal(sched.body.item.status, 'scheduled');
 
   // Mark as published -> re-creating same-day draft must be rejected with 409
   await store.updateById(created.body.item.id, { status: 'published', x_post_url: 'https://x.com/KK_PhoneRental/status/1' });
@@ -292,7 +301,7 @@ test('AG-06 studioCreateDraft creates pending draft only (0 auto-publish), respe
   assert.equal(duplicate.body.error_code, 'ITEM_ALREADY_COMMITTED');
 });
 
-test('AG-06 studioUpdateDraft enforces 280 weighted-char limit, supports edit/regen, and blocks published rows', async () => {
+test('AG-06 studioUpdateDraft enforces 1024 weighted-char limit (X Premium/Buffer/Telegram cap), supports edit/regen, and blocks published rows', async () => {
   const id = crypto.randomUUID();
   const store = makeMemoryStore([{
     id,
@@ -309,13 +318,14 @@ test('AG-06 studioUpdateDraft enforces 280 weighted-char limit, supports edit/re
     caption_text: 'Initial caption'
   }]);
 
-  // Over 280 weighted chars (emojis count as 2)
+  // Over 1024 weighted chars (emojis count as 2 -> 520 * 2 = 1040 > 1024)
   const overLimit = await Studio.handleAdminAction(
-    { action: 'studioUpdateDraft', id, caption_text: '🔥'.repeat(150) },
+    { action: 'studioUpdateDraft', id, caption_text: '🔥'.repeat(520) },
     { store }
   );
   assert.equal(overLimit.httpStatus, 400);
   assert.equal(overLimit.body.error_code, 'CAPTION_EXCEEDS_X_LIMIT');
+  assert.equal(overLimit.body.x_char_limit, 1024);
 
   // Valid custom edit
   const edited = await Studio.handleAdminAction(
@@ -582,4 +592,93 @@ test('AG-06 P1/P2 hardening: strips non-HTTPS x_post_url, fails closed on queue 
   const rawRow = store.rows.get(id);
   assert.notEqual(rawRow.status, 'failed');
   assert.ok(rawRow.meta && rawRow.meta.executing_lock);
+});
+
+test('AG-31 Codex review — weekly_calendar keeps strict 280 weighted-char cap across update, schedule, and publish (0 publisher calls) while promo_event allows 1024', async () => {
+  const calId = crypto.randomUUID();
+  const promoId = crypto.randomUUID();
+  const store = makeMemoryStore([
+    {
+      id: calId,
+      kind: 'promo_x',
+      status: 'pending',
+      dedup_key: 'calendar:2026-12-18',
+      event_id: 'WEEKLY-2026-12-18',
+      event_name: 'Weekly Calendar',
+      event_date: '2026-12-18',
+      venue: 'Bangkok',
+      min_price: 990,
+      lang: 'th',
+      variant_index: 0,
+      caption_text: 'a'.repeat(280),
+      meta: { card_type: 'weekly_calendar' }
+    },
+    {
+      id: promoId,
+      kind: 'promo_x',
+      status: 'pending',
+      dedup_key: 'promo:EVT-20270214-TEST:2026-12-18',
+      event_id: 'EVT-20270214-TEST',
+      event_name: 'Promo Show',
+      event_date: '2027-02-14',
+      venue: 'IMPACT ARENA',
+      min_price: 990,
+      lang: 'th',
+      variant_index: 0,
+      caption_text: 'a'.repeat(600),
+      meta: { card_type: 'promo_event' }
+    }
+  ]);
+
+  const boot = await Studio.handleAdminAction({ action: 'studioBootstrap', include_events: false }, { store, env: { BUFFER_API_KEY: 'buf_key' } });
+  assert.equal(boot.body.status.x_buffer_configured, true);
+  assert.equal(boot.body.queue.find(q => q.id === calId).x_char_limit, 280);
+  assert.equal(boot.body.queue.find(q => q.id === promoId).x_char_limit, 1024);
+
+  // Calendar: 280 accepted, 281 rejected on update
+  const ok280 = await Studio.handleAdminAction({ action: 'studioUpdateDraft', id: calId, caption_text: 'a'.repeat(280) }, { store });
+  assert.equal(ok280.httpStatus, 200);
+  assert.equal(ok280.body.item.x_char_limit, 280);
+
+  const bad281 = await Studio.handleAdminAction({ action: 'studioUpdateDraft', id: calId, caption_text: 'a'.repeat(281) }, { store });
+  assert.equal(bad281.httpStatus, 400);
+  assert.equal(bad281.body.error_code, 'CAPTION_EXCEEDS_X_LIMIT');
+  assert.equal(bad281.body.x_char_limit, 280);
+
+  // Force an oversized 281-char custom caption in DB -> schedule & approvePublish MUST both reject with 0 publisher calls
+  await store.updateById(calId, { caption_text: 'a'.repeat(281) });
+  const schedBad = await Studio.handleAdminAction({ action: 'studioScheduleItem', id: calId }, { store, now: new Date('2026-12-18T07:00:00Z') });
+  assert.equal(schedBad.httpStatus, 400);
+  assert.equal(schedBad.body.error_code, 'CAPTION_EXCEEDS_X_LIMIT');
+  assert.equal(schedBad.body.x_char_limit, 280);
+
+  let publishCalls = 0;
+  const pubBad = await Studio.handleAdminAction(
+    { action: 'studioApprovePublish', id: calId, confirm_publish: true },
+    {
+      store,
+      revalidateFn: async () => ({ ok: true }),
+      renderPngFn: async () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      publishXFn: async () => { publishCalls += 1; return { post_id: 'bad', post_url: 'https://x.com/KK_PhoneRental/status/1' }; }
+    }
+  );
+  assert.equal(pubBad.httpStatus, 400);
+  assert.equal(pubBad.body.error_code, 'CAPTION_EXCEEDS_X_LIMIT');
+  assert.equal(pubBad.body.x_char_limit, 280);
+  assert.equal(publishCalls, 0);
+
+  // Promo item with 600 chars succeeds through schedule & approvePublish
+  const promoSched = await Studio.handleAdminAction({ action: 'studioScheduleItem', id: promoId }, { store, now: new Date('2026-12-18T07:00:00Z') });
+  assert.equal(promoSched.httpStatus, 200);
+  const promoPub = await Studio.handleAdminAction(
+    { action: 'studioApprovePublish', id: promoId, confirm_publish: true },
+    {
+      store,
+      revalidateFn: async () => ({ ok: true }),
+      renderPngFn: async () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      publishXFn: async () => { publishCalls += 1; return { post_id: '777', post_url: 'https://x.com/KK_PhoneRental/status/777', media_attached: true }; }
+    }
+  );
+  assert.equal(promoPub.httpStatus, 200);
+  assert.equal(publishCalls, 1);
 });

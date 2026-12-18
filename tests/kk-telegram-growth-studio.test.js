@@ -1185,7 +1185,8 @@ test('Canva DAHKTgPs1kk default template enforces zero-crop poster fitting, HD U
     eventName: 'Square Event Poster Test',
     posterDataUri: sampleDataUri
   });
-  assert.deepEqual(PromoCard.detectImageDimensions(png), { width: 1024, height: 1024 });
+  assert.deepEqual(PromoCard.detectImageDimensions(png), { width: 1254, height: 1254 });
+  assert.equal(fs.existsSync(PromoCard.CANVA_TEMPLATE_HQ_PATH), true, 'Checked-in Canva HQ PNG template must exist');
 });
 
 test('Storefront poster loader mirrors 3-tier Google Drive candidates, resolves local /assets safely, and falls back to wsrv.nl when ticketing WAF returns 403', async () => {

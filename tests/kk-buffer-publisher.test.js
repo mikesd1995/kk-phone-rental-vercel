@@ -161,13 +161,16 @@ test('media upload failure never publishes a text-only fallback', async () => {
 });
 
 
-test('Buffer standard Thai Canva poster is 1254×1254 without changing legacy dimensions', async () => {
+test('Standard Thai Canva poster renders lossless 1254×1254 by default and honors explicit width override', async () => {
   const { renderPromoCardPng } = require('../server/kk-promo-card-renderer');
   const options = { eventName: 'KK Test', eventDate: '18/12/2026', posterDataUri: '', templateStyle: 'canva', lang: 'th' };
   const png = await renderPromoCardPng({ ...options, env: envFor('square') });
   assert.equal(png.readUInt32BE(16), 1254);
   assert.equal(png.readUInt32BE(20), 1254);
-  const legacy = await renderPromoCardPng({ ...options, env: {} });
-  assert.equal(legacy.readUInt32BE(16), 1024);
-  assert.equal(legacy.readUInt32BE(20), 1024);
+  const defaultRes = await renderPromoCardPng({ ...options, env: {} });
+  assert.equal(defaultRes.readUInt32BE(16), 1254);
+  assert.equal(defaultRes.readUInt32BE(20), 1254);
+  const explicit1024 = await renderPromoCardPng({ ...options, env: {}, width: 1024 });
+  assert.equal(explicit1024.readUInt32BE(16), 1024);
+  assert.equal(explicit1024.readUInt32BE(20), 1024);
 });
