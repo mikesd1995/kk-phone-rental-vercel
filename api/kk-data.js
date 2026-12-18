@@ -413,7 +413,6 @@ function renderEventSharePage(eventId, text, lang) {
     : site + '/assets/kk-brand-hero-final-20260920.png';
   return '<!doctype html><html lang="' + (isEn ? 'en' : 'th') + '"><head>' +
     '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<meta name="robots" content="noindex,follow">' +
     '<title>' + escapeHtml(title) + '</title>' +
     '<meta name="description" content="' + escapeHtml(desc) + '">' +
     '<link rel="canonical" href="' + escapeHtml(target) + '">' +
@@ -829,7 +828,6 @@ module.exports = async function handler(req, res) {
   if (eventShareId) {
     const shareLang = String(requestQueryValue(req, 'lang') || '').trim().toLowerCase() === 'en' ? 'en' : 'th';
     res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
-    res.setHeader('X-Robots-Tag', 'noindex, follow');
     return send(res, 200, renderEventSharePage(eventShareId, text, shareLang), 'text/html; charset=utf-8');
   }
   if (sheet === '09_Web_Packages') {

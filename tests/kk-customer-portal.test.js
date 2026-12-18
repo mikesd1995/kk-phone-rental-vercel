@@ -514,3 +514,14 @@ test('PortalBookings normalizes Google Sheets serial dates (46372 -> 2026-12-16)
   assert.match(portalJs, /formatEventDateDisplay/);
   assert.match(portalJs, /bookingOrDate\.drive_uploaded_at \|\| bookingOrDate\.event_date/);
 });
+
+test('Portal exposes prominent authenticated header logout button hidden in guest states and wired to logout()', () => {
+  const portalHtml = fs.readFileSync(path.join(ROOT, 'portal/index.html'), 'utf8');
+  const portalJs = fs.readFileSync(path.join(ROOT, 'portal/portal.js'), 'utf8');
+  const portalCss = fs.readFileSync(path.join(ROOT, 'portal/portal.css'), 'utf8');
+  assert.match(portalHtml, /<button[^>]+id="portal-header-logout-btn"[^>]+hidden/);
+  assert.match(portalJs, /headerLogout\.hidden = !\(name === 'terms' \|\| name === 'dashboard'\)/);
+  assert.match(portalJs, /\['portal-header-logout-btn', 'logoutBtn'\]/);
+  assert.match(portalJs, /\$\('portal-header-logout-btn'\)\.addEventListener\('click', logout\)/);
+  assert.match(portalCss, /\.portal-header-logout\s*\{/);
+});

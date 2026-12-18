@@ -220,7 +220,7 @@ test('AG-28: Typography, sizing, dark-mode contrast, and Admin lazy-tab renderin
   assert.match(portalCss, /\.booking-copy-id-btn\s*\{[\s\S]*?height:\s*30px/);
   assert.match(portalCss, /\.booking-copy-id-btn::after/);
   assert.match(portalCss, /\.booking-timeline-step\s*\{[\s\S]*?font-size:\s*12px/);
-  assert.match(portalHtml, /portal\.css\?v=20261216-v8/);
+  assert.match(portalHtml, /portal\.css\?v=20261218-v9/);
 
   // Storefront readable Thai/EN typography + Dark Mode header/filter contrast + cache bust
   assert.match(storefrontCss, /14\. AG-28 Typography/);

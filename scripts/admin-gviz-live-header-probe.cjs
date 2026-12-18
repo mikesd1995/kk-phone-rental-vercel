@@ -5,7 +5,6 @@
 // Never prints or stores Google response payloads or customer/Booking row values.
 // Query Language "limit 0" asks for labels only; headers=1 pins schema row.
 const F=require('../server/admin-sheet-fallback.js');
-const DEFAULT_SHEET_ID='12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
 
 function urlFor(sheetId,spec){
   const url=new URL('https://docs.google.com/spreadsheets/d/'+encodeURIComponent(sheetId)+'/gviz/tq');
@@ -40,7 +39,7 @@ async function probe({sheetId,fetchImpl=fetch,keys=Object.keys(F.SPECS)}={}){
   return {ok:results.every(x=>x.ok),datasets:results};
 }
 async function main(){
-  const result=await probe({sheetId:process.env.GOOGLE_SHEET_ID||DEFAULT_SHEET_ID});
+  const result=await probe({sheetId:process.env.GOOGLE_SHEET_ID});
   for(const r of result.datasets)console.log(r.dataset+': '+r.code);
   if(!result.ok)process.exitCode=1;
 }

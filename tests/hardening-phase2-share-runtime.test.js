@@ -22,6 +22,7 @@ test('server event-share HTML contains event social metadata',()=>{
   assert.equal(html.includes('https://example.com/poster.jpg'),true);
   assert.equal(html.includes('twitter:card'),true);
   assert.equal(html.includes('http-equiv="refresh"'),true);
+  assert.doesNotMatch(html, /<meta[^>]+name="robots"[^>]+noindex/i);
 });
 
 test('homepage contains Organization, Service and visible FAQ structured data',()=>{

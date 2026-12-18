@@ -327,6 +327,8 @@
     });
     const helper = $('portal-guest-helper');
     if (helper) helper.hidden = !(name === 'disabled' || name === 'guest');
+    const headerLogout = $('portal-header-logout-btn');
+    if (headerLogout) headerLogout.hidden = !(name === 'terms' || name === 'dashboard');
   }
 
   function applyTheme(theme) {
@@ -353,6 +355,7 @@
     const textMap = [
       ['portal-brand-sub', 'brandSub'],
       ['portal-back-storefront', 'backStorefront'],
+      ['portal-header-logout-btn', 'logoutBtn'],
       ['portal-eyebrow', 'eyebrow'],
       ['portal-title', 'title'],
       ['portal-lead', 'lead'],
@@ -906,6 +909,8 @@
 
   async function logout() {
     showAlert('');
+    const btns = ['portal-header-logout-btn', 'portal-logout-btn', 'portal-terms-logout'].map($).filter(Boolean);
+    btns.forEach(b => { b.disabled = true; });
     try {
       const res = await fetch(AUTH_API + '?action=logout', {
         method: 'POST',
@@ -919,6 +924,8 @@
       setView('guest');
     } catch (_) {
       showAlert('errLogoutFailed');
+    } finally {
+      btns.forEach(b => { b.disabled = false; });
     }
   }
 
@@ -987,6 +994,7 @@
 
     if ($('portal-terms-submit')) $('portal-terms-submit').addEventListener('click', submitTerms);
     if ($('portal-terms-logout')) $('portal-terms-logout').addEventListener('click', logout);
+    if ($('portal-header-logout-btn')) $('portal-header-logout-btn').addEventListener('click', logout);
     if ($('portal-logout-btn')) $('portal-logout-btn').addEventListener('click', logout);
     if ($('portal-refresh-btn')) $('portal-refresh-btn').addEventListener('click', fetchBookings);
 

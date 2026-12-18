@@ -103,7 +103,15 @@ for (const pathname of allPublicPaths) {
       assert.ok(fs.existsSync(path.join(root, resource.slice(1))), `missing local resource ${resource}`);
     }
     const css = read('assets/kk-legal.css');
-    assert.doesNotMatch(css, /@import|url\s*\(/i, 'legal document stylesheet must not fetch remote dependencies');
+    assert.doesNotMatch(css, /@import/i, 'legal documents must not import remote stylesheets');
+    const urls = Array.from(css.matchAll(/url\s*\(\s*["']?([^"')\s]+)["']?\s*\)/gi), match => match[1]);
+    assert.deepEqual(urls.sort(), [
+      '/assets/fonts/NotoSansThai-Bold.ttf',
+      '/assets/fonts/NotoSansThai-Regular.ttf'
+    ]);
+    for (const url of urls) assert.ok(fs.existsSync(path.join(root, url.slice(1))), 'missing packaged Thai font');
+    assert.match(css, /@font-face\s*\{[^}]*font-family:\s*"Noto Sans Thai"/);
+    assert.match(css, /font-display:\s*swap/);
   });
 }
 
