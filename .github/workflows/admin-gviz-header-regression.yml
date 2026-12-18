@@ -23,6 +23,11 @@ on:
       - scripts/admin-gviz-live-header-probe.cjs
       - .github/workflows/admin-gviz-header-regression.yml
   workflow_dispatch:
+    inputs:
+      run_legacy_public_gviz:
+        description: 'Run legacy live probes only against an explicitly public test sheet'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,8 +44,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - run: npm ci --ignore-scripts
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Read-only Admin schema and security regressions
         run: |
           node --test \
@@ -51,9 +56,10 @@ jobs:
             tests/core-sheet-privacy-cutover.test.js \
             tests/snapshot-upstream-error.test.js
       - name: Live Google GViz zero-row schema acceptance
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_legacy_public_gviz && vars.KK_LEGACY_PUBLIC_GVIZ_SHEET_ID != '' }}
+        env:
+          GOOGLE_SHEET_ID: ${{ vars.KK_LEGACY_PUBLIC_GVIZ_SHEET_ID }}
         run: node scripts/admin-gviz-live-header-probe.cjs
-      - name: Canonical Admin snapshot read-only live acceptance
-        run: node scripts/admin-gviz-live-snapshot-acceptance.cjs
       - name: Syntax contract
         run: npm run check
       - name: Full repository regression

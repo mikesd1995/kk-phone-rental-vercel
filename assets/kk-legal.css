@@ -1,3 +1,20 @@
+/* Self-hosted Thai fonts already packaged for promo rendering.
+   No third-party request from the public legal documents. */
+@font-face {
+  font-family: "Noto Sans Thai";
+  src: url("/assets/fonts/NotoSansThai-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Sans Thai";
+  src: url("/assets/fonts/NotoSansThai-Bold.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
 /* Brand-aligned, static, privacy-first public legal pages.
    Homepage footer rules below remain separately scoped. */
 .legal-page {

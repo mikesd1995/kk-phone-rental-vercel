@@ -143,6 +143,23 @@ body {
   white-space: nowrap;
 }
 
+.portal-header-logout {
+  background: var(--p-err-bg);
+  border-color: rgba(153, 27, 27, 0.35);
+  color: var(--p-err-ink);
+  font-weight: 700;
+}
+.portal-header-logout:hover {
+  opacity: 0.92;
+}
+.portal-header-logout:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+html[data-theme="dark"] .portal-header-logout {
+  border-color: rgba(252, 165, 165, 0.42);
+}
+
 .portal-icon-btn {
   width: 44px;
   border: 1px solid var(--p-line);
@@ -399,9 +416,15 @@ main { flex: 1; }
   color: var(--p-ink);
 }
 .portal-btn.danger-ghost {
-  background: transparent;
-  border-color: var(--p-line);
+  background: var(--p-err-bg);
+  border-color: rgba(153, 27, 27, 0.35);
   color: var(--p-err-ink);
+  font-weight: 700;
+}
+.portal-btn.danger-ghost:hover { opacity: 0.92; }
+.portal-btn.danger-ghost:disabled { opacity: 0.5; cursor: not-allowed; }
+html[data-theme="dark"] .portal-btn.danger-ghost {
+  border-color: rgba(252, 165, 165, 0.42);
 }
 
 .portal-mini-btn {
