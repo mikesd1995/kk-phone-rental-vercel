@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="theme-color" content="#f5f8fc">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <script src="/admin/admin-theme.js?v=20261215-3"></script>
+  <title>KK Phone Rental | Ops Sites · ศูนย์กลางจัดการงานหลังบ้าน</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/admin/ops-hub.css?v=20261218-v1">
+  <script src="/admin/ops-hub.js?v=20261218-v1" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand-block">
+        <div class="eyebrow">KK PHONE RENTAL · CENTRAL OPS SITES · ADMIN ONLY</div>
+        <h1>ศูนย์กลางจัดการงานหลังบ้าน (KK Ops Sites)</h1>
+        <p>รวมงานฝ่ายเทคนิค · Release Gate · บุกกิ้ง &amp; Owner Locks · ตรวจหน้าบ้าน · สแกนอีเวนต์ใหม่ · ราคาคู่แข่ง ในระบบเดียว</p>
+      </div>
+      <div class="header-actions">
+        <label class="admin-theme-control" for="adminThemePreference">ธีม
+          <select id="adminThemePreference" aria-label="ธีมแอดมิน">
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <span class="pill readonly-pill">READ-ONLY CONTROL PLANE</span>
+        <nav class="site-switcher" aria-label="ลิงก์ระบบหลังบ้าน">
+          <a href="/admin/ops-hub.html" class="btn nav-active" aria-current="page">Ops Sites</a>
+          <a href="/admin/operations-dashboard.html" class="btn">Operations Audit</a>
+          <a href="/admin/rental-analytics.html" class="btn">Analytics</a>
+          <a href="/admin/app" class="btn write-zone-btn" title="เข้าโซนแก้ไข Production CRM (ต้องตรวจ Safety Gate ก่อนทุกครั้ง)">โซนเขียน Production (CRM) →</a>
+        </nav>
+        <button id="refreshBtn" class="btn primary" type="button">รีเฟรชสถานะจริง</button>
+      </div>
+    </header>
+
+    <section class="safety-banner" aria-label="นโยบายความปลอดภัยและขอบเขตระบบ">
+      <div class="safety-title">
+        <strong>ขอบเขตความปลอดภัย (Read-Only vs Production Write)</strong>
+        <span id="syncMeta" class="tiny">กำลังโหลดสถานะจริงล่าสุด...</span>
+      </div>
+      <div class="safety-chips" id="safetyChips">
+        <span class="chip lock">ห้าม Auto-Merge</span>
+        <span class="chip lock">ห้าม Auto-Deploy</span>
+        <span class="chip lock">ห้าม Auto-Production Write</span>
+        <span class="chip lock">ห้ามแก้หน้าร้านอัตโนมัติ</span>
+        <span class="chip info" id="ledgerModeChip">Ledger: กำลังตรวจ</span>
+        <span class="chip info" id="liveSnapChip">Live Snapshot: กำลังตรวจ</span>
+      </div>
+    </section>
+
+    <div id="statusBanner" class="status" role="status" aria-live="polite">กำลังตรวจสิทธิ์ Admin Session และโหลดสถานะจริงล่าสุด...</div>
+
+    <main id="app" hidden>
+      <!-- Executive 4-status KPIs -->
+      <section class="kpi-grid" id="statusKpis" aria-label="สรุปสถานะงาน 4 กลุ่ม"></section>
+
+      <!-- Live Operations Pulse from operationsSnapshot -->
+      <section class="panel compact-panel" aria-label="สถานะสดจากระบบหลังบ้านและหน้าบ้าน">
+        <div class="paneltop">
+          <h2>สถานะสดจาก Sheet หลังบ้านและหน้าบ้าน (PII Stripped · Read-Only)</h2>
+          <small id="opsPulseMeta">—</small>
+        </div>
+        <div class="pulse-grid" id="opsPulseGrid"></div>
+      </section>
+
+      <!-- 6-Platform Integration Strip -->
+      <section class="panel compact-panel" aria-label="การเชื่อมต่อ 6 แพลตฟอร์ม">
+        <div class="paneltop">
+          <h2>การติดตามสถานะข้ามแพลตฟอร์ม (GitHub · Vercel · LINE · Make · Telegram · Supabase)</h2>
+          <small>คลิกการ์ดเพื่อกรองรายการงานที่เชื่อมโยงกับแพลตฟอร์มนั้น (แสดงเฉพาะสถานะความพร้อม ไม่เปิดเผย Secret)</small>
+        </div>
+        <div class="platform-grid" id="platformGrid"></div>
+      </section>
+
+      <!-- Closeout Summary & Next Actions -->
+      <section class="closeout-grid" aria-label="มุมมองสรุปงานที่ต้องปิดให้จบและสิ่งที่ต้องทำต่อ">
+        <div class="panel">
+          <div class="paneltop">
+            <h2>มุมมองสรุป: งานที่ต้องปิดให้จบ (Closeout Board)</h2>
+            <span id="mustCloseBadge" class="state warn">0 รายการ</span>
+          </div>
+          <div id="mustCloseList" class="closeout-list"></div>
+        </div>
+        <div class="panel">
+          <div class="paneltop">
+            <h2>รายการสิ่งที่ต้องทำต่อ (Next Actions)</h2>
+            <span id="nextActionsBadge" class="state info">0 รายการ</span>
+          </div>
+          <div id="nextActionsList" class="closeout-list"></div>
+        </div>
+      </section>
+
+      <!-- Unified Filter Bar + Workspace Tabs -->
+      <section class="panel" aria-label="ตัวกรองและสลับมุมมองงาน">
+        <div class="paneltop">
+          <h2>ค้นหาและกรองรายการงาน</h2>
+          <div class="result-meta">
+            <span id="resultCount" class="tiny"></span>
+            <button id="resetFiltersBtn" type="button" class="mini-btn" hidden>ล้างตัวกรอง</button>
+          </div>
+        </div>
+        <div class="filters">
+          <label>ค้นหา (ชื่องาน / ID / รายละเอียด)
+            <input id="filterSearch" type="search" placeholder="เช่น Release Gate, Owner Lock, CDX-08, S25 Ultra">
+          </label>
+          <label>สถานะงาน
+            <select id="filterStatus">
+              <option value="">ทุกสถานะ</option>
+              <option value="passed">ผ่านแล้ว</option>
+              <option value="checking">กำลังตรวจ</option>
+              <option value="blocked">ติดปัญหา</option>
+              <option value="awaiting_evidence">รอหลักฐาน</option>
+            </select>
+          </label>
+          <label>ประเภทงาน
+            <select id="filterCategory">
+              <option value="">ทุกประเภทงาน</option>
+              <option value="tech_backlog">งานฝ่ายเทคนิค</option>
+              <option value="release_gate">ตรวจ Release Gate</option>
+              <option value="booking_ops">ติดตามบุกกิ้ง</option>
+              <option value="storefront_qa">ตรวจงานหน้าบ้าน</option>
+              <option value="event_scanner">สแกนอีเวนต์ใหม่</option>
+              <option value="competitor_pricing">ติดตามราคาคู่แข่ง</option>
+            </select>
+          </label>
+          <label>แพลตฟอร์มที่เชื่อมโยง
+            <select id="filterPlatform">
+              <option value="">ทุกแพลตฟอร์ม</option>
+              <option value="github">GitHub</option>
+              <option value="vercel">Vercel</option>
+              <option value="line">LINE</option>
+              <option value="make">Make</option>
+              <option value="telegram">Telegram</option>
+              <option value="supabase">Supabase</option>
+            </select>
+          </label>
+          <label>ตั้งแต่วันที่
+            <input id="filterDateFrom" type="date">
+          </label>
+          <label>ถึงวันที่
+            <input id="filterDateTo" type="date">
+          </label>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="มุมมองการทำงาน">
+          <button type="button" class="tab active" data-tab="board" role="tab" aria-selected="true">ศูนย์รวมงานทั้งหมด</button>
+          <button type="button" class="tab" data-tab="locks" role="tab" aria-selected="false">ตรวจ Owner Locks &amp; บุกกิ้งก่อนแก้</button>
+          <button type="button" class="tab" data-tab="scanner" role="tab" aria-selected="false">สแกนอีเวนต์ใหม่ &amp; ตรวจหน้าบ้าน</button>
+          <button type="button" class="tab" data-tab="competitors" role="tab" aria-selected="false">ติดตามราคาคู่แข่ง</button>
+          <button type="button" class="tab" data-tab="evidence" role="tab" aria-selected="false">บันทึกหลักฐาน &amp; ประวัติการเปลี่ยนแปลง</button>
+        </div>
+      </section>
+
+      <!-- Detail Drawer for selected work item -->
+      <section id="detailDrawer" class="panel detail-drawer" hidden aria-label="รายละเอียดรายการงานและ Safety Gates">
+        <div class="paneltop">
+          <h2 id="detailTitle">รายละเอียดงาน</h2>
+          <button id="closeDetailBtn" type="button" class="btn">ปิด</button>
+        </div>
+        <div id="detailBody"></div>
+      </section>
+
+      <!-- Tab 1: Unified Board -->
+      <section id="tab-board" class="panel tab-section">
+        <div class="paneltop">
+          <h2>ตารางรวมงานทั้งหมด (6 สายงาน · 4 สถานะ)</h2>
+          <small>แยกป้าย READ-ONLY vs GATED WRITE ชัดเจน · ไม่มีปุ่ม Merge/Deploy/Write อัตโนมัติ</small>
+        </div>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>งาน / ID / วันที่</th>
+                <th>ประเภท</th>
+                <th>สถานะ</th>
+                <th>ขอบเขตสิทธิ์</th>
+                <th>แพลตฟอร์ม</th>
+                <th>สิ่งที่ต้องทำต่อ &amp; หลักฐาน</th>
+                <th>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="boardRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 2: Pre-Edit Safety Gate (Owner Locks & Active Bookings) -->
+      <section id="tab-locks" class="panel tab-section" hidden>
+        <div class="paneltop">
+          <h2>ตรวจ Owner Locks &amp; บุกกิ้งก่อนแก้ไข (Fail-Closed Pre-Edit Gate)</h2>
+          <small>ดึงสดจาก <code>/api/kk-admin?action=operationsSnapshot</code> — ห้ามแก้/ซ่อนงานที่ติด HOLD หรือมี Active Booking โดยไม่ตรวจซ้ำ</small>
+        </div>
+        <div class="filters compact-filters">
+          <label>ค้นหาชื่องาน / Event ID / สถานที่
+            <input id="lockSearch" type="search" placeholder="เช่น BTS, Impact, EVT-2026">
+          </label>
+          <label>กรองผล Gate
+            <select id="lockGateFilter">
+              <option value="">ทั้งหมด</option>
+              <option value="hold">ติด HOLD / ต้องตรวจก่อนแก้</option>
+              <option value="active_booking">มี Active Booking</option>
+              <option value="pass">ผ่าน Pre-Edit Gate เบื้องต้น</option>
+            </select>
+          </label>
+        </div>
+        <div id="lockSummary" class="tiny spaced-bottom"></div>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>งาน / วันงาน</th>
+                <th>หน้าร้าน (08_Web_Ready)</th>
+                <th>Owner Lock</th>
+                <th>Active Bookings</th>
+                <th>ผล Safety Gate ก่อนแก้</th>
+                <th>ทางไปโซนเขียน</th>
+              </tr>
+            </thead>
+            <tbody id="lockRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 3: New Event Scanner & Storefront QA -->
+      <section id="tab-scanner" class="panel tab-section" hidden>
+        <div class="paneltop">
+          <h2>สแกนอีเวนต์ใหม่ (30 วันข้างหน้า) &amp; ตรวจคุณภาพหน้าบ้าน</h2>
+          <small>ตรวจโปสเตอร์ <code>image.thum.io</code>, ความครบถ้วนของราคา, และความสอดคล้องของ Core vs <code>08_Web_Ready</code></small>
+        </div>
+        <div id="scannerQaGrid" class="qa-grid"></div>
+        <h3 class="subhead">รายการอีเวนต์เข้าใหม่ / ใกล้วันงาน (จาก Snapshot สด)</h3>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>งาน / วันงาน</th>
+                <th>สถานที่</th>
+                <th>หน้าร้าน</th>
+                <th>โปสเตอร์</th>
+                <th>ราคาเครื่อง / ชุดเลนส์</th>
+                <th>ข้อสังเกต QA</th>
+              </tr>
+            </thead>
+            <tbody id="scannerRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab 4: Competitor Pricing Tracker -->
+      <section id="tab-competitors" class="panel tab-section" hidden>
+        <div class="paneltop">
+          <h2>ติดตามราคาคู่แข่งเทียบแพ็กเกจ KK Phone Rental</h2>
+          <small>ใช้ประกอบการตัดสินใจเท่านั้น — ห้ามปรับราคาหน้าบ้านอัตโนมัติ (ต้องตรวจ Active Booking ก่อนแก้ราคาใน /admin/app)</small>
+        </div>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>รุ่น / แพ็กเกจ</th>
+                <th>ร้านคู่แข่ง</th>
+                <th>ราคา KK (฿)</th>
+                <th>ราคาคู่แข่ง (฿)</th>
+                <th>ส่วนต่าง</th>
+                <th>วันที่ตรวจ</th>
+                <th>สถานะ &amp; หลักฐาน</th>
+              </tr>
+            </thead>
+            <tbody id="competitorRows"></tbody>
+          </table>
+        </div>
+
+        <form id="competitorForm" class="record-form" novalidate>
+          <h3>บันทึกการตรวจราคาคู่แข่งใหม่</h3>
+          <div class="filters">
+            <label>ชื่อร้านคู่แข่ง *
+              <input id="compName" type="text" maxlength="120" placeholder="เช่น ร้าน A (X / IG)">
+            </label>
+            <label>รุ่นมือถือ / แพ็กเกจ *
+              <input id="compModel" type="text" maxlength="140" placeholder="เช่น S25 Ultra เฉพาะเครื่อง">
+            </label>
+            <label>ประเภทแพ็กเกจ
+              <select id="compTier">
+                <option value="phone_only">เฉพาะเครื่อง (phone_only)</option>
+                <option value="phone_lens_bundle">เครื่อง + เลนส์ (phone_lens_bundle)</option>
+                <option value="lens_only">เฉพาะเลนส์ (lens_only)</option>
+              </select>
+            </label>
+            <label>ราคา KK (บาท) *
+              <input id="compKkPrice" type="number" min="0" max="50000" step="10" placeholder="590">
+            </label>
+            <label>ราคาคู่แข่ง (บาท) *
+              <input id="compOtherPrice" type="number" min="0" max="50000" step="10" placeholder="650">
+            </label>
+            <label>สถานะการตรวจ
+              <select id="compStatus">
+                <option value="passed">ผ่านแล้ว (มีหลักฐานครบ)</option>
+                <option value="checking">กำลังตรวจ</option>
+                <option value="awaiting_evidence">รอหลักฐาน</option>
+                <option value="blocked">ติดปัญหา</option>
+              </select>
+            </label>
+            <label class="span-2">ลิงก์หลักฐาน (ต้องเป็น https://)
+              <input id="compUrl" type="url" maxlength="1000" placeholder="https://x.com/...">
+            </label>
+            <label class="span-2">หมายเหตุ / เงื่อนไข (ห้ามใส่เบอร์โทรหรือข้อมูลลูกค้า) *
+              <input id="compNotes" type="text" maxlength="400" placeholder="เช่น รวมเคส/ฟิล์ม มัดจำ 2,000 บาท นัดรับหน้างาน">
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn primary">บันทึกราคาคู่แข่ง &amp; หลักฐาน</button>
+            <span id="compFormMsg" class="tiny" role="status" aria-live="polite"></span>
+          </div>
+        </form>
+      </section>
+
+      <!-- Tab 5: Evidence Log & Change History -->
+      <section id="tab-evidence" class="panel tab-section" hidden>
+        <div class="paneltop">
+          <h2>บันทึกหลักฐาน ลิงก์ และประวัติการเปลี่ยนแปลง (Audit History)</h2>
+          <div class="header-actions">
+            <button id="exportJsonBtn" type="button" class="btn">Export JSON</button>
+            <label class="btn file-btn" for="importJsonInput">Import JSON
+              <input id="importJsonInput" type="file" accept="application/json" hidden>
+            </label>
+          </div>
+        </div>
+
+        <form id="evidenceForm" class="record-form" novalidate>
+          <h3>อัปเดตสถานะ / แนบหลักฐานใหม่</h3>
+          <div class="filters">
+            <label>รายการงานที่เชื่อมโยง
+              <select id="evWorkItem"><option value="">— บันทึกทั่วไป (ไม่ผูก ID) —</option></select>
+            </label>
+            <label>ประเภทงาน
+              <select id="evCategory">
+                <option value="release_gate">ตรวจ Release Gate</option>
+                <option value="tech_backlog">งานฝ่ายเทคนิค</option>
+                <option value="booking_ops">ติดตามบุกกิ้ง</option>
+                <option value="storefront_qa">ตรวจงานหน้าบ้าน</option>
+                <option value="event_scanner">สแกนอีเวนต์ใหม่</option>
+                <option value="competitor_pricing">ติดตามราคาคู่แข่ง</option>
+              </select>
+            </label>
+            <label>สถานะใหม่
+              <select id="evStatus">
+                <option value="checking">กำลังตรวจ</option>
+                <option value="passed">ผ่านแล้ว</option>
+                <option value="blocked">ติดปัญหา</option>
+                <option value="awaiting_evidence">รอหลักฐาน</option>
+              </select>
+            </label>
+            <label>แพลตฟอร์มหลัก
+              <select id="evPlatform">
+                <option value="github">GitHub</option>
+                <option value="vercel">Vercel</option>
+                <option value="line">LINE</option>
+                <option value="make">Make</option>
+                <option value="telegram">Telegram</option>
+                <option value="supabase">Supabase</option>
+              </select>
+            </label>
+            <label class="span-2">ลิงก์หลักฐาน (https:// เท่านั้น)
+              <input id="evUrl" type="url" maxlength="1000" placeholder="https://github.com/mikesd1995/kk-phone-rental-vercel/...">
+            </label>
+            <label class="span-2">สรุปผล / หลักฐาน (ห้ามใส่ PII / เบอร์โทร / Secret) *
+              <input id="evSummary" type="text" maxlength="600" placeholder="เช่น ตรวจ CI 4/4 ผ่านแล้ว และยืนยันหน้า /portal/ ใช้งานได้ปกติ">
+            </label>
+            <label class="span-2">สิ่งที่ต้องทำต่อ (Next Action)
+              <input id="evNextAction" type="text" maxlength="260" placeholder="เช่น รอ Owner อนุมัติก่อน merge">
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn primary">บันทึกหลักฐานเข้า Audit Log</button>
+            <span id="evFormMsg" class="tiny" role="status" aria-live="polite"></span>
+          </div>
+        </form>
+
+        <h3 class="subhead">ประวัติการเปลี่ยนแปลงล่าสุด (เวลาไทย)</h3>
+        <div id="historyTimeline" class="timeline"></div>
+      </section>
+    </main>
+
+    <footer>
+      KK Phone Rental Ops Sites v1 · Read-Only Control Plane · แยกจากโซนเขียน Production (/admin/app) · ห้าม Merge, Deploy, Production Write หรือแก้หน้าร้านอัตโนมัติจนกว่าจะผ่าน Safety Gates
+    </footer>
+  </div>
+</body>
+</html>

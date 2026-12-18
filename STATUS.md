@@ -6,6 +6,7 @@ Read before starting; overwrite stale lines at end of every task (keep `< 50` li
 
 | Task | Owner | Branch/PR | Status | Weighted % | Next Step |
 | :--- | :--- | :--- | :--- | :---: | :--- |
+| Central Ops Sites (`/admin/ops-hub.html` Read-Only Control Plane) | Antigravity | `feat/admin-ops-hub-sites-20261218` | `READY_FOR_REVIEW` | 95% | Verify 4/4 CI Release Gates on PR, then Owner approves merge/deploy |
 | Custom Domain Cutover (Vercel + DNS + `KK_SITE_ORIGIN` + LINE/GSC/Make) | Owner + Agents | Production | `DEFERRED_BY_OWNER` | 40% | Execute last when ready; see `config/env-contract.md` |
 | Persistent Admin PIN Rate Store (`kv` or `supabase` RPC `kk_admin_pin_attempt_v1`) | Owner + Agents | Production | `OPTIONAL_UPGRADE` | 50% | Provision `KK_ADMIN_PIN_RATE_STORE` (`kv`/`supabase`) to persist locks across cold starts |
 | Growth Queue Fencing (`CDX-08` Postgres fencing SQL + runtime) | Owner + Agents | `codex/CDX-08-growth-fence-907` | `WAITING_FOR_OWNER` | 70% | Review & approve `supabase/kk_growth_fencing_v1.sql` before PR/merge |

@@ -13,9 +13,10 @@ const ADAPTER_VERSION = 'admin-snapshot-contract-repair-v6';
 const REQUIRED = ['events','bookings','current_bookings','assets'];
 
 function requestAction(req){
-  if(req.method==='GET'){
+  if(req.method==='GET'||req.method==='POST'){
     const u=new URL(req.url||'/api/kk-admin','http://localhost');
-    return String(u.searchParams.get('action')||'snapshot');
+    if(req.method==='GET') return String(u.searchParams.get('action')||'snapshot');
+    return String(u.searchParams.get('action')||'');
   }
   return '';
 }
@@ -140,13 +141,69 @@ async function handleOperationsSnapshot(req,res){
   }
 }
 
+async function handleOpsHubSnapshot(req,res){
+  if(!AdminSecurity.hasValidSession(req)){
+    return replyJson(res,401,{ok:false,error_code:'OPS_SESSION_REQUIRED'});
+  }
+  try{
+    const OpsHub=require('../server/kk-ops-hub.js');
+    const payload=await OpsHub.fetchOpsHubSnapshot({
+      env:process.env,
+      writeHealthFn:async()=>{
+        const [control,writer]=await Promise.all([
+          AdminWriteControl.health(),
+          AdminGoogleWriter.health()
+        ]);
+        return directWriterHealthPayload(control,writer);
+      }
+    });
+    res.setHeader('X-KK-Ops-Hub-Version',OpsHub.VERSION);
+    res.setHeader('X-Content-Type-Options','nosniff');
+    return replyJson(res,200,payload);
+  }catch(_){
+    return replyJson(res,503,{ok:false,error_code:'OPS_HUB_UNAVAILABLE'});
+  }
+}
+
+async function handleOpsHubRecord(req,res){
+  if(!AdminSecurity.hasValidSession(req)){
+    return replyJson(res,401,{ok:false,error_code:'OPS_SESSION_REQUIRED'});
+  }
+  if(!AdminSecurity.sameOrigin(req)){
+    return replyJson(res,403,{ok:false,error_code:'OPS_HUB_ORIGIN_REJECTED'});
+  }
+  let body;
+  try{
+    body=await AdminSecurity._test.bodyOf(req);
+  }catch(_){
+    return replyJson(res,413,{ok:false,error_code:'OPS_HUB_BODY_REJECTED'});
+  }
+  try{
+    const OpsHub=require('../server/kk-ops-hub.js');
+    const result=await OpsHub.recordOpsHubEvent({env:process.env,payload:body});
+    res.setHeader('X-KK-Ops-Hub-Version',OpsHub.VERSION);
+    res.setHeader('X-Content-Type-Options','nosniff');
+    return replyJson(res,result.status||(result.ok?200:400),result);
+  }catch(_){
+    return replyJson(res,503,{ok:false,error_code:'OPS_HUB_RECORD_UNAVAILABLE'});
+  }
+}
+
 module.exports=async function handler(req,res){
-  // The private Operations route must not be rerouted by the user-controlled
-  // __kk_gate query parameter before its own signed-session authorization.
+  // The private Operations routes must not be rerouted by the user-controlled
+  // __kk_gate query parameter before their own signed-session authorization.
   const action=requestAction(req);
   if(req.method==='GET'&&action==='operationsSnapshot'){
     if(!AdminSecurity.authorizeApi(req,res)) return;
     return handleOperationsSnapshot(req,res);
+  }
+  if(req.method==='GET'&&action==='opsHubSnapshot'){
+    if(!AdminSecurity.authorizeApi(req,res)) return;
+    return handleOpsHubSnapshot(req,res);
+  }
+  if(req.method==='POST'&&action==='opsHubRecord'){
+    if(!AdminSecurity.authorizeApi(req,res)) return;
+    return handleOpsHubRecord(req,res);
   }
   const gate=AdminSecurity.gateMode(req);
   if(gate==='make-verify') return AdminMakeGate.handleVerify(req,res);
@@ -179,4 +236,4 @@ module.exports=async function handler(req,res){
   await V5(req,res);
 };
 
-module.exports._test={classifyHealth,enrich,requestAction,directWriterHealthPayload,handleDirectWriterHealth,handleOperationsSnapshot};
+module.exports._test={classifyHealth,enrich,requestAction,directWriterHealthPayload,handleDirectWriterHealth,handleOperationsSnapshot,handleOpsHubSnapshot,handleOpsHubRecord};
