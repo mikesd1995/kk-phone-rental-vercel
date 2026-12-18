@@ -1,6 +1,7 @@
 'use strict';
 
 // Isolated, default-OFF customer auth endpoint. Never reuse Admin sessions or business write paths.
+const { getSiteOrigin, isAllowedSiteHost } = require('../server/site-origin');
 const OAuth = require('../server/kk-customer-line-oauth');
 const { createStore } = require('../server/kk-customer-auth-store');
 const AcceptOnce = require('../server/kk-customer-accept-once-policy');
@@ -8,8 +9,22 @@ const Terms = require('../server/kk-booking-terms-evidence');
 const PortalBookings = require('../server/kk-customer-portal-bookings');
 const crypto = require('node:crypto');
 const TestAdmission = require('../server/kk-line-booking-test-admission');
+const TestTarget = require('../server/kk-line-booking-test-target');
 
 const MAX_BODY_BYTES = 512;
+
+function callbackAllowed(callback, env, admission) {
+  if (isAllowedSiteHost(callback.host, env)) return true;
+  // An isolated, time-limited booking trial may have a separately registered
+  // LINE Login origin. Only use that pinned callback when no site policy is set.
+  // A public deployment or any explicit site configuration remains strict.
+  if (!admission.enabled || env.KK_SITE_ORIGIN !== undefined ||
+      env.KK_EXTRA_ALLOWED_HOSTS !== undefined) return false;
+  const target = TestTarget.configuration(env);
+  TestTarget.assertNow(target);
+  TestTarget.assertDurable(env, target);
+  return target.enabled && getSiteOrigin({ KK_SITE_ORIGIN: callback.origin }) === callback.origin;
+}
 
 function runtime(env = process.env) {
   const admission = TestAdmission.configuration(env);
@@ -25,8 +40,11 @@ function runtime(env = process.env) {
       required.some(key => !env[key])) throw new Error('CUSTOMER_AUTH_RELEASE_GATES_UNMET');
   const callback = new URL(env.KK_LINE_LOGIN_CALLBACK_URL);
   if (callback.protocol !== 'https:' || callback.username || callback.password ||
+      callback.href !== env.KK_LINE_LOGIN_CALLBACK_URL ||
       callback.hash || callback.pathname !== '/api/kk-customer-auth' ||
-      callback.search !== '?action=callback') throw new Error('CUSTOMER_AUTH_CALLBACK_INVALID');
+      callback.search !== '?action=callback' || !callbackAllowed(callback, env, admission)) {
+    throw new Error('CUSTOMER_AUTH_CALLBACK_INVALID');
+  }
   if (!/^\d{6,20}$/.test(env.KK_LINE_LOGIN_CHANNEL_ID) ||
       String(env.KK_CUSTOMER_AUTH_SESSION_SECRET).length < 32) {
     throw new Error('CUSTOMER_AUTH_CONFIG_INVALID');
@@ -105,7 +123,10 @@ async function handler(req, res) {
   if (!config) return send(res, 404, {status: 'FEATURE_DISABLED'});
   // Enforce the registered exact callback host; no use of untrusted forwarded-host
   // or arbitrary next/return/redirect parameters.
-  if (req.headers.host !== config.host) return send(res, 403, {status: 'HOST_NOT_ALLOWED'});
+  // A permitted alias is never interchangeable with the registered redirect.
+  if (typeof req.headers.host !== 'string' || req.headers.host.toLowerCase() !== config.host) {
+    return send(res, 403, {status: 'HOST_NOT_ALLOWED'});
+  }
   const url = new URL(req.url || '/', config.origin);
   const action = url.searchParams.get('action');
   const cookies = req.headers.cookie || '';

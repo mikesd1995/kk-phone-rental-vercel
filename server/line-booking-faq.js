@@ -15,9 +15,8 @@ const {
 } = require('./kk-bangkok-date-utils');
 
 const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
-const SITE_ORIGIN = 'https://kk-phone-rental.vercel.app';
-const STOREFRONT_TH = SITE_ORIGIN + '/';
-const STOREFRONT_EN = SITE_ORIGIN + '/?lang=en';
+const { getSiteOrigin } = require('./site-origin');
+const storefront = lang => getSiteOrigin() + (lang === 'en' ? '/?lang=en' : '/');
 
 const AVAIL_TH_RE = /(?:มีคิวว่างไหม|ดูคิวว่าง|คิวว่าง|งานไหนว่าง|มีงานอะไรบ้าง|เปิดจองงานไหน|ว่างไหม)/u;
 const AVAIL_EN_RE = /\b(?:available\s+(?:dates?|events?|slots?)|upcoming\s+(?:events?|concerts?)|open\s+events?|what\s+events?\s+are\s+open|check\s+availability)\b/i;
@@ -27,29 +26,29 @@ const FAQ_TOPICS = [
     id: 'deposit',
     th: /(?:มัดจำ|ค่ามัดจำ|ประกันเครื่อง|ค่าประกัน|ต้องจ่ายก่อนไหม|จ่ายเงินตอนไหน|โอนก่อนไหม)/u,
     en: /\b(?:deposit|insurance|pay\s+in\s+advance|when\s+do\s+i\s+pay|payment\s+policy)\b/i,
-    replyTh: '💳 นโยบายมัดจำและการชำระเงิน\n• ช่วงโปรโมชั่น: ฟรีประกันเครื่องและไม่ต้องวางมัดจำ เพียงกดติดตาม X (@KK_PhoneRental)\n• ชำระค่าเช่าเต็มจำนวนตอนรับเครื่องที่หน้างานค่ะ\n\nดูคิวว่างและจองได้ที่:\n' + STOREFRONT_TH,
-    replyEn: '💳 Deposit & Payment Policy\n• Promo offer: No deposit and free device insurance — just follow us on X (@KK_PhoneRental).\n• Full payment is collected in person when you pick up the equipment at the venue.\n\nBrowse open dates & book:\n' + STOREFRONT_EN
+    get replyTh() { return '💳 นโยบายมัดจำและการชำระเงิน\n• ช่วงโปรโมชั่น: ฟรีประกันเครื่องและไม่ต้องวางมัดจำ เพียงกดติดตาม X (@KK_PhoneRental)\n• ชำระค่าเช่าเต็มจำนวนตอนรับเครื่องที่หน้างานค่ะ\n\nดูคิวว่างและจองได้ที่:\n' + storefront('th'); },
+    get replyEn() { return '💳 Deposit & Payment Policy\n• Promo offer: No deposit and free device insurance — just follow us on X (@KK_PhoneRental).\n• Full payment is collected in person when you pick up the equipment at the venue.\n\nBrowse open dates & book:\n' + storefront('en'); }
   },
   {
     id: 'discount',
     th: /(?:ส่วนลด|โปรโมชั่น|โปรโมชัน|ลูกค้าใหม่|ลูกค้าเก่า|ลดกี่บาท|ลดเท่าไหร่)/u,
     en: /\b(?:discount|promo|promotion|coupon|returning\s+customer|first\s+time)\b/i,
-    replyTh: '🎟️ ส่วนลดพิเศษ KK Phone Rental\n• ลูกค้าใหม่: ลด 40 บาท\n• ลูกค้าเก่าที่มีรีวิว: ลด 100 บาท\n• ฟรีประกันเครื่อง & ไม่เก็บมัดจำ (เพียงฟอล X @KK_PhoneRental)\n\nเช็กงานและราคาหน้าเว็บ:\n' + STOREFRONT_TH,
-    replyEn: '🎟️ KK Phone Rental Discounts\n• First-time customers: 40 THB off\n• Returning customers with a review: 100 THB off\n• Zero deposit & free device insurance (follow X @KK_PhoneRental)\n\nView events & prices:\n' + STOREFRONT_EN
+    get replyTh() { return '🎟️ ส่วนลดพิเศษ KK Phone Rental\n• ลูกค้าใหม่: ลด 40 บาท\n• ลูกค้าเก่าที่มีรีวิว: ลด 100 บาท\n• ฟรีประกันเครื่อง & ไม่เก็บมัดจำ (เพียงฟอล X @KK_PhoneRental)\n\nเช็กงานและราคาหน้าเว็บ:\n' + storefront('th'); },
+    get replyEn() { return '🎟️ KK Phone Rental Discounts\n• First-time customers: 40 THB off\n• Returning customers with a review: 100 THB off\n• Zero deposit & free device insurance (follow X @KK_PhoneRental)\n\nView events & prices:\n' + storefront('en'); }
   },
   {
     id: 'accessories',
     th: /(?:อุปกรณ์.*(?:อะไร|บ้าง)|มีอะไรให้บ้าง|แถมอะไร|พาวเวอร์แบงค์|แบตสำรอง|กระเป๋า|เซ็ตเช่า)/u,
     en: /\b(?:what'?s\s+included|included|accessories|power\s*bank|pouch|in\s+the\s+set)\b/i,
-    replyTh: '🎒 อุปกรณ์ที่ได้รับในเซ็ตเช่า\n• เซ็ตมือถือ: ตัวเครื่องมือถือ + กระเป๋าใส่มือถือ + แบตสำรอง (Powerbank)\n• หากเช่าเลนส์เสริมเพิ่ม: มีถุงใส่เลนส์และผ้าเช็ดเลนส์ให้ครบชุดค่ะ\n\nเลือกงานและแพ็กเกจ:\n' + STOREFRONT_TH,
-    replyEn: '🎒 What’s Included in Your Rental\n• Phone set: Smartphone + carrying pouch + power bank\n• With add-on telephoto lens: Lens pouch + microfiber cleaning cloth\n\nSee available packages:\n' + STOREFRONT_EN
+    get replyTh() { return '🎒 อุปกรณ์ที่ได้รับในเซ็ตเช่า\n• เซ็ตมือถือ: ตัวเครื่องมือถือ + กระเป๋าใส่มือถือ + แบตสำรอง (Powerbank)\n• หากเช่าเลนส์เสริมเพิ่ม: มีถุงใส่เลนส์และผ้าเช็ดเลนส์ให้ครบชุดค่ะ\n\nเลือกงานและแพ็กเกจ:\n' + storefront('th'); },
+    get replyEn() { return '🎒 What’s Included in Your Rental\n• Phone set: Smartphone + carrying pouch + power bank\n• With add-on telephoto lens: Lens pouch + microfiber cleaning cloth\n\nSee available packages:\n' + storefront('en'); }
   },
   {
     id: 'pickup',
     th: /(?:รับเครื่องที่ไหน|คืนเครื่องที่ไหน|รับ-?คืนที่ไหน|รับของที่ไหน|ส่งแมสไหม|นัดรับยังไง|รับส่ง)/u,
     en: /\b(?:where\s+to\s+pick\s*up|pick\s*up\s+location|where.*return|delivery|meet\s*up)\b/i,
-    replyTh: '📍 การรับและคืนอุปกรณ์\n• รับและคืนอุปกรณ์ที่หน้างานคอนเสิร์ต/อีเวนต์เท่านั้น พร้อมสอนวิธีใช้งานเบื้องต้นก่อนเข้างานค่ะ\n• เวลานัดรับสามารถแจ้งล่วงหน้าหรือยืนยันใกล้วันงานได้ค่ะ\n\nเช็กคิวงานที่เปิดรับจอง:\n' + STOREFRONT_TH,
-    replyEn: '📍 Pick-Up & Return\n• Venue pick-up and return only (right at the concert/event venue), including a quick walkthrough before the show.\n• You can confirm your preferred pick-up time when booking or closer to event day.\n\nBrowse events:\n' + STOREFRONT_EN
+    get replyTh() { return '📍 การรับและคืนอุปกรณ์\n• รับและคืนอุปกรณ์ที่หน้างานคอนเสิร์ต/อีเวนต์เท่านั้น พร้อมสอนวิธีใช้งานเบื้องต้นก่อนเข้างานค่ะ\n• เวลานัดรับสามารถแจ้งล่วงหน้าหรือยืนยันใกล้วันงานได้ค่ะ\n\nเช็กคิวงานที่เปิดรับจอง:\n' + storefront('th'); },
+    get replyEn() { return '📍 Pick-Up & Return\n• Venue pick-up and return only (right at the concert/event venue), including a quick walkthrough before the show.\n• You can confirm your preferred pick-up time when booking or closer to event day.\n\nBrowse events:\n' + storefront('en'); }
   },
   {
     id: 'documents',
@@ -69,15 +68,15 @@ const FAQ_TOPICS = [
     id: 'howto',
     th: /(?:เช่ายังไง|จองยังไง|วิธีเช่า|วิธีจอง|ขั้นตอนการเช่า|ขั้นตอนการจอง|คำถามที่พบบ่อย|คำถามยอดฮิต|ถามตอบ)/u,
     en: /\b(?:how\s+to\s+rent|how\s+to\s+book|booking\s+steps|how\s+does\s+it\s+work|faq|frequently\s+asked)\b/i,
-    replyTh: '📱 วิธีเช่ามือถือกับ KK Phone Rental (3 ขั้นตอนง่ายๆ)\n1. เปิดหน้าเว็บเลือกงานคอนเสิร์ต/แฟนมีทที่ต้องการ\n2. เลือกรุ่นมือถือ/แพ็กเกจเลนส์ แล้วกด “จองเลย” เพื่อส่งข้อความจองใน LINE นี้\n3. รอร้านยืนยันคิว แล้วนัดรับ-คืนและชำระเงินที่หน้างานได้เลยค่ะ\n\nเลือกงานและเช็กคิวว่าง:\n' + STOREFRONT_TH,
-    replyEn: '📱 How to Rent (3 Easy Steps)\n1. Open our storefront and pick your concert or fan meeting.\n2. Choose your phone/lens package and tap “Book now” to send your request here on LINE.\n3. Wait for confirmation, then pick up, pay, and return right at the venue.\n\nBrowse events & availability:\n' + STOREFRONT_EN
+    get replyTh() { return '📱 วิธีเช่ามือถือกับ KK Phone Rental (3 ขั้นตอนง่ายๆ)\n1. เปิดหน้าเว็บเลือกงานคอนเสิร์ต/แฟนมีทที่ต้องการ\n2. เลือกรุ่นมือถือ/แพ็กเกจเลนส์ แล้วกด “จองเลย” เพื่อส่งข้อความจองใน LINE นี้\n3. รอร้านยืนยันคิว แล้วนัดรับ-คืนและชำระเงินที่หน้างานได้เลยค่ะ\n\nเลือกงานและเช็กคิวว่าง:\n' + storefront('th'); },
+    get replyEn() { return '📱 How to Rent (3 Easy Steps)\n1. Open our storefront and pick your concert or fan meeting.\n2. Choose your phone/lens package and tap “Book now” to send your request here on LINE.\n3. Wait for confirmation, then pick up, pay, and return right at the venue.\n\nBrowse events & availability:\n' + storefront('en'); }
   },
   {
     id: 'pricing',
     th: /(?:ราคาเท่าไหร่|เรทราคา|ค่าเช่าเท่าไหร่|กี่บาท|ขอราคา|ดูราคา|มีรุ่นไหนบ้าง|รุ่นอะไรบ้าง)/u,
     en: /\b(?:how\s+much|price|pricing|rates?|what\s+models?|available\s+models?)\b/i,
-    replyTh: '💰 ราคาและรุ่นที่ให้บริการ\n• รุ่นหลัก: Vivo X300 Pro และ Vivo X500 Pro Max (พร้อมตัวเลือกเลนส์ซูม 200mm / 400mm)\n• ราคาแตกต่างตามแต่ละงานและแพ็กเกจ สามารถเช็กราคาและคิวว่างแบบเรียลไทม์ได้ที่:\n' + STOREFRONT_TH + '\n\nลูกค้าใหม่ลด 40฿ · ลูกค้าเก่ามีรีวิวลด 100฿ ค่ะ',
-    replyEn: '💰 Pricing & Available Models\n• Models: Vivo X300 Pro & Vivo X500 Pro Max (with optional 200mm / 400mm telephoto lens bundles).\n• Exact pricing & live slot availability vary by event — check anytime at:\n' + STOREFRONT_EN + '\n\n40 THB off for new customers · 100 THB off for returning customers with a review.'
+    get replyTh() { return '💰 ราคาและรุ่นที่ให้บริการ\n• รุ่นหลัก: Vivo X300 Pro และ Vivo X500 Pro Max (พร้อมตัวเลือกเลนส์ซูม 200mm / 400mm)\n• ราคาแตกต่างตามแต่ละงานและแพ็กเกจ สามารถเช็กราคาและคิวว่างแบบเรียลไทม์ได้ที่:\n' + storefront('th') + '\n\nลูกค้าใหม่ลด 40฿ · ลูกค้าเก่ามีรีวิวลด 100฿ ค่ะ'; },
+    get replyEn() { return '💰 Pricing & Available Models\n• Models: Vivo X300 Pro & Vivo X500 Pro Max (with optional 200mm / 400mm telephoto lens bundles).\n• Exact pricing & live slot availability vary by event — check anytime at:\n' + storefront('en') + '\n\n40 THB off for new customers · 100 THB off for returning customers with a review.'; }
   }
 ];
 
@@ -139,14 +138,14 @@ function formatOpenEventsReply(webReadyValues, lang, now = new Date()) {
       date_label: dateKey ? formatShortDayMonth(dateKey) : (row.event_date_text || '-'),
       phones,
       lenses,
-      url: `${SITE_ORIGIN}/event/${encodeURIComponent(eid)}${en ? '?lang=en' : ''}`
+      url: `${getSiteOrigin()}/event/${encodeURIComponent(eid)}${en ? '?lang=en' : ''}`
     });
   }
   open.sort((a, b) => a.event_date.localeCompare(b.event_date) || a.event_name.localeCompare(b.event_name));
   if (!open.length) {
     return en
-      ? `📅 Live Availability\nAll upcoming listed dates are currently full or being updated. Check full schedule anytime at:\n${STOREFRONT_EN}`
-      : `📅 เช็กคิวว่างล่าสุด\nตอนนี้หน้าเว็บกำลังอัปเดตรอบงานใหม่ ดูตารางทั้งหมดและจองคิวหลุดได้ที่:\n${STOREFRONT_TH}`;
+      ? `📅 Live Availability\nAll upcoming listed dates are currently full or being updated. Check full schedule anytime at:\n${storefront('en')}`
+      : `📅 เช็กคิวว่างล่าสุด\nตอนนี้หน้าเว็บกำลังอัปเดตรอบงานใหม่ ดูตารางทั้งหมดและจองคิวหลุดได้ที่:\n${storefront('th')}`;
   }
   const top = open.slice(0, 5);
   const lines = top.map((ev, i) =>
@@ -155,8 +154,8 @@ function formatOpenEventsReply(webReadyValues, lang, now = new Date()) {
     `   👉 ${ev.url}`
   );
   const more = open.length > top.length
-    ? (en ? `\n\n+${open.length - top.length} more open events at:\n${STOREFRONT_EN}` : `\n\n+ อีก ${open.length - top.length} งานที่ยังเปิดรับจอง ดูทั้งหมดที่:\n${STOREFRONT_TH}`)
-    : (en ? `\n\nBrowse all events:\n${STOREFRONT_EN}` : `\n\nดูงานทั้งหมดและจองเลย:\n${STOREFRONT_TH}`);
+    ? (en ? `\n\n+${open.length - top.length} more open events at:\n${storefront('en')}` : `\n\n+ อีก ${open.length - top.length} งานที่ยังเปิดรับจอง ดูทั้งหมดที่:\n${storefront('th')}`)
+    : (en ? `\n\nBrowse all events:\n${storefront('en')}` : `\n\nดูงานทั้งหมดและจองเลย:\n${storefront('th')}`);
   const header = en
     ? `📅 Upcoming Open Events (${open.length} available)`
     : `📅 งานคอนเสิร์ต/แฟนมีทที่ยังมีคิวว่าง (${open.length} งาน)`;
@@ -202,13 +201,13 @@ async function handleFaqQuery(event, options = {}) {
         replyText = formatOpenEventsReply(values, avail.lang, options.now || new Date());
       } else {
         replyText = avail.lang === 'en'
-          ? `📅 Check live slot availability and book anytime at:\n${STOREFRONT_EN}`
-          : `📅 เช็กคิวว่างแบบเรียลไทม์และเลือกงานที่ต้องการได้ที่:\n${STOREFRONT_TH}`;
+          ? `📅 Check live slot availability and book anytime at:\n${storefront('en')}`
+          : `📅 เช็กคิวว่างแบบเรียลไทม์และเลือกงานที่ต้องการได้ที่:\n${storefront('th')}`;
       }
     } catch (_) {
       replyText = avail.lang === 'en'
-        ? `📅 Check live slot availability and book anytime at:\n${STOREFRONT_EN}`
-        : `📅 เช็กคิวว่างแบบเรียลไทม์และเลือกงานที่ต้องการได้ที่:\n${STOREFRONT_TH}`;
+        ? `📅 Check live slot availability and book anytime at:\n${storefront('en')}`
+        : `📅 เช็กคิวว่างแบบเรียลไทม์และเลือกงานที่ต้องการได้ที่:\n${storefront('th')}`;
     }
     await replyFn(event.replyToken, {
       type: 'text',

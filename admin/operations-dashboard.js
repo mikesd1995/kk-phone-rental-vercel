@@ -197,6 +197,7 @@ function normalize(source,now=new Date()){
  return {records,meta:{generatedAt:Number.isFinite(fetched)?new Date(fetched).toISOString():null,fresh,viaPublic,privateSourceVerified,snapshotSource:display(d.snapshot_source||'unknown'),xLogAvailable:false,locksAvailable,unassignedActiveBooking,complete:missing.length===0&&locksAvailable&&!unassignedActiveBooking}};
 }
 function mount(doc,win){
+ const siteOrigin=doc.querySelector?.('meta[name="kk-site-origin"]')?.content || win.location?.origin || '';
  const $=id=>doc.getElementById(id);const state={records:[],view:'table',meta:null,plans:[],ratio:60,tableLimit:TABLE_PAGE_SIZE};
  const storageKey='kk_ops_dashboard_v4_draft_only';
  try{const saved=JSON.parse(win.localStorage.getItem(storageKey)||'{}');if(Array.isArray(saved.plans))state.plans=saved.plans.filter(p=>p&&p.status==='draft_pending_live_verification'&&typeof p.reason==='string').slice(0,200);if(Number.isFinite(saved.ratio)&&saved.ratio>=0&&saved.ratio<=100)state.ratio=saved.ratio;}catch(_){ }
@@ -224,7 +225,7 @@ function mount(doc,win){
   const div=node(doc,'div','detail-text');div.appendChild(node(doc,'h3','',e.name));
   [e.date+' · '+e.venue,'Event ID: '+e.id,'เว็บ: '+e.web,'มือถือ: '+(e.stock??'ไม่ทราบ')+' · โทรศัพท์ '+(e.phone??'ไม่ระบุ')+' บาท / พร้อมเลนส์ '+(e.bundle??'ไม่ระบุ')+' บาท','บุกกิ้งที่ยังใช้งาน: '+(e.bookings??'รอตรวจ')+' · ประวัติทั้งหมด: '+(e.bookingTotal??'รอตรวจ'),'Owner Lock: '+e.lock,'ประเด็น QA: '+e.qa.join(' / ')].forEach(t=>div.appendChild(node(doc,'p','',t)));
   div.appendChild(node(doc,'h4','','Post safety gate: HOLD'));div.appendChild(node(doc,'p','reasons',e.gate.join(' / ')));
-  const link=node(doc,'a','btn','ตรวจหน้าร้านจริง');link.href='https://kk-phone-rental.vercel.app/';link.target='_blank';link.rel='noopener noreferrer';div.appendChild(link);root.appendChild(div);$('details').hidden=false;$('details').scrollIntoView({behavior:'smooth',block:'start'});
+  const link=node(doc,'a','btn','ตรวจหน้าร้านจริง');link.href=siteOrigin+'/';link.target='_blank';link.rel='noopener noreferrer';div.appendChild(link);root.appendChild(div);$('details').hidden=false;$('details').scrollIntoView({behavior:'smooth',block:'start'});
  }
  function renderTable(rows){const tbody=$('rows');tbody.replaceChildren();const visible=pageRows(rows,state.tableLimit);for(const e of visible){
   const tr=node(doc,'tr');const name=node(doc,'td');name.appendChild(node(doc,'div','name',e.name));name.appendChild(node(doc,'div','tiny',e.date));tr.appendChild(name);

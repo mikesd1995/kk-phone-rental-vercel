@@ -4,6 +4,8 @@ const crypto=require('crypto');
 const fs=require('fs');
 const path=require('path');
 const zlib=require('zlib');
+const {isIP}=require('node:net');
+const {getSiteOrigin}=require('./site-origin');
 
 const COOKIE_NAME='__Host-kk_admin_session';
 const SESSION_TTL_SECONDS=8*60*60;
@@ -13,7 +15,9 @@ const BLOCK_MS=15*60*1000;
 const MAX_AUTH_BODY_BYTES=4096;
 const AUTHORIZED_REQUEST=Symbol.for('kk-phone-rental.admin.authorized-request.v1');
 const authorizedRequests=new WeakSet();
+const MAX_ATTEMPT_KEYS=5000;
 const attempts=new Map();
+let nextSweepAt=0;
 const ADMIN_ROOT=path.resolve(process.cwd(),'admin');
 let ADMIN_REAL_ROOT=ADMIN_ROOT;
 try{ ADMIN_REAL_ROOT=fs.realpathSync(ADMIN_ROOT); }catch(_){ }
@@ -32,6 +36,7 @@ const TYPES={
   '.woff2':'font/woff2'
 };
 let cachedAdminHtml='';
+let cachedAdminOrigin='';
 let cachedAdminHtmlEncoded=null;
 const ASSET_MEMORY_CACHE=new Map();
 const MAX_ASSET_MEMORY_ENTRIES=48;
@@ -77,19 +82,26 @@ function compressPayload(buf){
   return {raw,br,gzip};
 }
 
+function withSiteOrigin(html,origin){
+  // Only dnsHost-validated HTTPS origins reach these protected HTML pages.
+  return html.replace('<head>','<head>\n  <meta name="kk-site-origin" content="'+origin+'">');
+}
+
 function readCachedAsset(file){
   let stat;
   try{ stat=fs.statSync(file); }catch(_){ return null; }
   if(!stat.isFile()) return null;
+  const siteOrigin=path.basename(file)==='operations-dashboard.html'?getSiteOrigin():'';
   const existing=ASSET_MEMORY_CACHE.get(file);
-  if(existing && existing.mtimeMs===stat.mtimeMs && existing.size===stat.size){
+  if(existing && existing.siteOrigin===siteOrigin && existing.mtimeMs===stat.mtimeMs && existing.size===stat.size){
     return existing;
   }
-  const raw=fs.readFileSync(file);
+  const raw=siteOrigin ? Buffer.from(withSiteOrigin(fs.readFileSync(file,'utf8'),siteOrigin)) : fs.readFileSync(file);
   const ext=path.extname(file).toLowerCase();
   const compressible=COMPRESSIBLE_EXTS.has(ext);
   const encoded=compressible?compressPayload(raw):{raw,br:null,gzip:null};
   const entry={
+    siteOrigin,
     mtimeMs:stat.mtimeMs,
     size:stat.size,
     contentType:contentType(file),
@@ -216,47 +228,158 @@ function legacyPin(req){
 }
 
 function hasValidLegacyPin(req){
+  // Legacy callers consume a synchronous boolean. Never return a truthy
+  // Promise or bypass a shared lock via an unmetered raw-header comparison.
+  if(pinStoreMode()!=='memory') return false;
   const expected=String(process.env.KK_ADMIN_PIN||'').trim();
   const provided=legacyPin(req);
-  return !!expected&&!!provided&&safeEqual(provided,expected);
+  if(!expected||!provided) return false;
+  const now=Date.now();
+  if(!rateState(req,now,'legacy-api').allowed) return false;
+  if(!safeEqual(provided,expected)){
+    recordFailure(req,now,'legacy-api');
+    return false;
+  }
+  clearFailures(req,'legacy-api');
+  return true;
+}
+
+function normalizedIp(value){
+  if(typeof value!=='string'||value.length>64||value.includes('%')) return '';
+  const ip=value.trim();
+  const family=isIP(ip);
+  if(family===4) return ip;
+  if(family!==6) return '';
+  // Compress equivalent IPv6 spellings and collapse IPv4-mapped clients.
+  const canonical=new URL('https://['+ip+']/').hostname.slice(1,-1);
+  const mapped=/^::ffff:([a-f0-9]+):([a-f0-9]+)$/.exec(canonical);
+  return mapped ? mapped.slice(1).flatMap(s=>{
+    const n=parseInt(s,16);
+    return [n>>>8,n&255];
+  }).join('.') : canonical;
 }
 
 function clientIp(req){
-  const forwarded=String(req&&req.headers&&req.headers['x-forwarded-for']||'').split(',')[0].trim();
-  return forwarded||String(req&&req.headers&&req.headers['x-real-ip']||'').trim()||'unknown';
+  const h=req?.headers||{};
+  // The edge must overwrite its trusted headers. Never key by a caller's
+  // leftmost X-Forwarded-For value when a verified peer is present.
+  const edge=h['x-vercel-forwarded-for'];
+  const xff=h['x-forwarded-for'];
+  return normalizedIp(typeof edge==='string' ? edge.split(',',1)[0] : '') ||
+    normalizedIp(h['x-real-ip']) || normalizedIp(req?.socket?.remoteAddress) ||
+    normalizedIp(typeof xff==='string' ? xff.slice(xff.lastIndexOf(',')+1) : '') || 'unknown';
 }
 
 function clientKey(req,scope='login'){
-  return `${scope}:${clientIp(req)}`;
+  return scope+':'+clientIp(req);
 }
 
 function cleanEntry(entry,now){
   if(!entry) return null;
   if(entry.blockedUntil&&entry.blockedUntil<=now) return null;
-  if(!entry.blockedUntil&&now-entry.firstFailureAt>FAILURE_WINDOW_MS) return null;
+  if(!entry.blockedUntil&&now-entry.firstFailureAt>=FAILURE_WINDOW_MS) return null;
   return entry;
 }
 
 function rateState(req,now=Date.now(),scope='login'){
   const key=clientKey(req,scope);
   const entry=cleanEntry(attempts.get(key),now);
-  if(!entry){ attempts.delete(key); return {allowed:true,key,retryAfter:0}; }
-  if(entry.blockedUntil&&entry.blockedUntil>now){
+  if(!entry){
+    attempts.delete(key);
+    if(attempts.size>=MAX_ATTEMPT_KEYS && now>=nextSweepAt){
+      for(const [k,v] of attempts) if(!cleanEntry(v,now)) attempts.delete(k);
+      nextSweepAt=now+1000;
+    }
+    // Key churn must not displace an existing lockout or grant unlimited
+    // guesses to an untracked client when memory is full.
+    if(attempts.size>=MAX_ATTEMPT_KEYS) return {allowed:false,key,retryAfter:1};
+    return {allowed:true,key,retryAfter:0};
+  }
+  if(entry.blockedUntil>now){
     return {allowed:false,key,retryAfter:Math.max(1,Math.ceil((entry.blockedUntil-now)/1000))};
   }
   return {allowed:true,key,retryAfter:0};
 }
 
 function recordFailure(req,now=Date.now(),scope='login'){
-  const key=clientKey(req,scope);
-  const entry=cleanEntry(attempts.get(key),now)||{count:0,firstFailureAt:now,blockedUntil:0};
+  const state=rateState(req,now,scope);
+  if(!state.allowed) return state;
+  const entry=attempts.get(state.key)||{count:0,firstFailureAt:now,blockedUntil:0};
   entry.count+=1;
   if(entry.count>=FAILURE_LIMIT) entry.blockedUntil=now+BLOCK_MS;
-  attempts.set(key,entry);
+  attempts.set(state.key,entry);
   return rateState(req,now,scope);
 }
 
 function clearFailures(req,scope='login'){ attempts.delete(clientKey(req,scope)); }
+
+function pinStoreMode(){
+  const mode=String(process.env.KK_ADMIN_PIN_RATE_STORE||'').trim().toLowerCase();
+  if(mode) return mode;
+  // A half-configured durable store must not silently revert to per-instance limits.
+  return process.env.KK_ADMIN_PIN_RATE_URL||process.env.KK_ADMIN_PIN_RATE_TOKEN ? 'invalid' : 'memory';
+}
+
+// Atomic server-side decision. A correct attempt cannot clear a live lock.
+// The fixed window begins on the first failure, the lock starts on failure five.
+// The return value is 0 for an unblocked attempt or the remaining whole seconds.
+const PIN_ATTEMPT_LUA=[
+  "local count = tonumber(redis.call('GET', KEYS[1]) or '0')",
+  "if not count or count < 0 then return -1 end",
+  "if count >= tonumber(ARGV[2]) then",
+  "  local ttl = redis.call('PTTL', KEYS[1])",
+  "  if ttl < 0 then return -1 end",
+  "  return math.max(1, math.ceil(ttl / 1000))",
+  "end",
+  "if ARGV[1] == '1' then redis.call('DEL', KEYS[1]); return 0 end",
+  "count = redis.call('INCR', KEYS[1])",
+  "if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[3]) end",
+  "if count >= tonumber(ARGV[2]) then",
+  "  redis.call('PEXPIRE', KEYS[1], ARGV[4])",
+  "  return math.ceil(tonumber(ARGV[4]) / 1000)",
+  "end",
+  "return 0"
+].join('\n');
+
+// One request per attempt, no read-then-write window and no local fallback
+// on a configured store error. A Supabase adapter must implement this same
+// transaction under a per-key lock with a service-only scalar RPC.
+async function persistentPinAttempt(mode,key,matched){
+  const url=String(process.env.KK_ADMIN_PIN_RATE_URL||'').trim().replace(/\/+$/,'');
+  const token=String(process.env.KK_ADMIN_PIN_RATE_TOKEN||'').trim();
+  const kv=mode==='kv';
+  const trusted=kv ? /^https:\/\/[a-z0-9-]+\.(?:upstash\.io|kv\.vercel-storage\.com)$/ :
+    /^https:\/\/[a-z0-9-]+\.supabase\.co$/;
+  if((!kv&&mode!=='supabase')||!trusted.test(url)||!token) throw new Error('PIN_STORE_CONFIG');
+  const digest=crypto.createHmac('sha256',token).update('kk:admin:pin:v1\0').update(key).digest('hex');
+  const bucket='kk:admin:pin:v1:'+digest;
+  const headers={'Content-Type':'application/json',Accept:'application/json'};
+  if(!kv) headers.apikey=token;
+  if(kv||!token.startsWith('sb_secret_')) headers.Authorization='Bearer '+token;
+  const body=kv
+    ? ['EVAL',PIN_ATTEMPT_LUA,'1',bucket,matched?'1':'0',String(FAILURE_LIMIT),String(FAILURE_WINDOW_MS),String(BLOCK_MS)]
+    : {p_key:bucket,p_matched:matched,p_limit:FAILURE_LIMIT,p_window_ms:FAILURE_WINDOW_MS,p_block_ms:BLOCK_MS};
+  const target=kv ? url : url+'/rest/v1/rpc/kk_admin_pin_attempt_v1';
+  const response=await fetch(target,{
+    method:'POST',headers,body:JSON.stringify(body),redirect:'error',cache:'no-store',
+    signal:AbortSignal.timeout(2500)
+  });
+  if(!response.ok||response.status!==200||response.redirected) throw new Error('PIN_STORE_HTTP');
+  const payload=await response.json();
+  const retryAfter=kv ? payload?.result : payload;
+  if(payload?.error!=null||!Number.isSafeInteger(retryAfter)||retryAfter<0||retryAfter>BLOCK_MS/1000){
+    throw new Error('PIN_STORE_RESPONSE');
+  }
+  return {allowed:retryAfter===0,retryAfter};
+}
+
+function memoryPinAttempt(req,matched){
+  const now=Date.now();
+  if(!matched) return recordFailure(req,now);
+  const state=rateState(req,now);
+  if(state.allowed) clearFailures(req);
+  return state;
+}
 
 function sessionCookie(token){
   return `${COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_TTL_SECONDS}`;
@@ -402,14 +525,16 @@ function redirect(res,to){
 }
 
 function loadAdminHtml(){
-  if(cachedAdminHtml) return cachedAdminHtml;
+  const siteOrigin=getSiteOrigin();
+  if(cachedAdminHtml && cachedAdminOrigin===siteOrigin) return cachedAdminHtml;
   const file=path.join(ADMIN_ROOT,'index.html');
   const source=fs.readFileSync(file,'utf8');
   const scriptMarker='<script src="/admin/snapshot-health.js?v=resilience-1"></script>';
   const loginMarker='<section id="loginPanel" class="card login-card">';
   if(!source.includes(scriptMarker)) throw new Error('Admin bootstrap marker not found');
   if(!source.includes(loginMarker)) throw new Error('Admin login compatibility marker not found');
-  cachedAdminHtml=source
+  cachedAdminOrigin=siteOrigin;
+  cachedAdminHtml=withSiteOrigin(source,siteOrigin)
     .replace(loginMarker,'<section id="loginPanel" class="card login-card hidden" aria-hidden="true">')
     .replace(scriptMarker,'<script src="/admin/session-bridge.js?v=auth-gate-4"></script>\n  '+scriptMarker);
   const encoded=compressPayload(cachedAdminHtml);
@@ -430,27 +555,28 @@ async function handleAuth(req,res){
   try{ payload=await bodyOf(req); }
   catch(_){ return json(res,413,{ok:false,error:'Request rejected'}); }
 
-  if(String(payload.action||'').toLowerCase()==='logout'){
+  if(String(payload?.action||'').toLowerCase()==='logout'){
     res.setHeader('Set-Cookie',clearSessionCookie());
     return json(res,200,{ok:true,authenticated:false});
   }
 
-  const rate=rateState(req,Date.now(),'login');
+  const expected=String(process.env.KK_ADMIN_PIN||'').trim();
+  if(!expected) return json(res,503,{ok:false,error:'Admin access is unavailable'});
+  const provided=String(payload?.pin||'').trim();
+  const matched=safeEqual(provided,expected);
+  const mode=pinStoreMode();
+  let rate;
+  try{
+    rate=mode==='memory' ? memoryPinAttempt(req,matched) :
+      await persistentPinAttempt(mode,clientKey(req),matched);
+  }catch(_){
+    return json(res,503,{ok:false,error:'Admin access is unavailable'});
+  }
   if(!rate.allowed){
     res.setHeader('Retry-After',String(rate.retryAfter));
     return json(res,429,{ok:false,error:'ลองใหม่ภายหลัง'});
   }
-
-  const expected=String(process.env.KK_ADMIN_PIN||'').trim();
-  const provided=String(payload.pin||'').trim();
-  if(!expected) return json(res,503,{ok:false,error:'Admin access is unavailable'});
-  if(!safeEqual(provided,expected)){
-    const next=recordFailure(req,Date.now(),'login');
-    if(!next.allowed) res.setHeader('Retry-After',String(next.retryAfter));
-    return json(res,next.allowed?401:429,{ok:false,error:next.allowed?'PIN ไม่ถูกต้อง':'ลองใหม่ภายหลัง'});
-  }
-
-  clearFailures(req,'login');
+  if(!matched) return json(res,401,{ok:false,error:'PIN ไม่ถูกต้อง'});
   res.setHeader('Set-Cookie',sessionCookie(issueToken()));
   return json(res,200,{ok:true,authenticated:true});
 }
@@ -511,33 +637,23 @@ function authorizeApi(req,res){
   if(!expected){ json(res,503,{ok:false,error:'Admin access is unavailable'}); return false; }
 
   if(hasValidSession(req)){
-    clearFailures(req,'login');
-    clearFailures(req,'legacy-api');
     markAuthorizedRequest(req);
     // Preserve trusted legacy downstream compatibility when the runtime permits
     // request-header replacement, but never depend on that mutation for signed sessions.
     try{ req.headers=Object.assign({},req.headers||{}, {'x-admin-pin':expected}); }catch(_){ }
     return true;
   }
-  if(hasValidLegacyPin(req)){
-    clearFailures(req,'legacy-api');
-    markAuthorizedRequest(req);
-    return true;
-  }
-
   const provided=legacyPin(req);
-  if(!provided){
+  if(!provided||pinStoreMode()!=='memory'){
     json(res,401,{ok:false,error:'Unauthorized'});
     return false;
   }
 
-  const rate=rateState(req,Date.now(),'legacy-api');
-  if(!rate.allowed){
-    res.setHeader('Retry-After',String(rate.retryAfter));
-    json(res,429,{ok:false,error:'Too many authentication attempts'});
-    return false;
+  if(hasValidLegacyPin(req)){
+    markAuthorizedRequest(req);
+    return true;
   }
-  const next=recordFailure(req,Date.now(),'legacy-api');
+  const next=rateState(req,Date.now(),'legacy-api');
   if(!next.allowed) res.setHeader('Retry-After',String(next.retryAfter));
   json(res,next.allowed?401:429,{ok:false,error:'Unauthorized'});
   return false;
@@ -557,6 +673,7 @@ module.exports={
   noStore,
   _test:{
     attempts,
+    MAX_ATTEMPT_KEYS,
     clientIp,
     clientKey,
     signingKey,

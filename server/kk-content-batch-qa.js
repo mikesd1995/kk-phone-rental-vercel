@@ -58,7 +58,7 @@ function hookLines(post,input={}){
   const lines=text(post).split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   return lines.filter(line=>{
     if(line===Qa.BRAND_LINE)return false;
-    if(line.includes('kk-phone-rental.vercel.app'))return false;
+    if(Qa.hasBookingLink(line))return false;
     if(/^#[\p{L}\p{M}\p{N}_]+(?:\s+#[\p{L}\p{M}\p{N}_]+)*$/u.test(line))return false;
     if(/^(?:[\p{Extended_Pictographic}\uFE0F]\s*)*(?:งาน\s*)?#[\p{L}\p{M}\p{N}_]+$/u.test(line))return false;
     if(/^(?:🔥|🎤|🗓️?|📍|📱|☁️|🎁|💙|👉|⚡|📸|🚨)\s*/u.test(line)){
