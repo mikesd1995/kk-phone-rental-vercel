@@ -1697,6 +1697,10 @@ async function handleTelegramUpdate(update, options = {}) {
       return { ok: true, ignored: 'NON_OWNER_CALLBACK' };
     }
     const data = text(cq.data);
+    const approvingEvent = data.startsWith('s:approve:') || data.startsWith('s:force:');
+    // Pin this before the first provider call or queue claim. A bad domain
+    // must never turn an already-created event into a failed queue item.
+    const eventOrigin = approvingEvent ? getSiteOrigin(env) : '';
     await tg.answerCallbackQuery(cq.id, 'กำลังดำเนินการ...');
 
     if (data === 'sys:pause' || data === 'sys:resume') {
@@ -2042,7 +2046,7 @@ async function handleTelegramUpdate(update, options = {}) {
     }
 
     // Event scanner approval actions: s:<approve|force|skip>:<id>
-    if (data.startsWith('s:approve:') || data.startsWith('s:force:')) {
+    if (approvingEvent) {
       const pauseState = await checkSystemPaused(store, { failClosed: true });
       if (pauseState.paused) {
         await tg.sendMessage(chatId, '⏸️ ระบบอยู่ในโหมด Emergency Pause (หรือไม่สามารถตรวจสถานะ Pause ได้) — กด /resume ก่อนอนุมัติเพิ่มงานขึ้นเว็บครับ', menuKeyboard());
@@ -2053,7 +2057,7 @@ async function handleTelegramUpdate(update, options = {}) {
       const item = await store.getById(itemId);
       if (!item) return { ok: true, action: 'scan_not_found' };
       if (item.status === 'published' && item.published_event_id) {
-        await tg.sendMessage(chatId, `✅ งานนี้ขึ้นหน้าเว็บไปแล้วครับ:\n${getSiteOrigin()}/event/${encodeURIComponent(item.published_event_id)}`);
+        await tg.sendMessage(chatId, `✅ งานนี้ขึ้นหน้าเว็บไปแล้วครับ:\n${eventOrigin}/event/${encodeURIComponent(item.published_event_id)}`);
         return { ok: true, action: 's:already_published', event_id: item.published_event_id };
       }
 
@@ -2173,7 +2177,7 @@ async function handleTelegramUpdate(update, options = {}) {
           }, mirrorPatch))
         });
         if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
-        const link = newEventId ? `${getSiteOrigin()}/event/${encodeURIComponent(newEventId)}` : `${getSiteOrigin()}/`;
+        const link = newEventId ? `${eventOrigin}/event/${encodeURIComponent(newEventId)}` : `${eventOrigin}/`;
         const kb = newEventId
           ? { inline_keyboard: [[{ text: '🎨 ทำรูปโพสต์งานนี้ลง X เลย', callback_data: `p:event:${newEventId}` }]] }
           : menuKeyboard();

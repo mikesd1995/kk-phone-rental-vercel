@@ -186,6 +186,14 @@ test('poster resolver accepts exact first-party asset hosts without sending them
   for(const base of [site+'.other.test',site+':8443','https://abc@'+alias,'http://'+alias]){
     assert.equal(renderer.resolveLocalStorefrontAssetPath(base+asset),'');
   }
+  for(const base of [site,'https://'+alias]){
+    for(const suffix of [':8443','.','.:8443']){
+      const url=base+suffix+asset+'?v=1';
+      assert.equal(renderer.resolveLocalStorefrontAssetPath(url),'');
+      assert.equal(renderer.isSafeExternalPosterUrl(url),false);
+      assert.deepEqual(renderer.buildPosterUrlCandidates(url),[]);
+    }
+  }
   assert.equal(renderer.resolveLocalStorefrontAssetPath(site+'/assets/..%2Fprivate.png'),'');
   assert.equal(renderer.isSafeExternalPosterUrl('https://127.0.0.1/p.png'),false);
   for(const svg of [renderer.buildDarkEditorialPromoCardSvg(),renderer.buildWeeklyCalendarSvg({events:[]})]){
@@ -201,6 +209,12 @@ test('commercial and batch QA distinguish a true booking link from a substring',
   for(const ok of [site+'/event/EVT-TEST',getSiteHost(),alias+'/?lang=en']){
     assert.deepEqual(errors(ok),[]);
     assert.deepEqual(batch.hookLines('headline\n'+ok),['headline']);
+  }
+  assert.deepEqual(errors('\n'+site+'/'),[]);
+  for(const mixed of ['https://other.test/\n'+site, 'https://other.test/ '+alias,
+    '\nhttps://other.test/\n'+site,site+' https://other.test/',
+    site+'\n👉 จองคิว / เช็กคิวว่าง https://other.test/']){
+    assert.ok(errors(mixed).includes('BOOKING_CTA_MISSING'));
   }
   for(const bad of ['https://other.test/'+alias,'https://bad.test/?to='+alias,
       alias+'.invalid','not'+alias,'http://'+alias,'https://'+alias+'@bad.test',alias+':8443']){
@@ -220,6 +234,39 @@ test('LINE feed and poster links follow the active site without sending a messag
   assert.equal(calls.length,1);
   assert.ok(calls[0].startsWith(site+'/api/kk-data?sheet=08_Web_Ready&'));
   assert.equal(poster,site+'/api/line-poster?event_id=EVT-20271220-TEST');
+});
+
+test('Telegram approval pins a valid domain before acknowledgment, claim, poster mirror or event creation',async t=>{
+  const env=setup(t,{KK_SITE_ORIGIN:'https://invalid.example.test/path',KK_OWNER_TELEGRAM_CHAT_ID:'12345678'});
+  const bot=require('../server/kk-telegram-growth-bot');
+  const calls=[];
+  const unexpected=async()=>{calls.push('unexpected');throw new Error('must not run');};
+  const callback=verb=>({callback_query:{id:'test',data:'s:'+verb+':queued',
+    message:{chat:{id:env.KK_OWNER_TELEGRAM_CHAT_ID}}}});
+  const guarded=new Proxy({},{get:()=>unexpected});
+  for(const verb of ['approve','force']){
+    await assert.rejects(()=>bot.handleTelegramUpdate(callback(verb),{
+      env,store:guarded,tg:guarded,createEventFn:unexpected,mirrorPosterFn:unexpected,fetchImpl:unexpected
+    }),/KK_SITE_ORIGIN_INVALID/);
+  }
+  assert.deepEqual(calls,[]);
+  env.KK_SITE_ORIGIN=site;
+  const item={id:'queued',status:'pending',event_name:'Synthetic',event_date:'2027-12-20',meta:{}};
+  const result=await bot.handleTelegramUpdate(callback('approve'),{
+    env,fetchImpl:unexpected,
+    store:{getPauseState:async()=>({paused:false}),getById:async()=>item,
+      claimForExecution:async()=>({...item,meta:{executing_lock:'synthetic'}}),
+      updateById:async(id,patch)=>{calls.push([id,patch.status]);}},
+    tg:{answerCallbackQuery:async()=>{},sendMessage:async(_,message)=>{calls.push(message);}},
+    createEventFn:async()=>{
+      env.KK_SITE_ORIGIN='https://changed.example.test/path';
+      return {event_id:'EVT-TEST-1'};
+    }
+  });
+  assert.equal(result.ok,true);
+  assert.deepEqual(calls[0],['queued','published']);
+  assert.ok(calls[1].includes(site+'/event/EVT-TEST-1'));
+  assert.equal(calls.length,2);
 });
 
 test('FAQ, status, owner digest, terms evidence and X copy follow the configured site',t=>{

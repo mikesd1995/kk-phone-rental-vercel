@@ -8,12 +8,28 @@ const BRAND_LINE='📱 KK Phone Rental | #เช่ามือถือ';
 const {isAllowedSiteHost}=require('./site-origin');
 
 // A domain embedded in a path, query, email or longer hostname is not a CTA.
+function isBookingLink(token){
+ const link=token.replace(/^[([{<]+|[)\]}>!,]+$/g,'');
+ const match=/^(?:https:\/\/)?([a-z0-9.-]+)(?:[/?#][^\s\\]*)?$/i.exec(link);
+ return Boolean(match && isAllowedSiteHost(match[1]));
+}
 function hasBookingLink(value){
- return text(value).split(/\s+/).some(token=>{
-   const link=token.replace(/^[([{<]+|[)\]}>!,]+$/g,'');
-   const match=/^(?:https:\/\/)?([a-z0-9.-]+)(?:[/?#][^\s\\]*)?$/i.exec(link);
-   return Boolean(match && isAllowedSiteHost(match[1]));
- });
+ return text(value).split(/\s+/).some(isBookingLink);
+}
+
+// Bind each booking prompt to its own destination, inline or on the next line.
+// An unrelated first-party mention cannot validate an off-site booking CTA.
+function hasValidBookingCta(post){
+ const lines=post.split(/\r?\n/);
+ let found=false;
+ for(let i=0;i<lines.length;i++){
+   const prompt=/👉\s*จองคิว\s*\/\s*เช็กคิวว่าง\s*:?/.exec(lines[i]);
+   if(!prompt)continue;
+   const destination=lines[i].slice(prompt.index+prompt[0].length).trim()||text(lines[i+1]);
+   if(!isBookingLink(destination))return false;
+   found=true;
+ }
+ return found;
 }
 
 function text(v){return String(v===undefined||v===null?'':v).trim();}
@@ -64,7 +80,7 @@ function validateBusinessCritical(post,input={}){
    const price=text(input.price_display);
    if(!price) errors.push('PRICE_DISPLAY_MISSING');
    else if(occurrences(p,price)!==1) errors.push(occurrences(p,price)===0?'VERIFIED_PRICE_NOT_IN_COPY':'DUPLICATE_PRICE_BLOCK');
-   if(!/👉\s*จองคิว\s*\/\s*เช็กคิวว่าง/.test(p)||!hasBookingLink(p))errors.push('BOOKING_CTA_MISSING');
+   if(!hasValidBookingCta(p))errors.push('BOOKING_CTA_MISSING');
    if(input.require_date_venue_copy!==false){
      for(const d of dateTokens(input)){if(occurrences(p,d)===0)errors.push('DATE_NOT_IN_COPY:'+d);}
      for(const v of venueTokens(input)){if(occurrences(p,v)===0)errors.push('VENUE_NOT_IN_COPY:'+v);}

@@ -183,14 +183,14 @@ function buildWsrvFallbackUrl(rawUrl) {
   if (!isSafeExternalPosterUrl(rawUrl)) return '';
   try {
     const u = new URL(rawUrl);
-    const host = u.hostname.toLowerCase();
+    const host = u.hostname.toLowerCase().replace(/\.+$/, '');
     if (
       host === 'wsrv.nl' ||
       host === 'images.weserv.nl' ||
       host === 'drive.google.com' ||
       host === 'googleusercontent.com' ||
       host.endsWith('.googleusercontent.com') ||
-      isAllowedSiteHost(u.host)
+      isAllowedSiteHost(host)
     ) {
       return '';
     }
@@ -380,6 +380,9 @@ function isSafeExternalPosterUrl(rawUrl) {
     if (u.username || u.password) return false;
     const h = u.hostname.toLowerCase().replace(/\.+$/, '');
     if (!h) return false;
+    // Reject lookalikes of a first-party image origin on direct fetches and
+    // redirects too. Never forward these URLs to the external proxy.
+    if ((u.port || h !== u.hostname) && isAllowedSiteHost(h)) return false;
     if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return false;
     if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h)) return false;
     if (h.includes(':')) return false;

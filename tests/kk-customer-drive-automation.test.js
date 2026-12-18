@@ -381,7 +381,8 @@ test('Admin UI wires Auto-Create Drive Folder, Copy Folder Name, /portal/ messag
   assert.match(ADMIN_HTML, /id="adminDriveCleanupRunBtn"/);
   assert.match(ADMIN_JS, /api\("createBookingDriveFolder"/);
   assert.match(ADMIN_JS, /api\("cleanupExpiredDriveFolders"/);
-  assert.match(ADMIN_JS, /https:\/\/kk-phone-rental\.vercel\.app\/portal\//);
+  assert.match(ADMIN_JS, /meta\[name="kk-site-origin"\]/);
+  assert.match(ADMIN_JS, /\$\{siteOrigin\}\/portal\//);
   assert.doesNotMatch(ADMIN_JS, /showNotice\([^)]+,\s*"err"\)/);
   const fallbackSrc = fs.readFileSync(path.join(ROOT, 'server/admin-sheet-fallback.js'), 'utf8');
   assert.match(fallbackSrc, /DRIVE_PRE\|DRIVE_UP\|DRIVE_CLEANED/);
