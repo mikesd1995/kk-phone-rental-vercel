@@ -1,0 +1,351 @@
+{
+  "schema_version": "kk-ops-hub-registry-v1",
+  "updated_at": "2026-12-18T18:20:00+07:00",
+  "repository": "mikesd1995/kk-phone-rental-vercel",
+  "platform_links": {
+    "github": {
+      "label": "GitHub",
+      "url": "https://github.com/mikesd1995/kk-phone-rental-vercel",
+      "actions_url": "https://github.com/mikesd1995/kk-phone-rental-vercel/actions",
+      "pulls_url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pulls"
+    },
+    "vercel": {
+      "label": "Vercel",
+      "url": "https://vercel.com/dashboard",
+      "project_id": "prj_snbAmpya7YGmOuMbv1o8T16ouxl6"
+    },
+    "line": {
+      "label": "LINE OA / Portal",
+      "url": "https://manager.line.biz/",
+      "portal_path": "/portal/"
+    },
+    "make": {
+      "label": "Make Scenarios",
+      "url": "https://www.make.com/en/login",
+      "health_path": "/api/kk-admin-make-health"
+    },
+    "telegram": {
+      "label": "Telegram Bot",
+      "url": "https://web.telegram.org/",
+      "webhook_path": "/api/kk-telegram-growth"
+    },
+    "supabase": {
+      "label": "Supabase Ledger",
+      "url": "https://supabase.com/dashboard",
+      "table": "kk_project_memory_events"
+    }
+  },
+  "work_items": [
+    {
+      "id": "OPS-TECH-PHASE1AB",
+      "title": "Phase 1A/1B Edge Exposure Lock, HSTS/CSP, KK_SITE_ORIGIN & Portal Logout",
+      "category": "tech_backlog",
+      "status": "passed",
+      "priority": "P0",
+      "owner": "Antigravity + Codex",
+      "date": "2026-12-18",
+      "updated_at": "2026-12-18T17:50:00+07:00",
+      "mode_boundary": "read_only",
+      "must_close": false,
+      "platforms": ["github", "vercel", "line"],
+      "summary": "Merged PRs #909-#913 on origin/main (7fc4447): 404 edge lock on internal paths, storefront HSTS/CSP, KK_SITE_ORIGIN centralization, Admin PIN 5-attempt lockout, Portal header Logout button, and PR #905 safety/SEO/font fixes.",
+      "next_action": "คงสถานะติดตามผ่าน CI และตรวจหลัง deploy ทุกครั้ง",
+      "safety_gates": [
+        "npm run check (598 files)",
+        "npm test full regression (3,408/3,408)",
+        "4/4 GitHub Actions including visual-qa PASS"
+      ],
+      "evidence_links": [
+        { "label": "PR #912 (Phase 1B)", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pull/912" },
+        { "label": "PR #913 (Portal Logout & PR #905)", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pull/913" }
+      ],
+      "history": [
+        { "at": "2026-12-18T17:50:00+07:00", "actor": "Release Gate", "status": "passed", "note": "Merged PR #913 (7fc4447), 4/4 CI PASS, verified live on Production." }
+      ]
+    },
+    {
+      "id": "OPS-TECH-CDX08",
+      "title": "Growth Queue Fencing (CDX-08 Postgres fencing SQL + runtime)",
+      "category": "tech_backlog",
+      "status": "awaiting_evidence",
+      "priority": "P1",
+      "owner": "Owner + Agents",
+      "date": "2026-12-18",
+      "updated_at": "2026-12-18T18:00:00+07:00",
+      "mode_boundary": "gated_write",
+      "must_close": true,
+      "platforms": ["github", "supabase", "telegram"],
+      "summary": "งานบนสาขา codex/CDX-08-growth-fence-907 มี migration supabase/kk_growth_fencing_v1.sql และ runtime store รอตรวจ reconcile กับ origin/main และขออนุมัติจาก Owner ก่อนรัน SQL จริง",
+      "next_action": "ตรวจ diff เทียบ origin/main และให้ Owner อนุมัติ supabase/kk_growth_fencing_v1.sql ก่อนเปิด PR/Apply",
+      "safety_gates": [
+        "Reconcile กับ origin/main ล่าสุดโดยไม่มี conflict",
+        "Owner อนุมัติ SQL migration ก่อนรันบน Supabase Production",
+        "ห้าม auto-merge หรือ auto-deploy จนกว่า CI ผ่าน 100%"
+      ],
+      "evidence_links": [
+        { "label": "GitHub Repo Branches", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/branches" }
+      ],
+      "history": [
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "awaiting_evidence", "note": "รอ Owner อนุมัติ supabase/kk_growth_fencing_v1.sql" }
+      ]
+    },
+    {
+      "id": "OPS-TECH-PIN-STORE",
+      "title": "Persistent Admin PIN Rate Store (KK_ADMIN_PIN_RATE_STORE=supabase/kv)",
+      "category": "release_gate",
+      "status": "checking",
+      "priority": "P1",
+      "owner": "Owner + Agents",
+      "date": "2026-12-18",
+      "updated_at": "2026-12-18T18:00:00+07:00",
+      "mode_boundary": "gated_write",
+      "must_close": true,
+      "platforms": ["vercel", "supabase"],
+      "summary": "Admin PIN lockout ทำงานแล้วใน memory store; หากต้องการให้สถานะล็อก 5 ครั้งคงข้าม Vercel cold start ต้องเปิด KK_ADMIN_PIN_RATE_STORE=supabase พร้อม RPC kk_admin_pin_attempt_v1",
+      "next_action": "ตรวจสอบ RPC kk_admin_pin_attempt_v1 บน Supabase และตั้งค่า env ใน Vercel หลังผ่านการทดสอบ",
+      "safety_gates": [
+        "ยืนยัน RPC kk_admin_pin_attempt_v1 ตอบกลับ fail-closed ถูกต้อง",
+        "ตรวจ env-contract.md และไม่เปิดเผย secret"
+      ],
+      "evidence_links": [
+        { "label": "PR #912 Admin PIN Hardening", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pull/912" }
+      ],
+      "history": [
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "checking", "note": "รองรับ pluggable store แล้วบน Production; รอเปิดโหมด persistent" }
+      ]
+    },
+    {
+      "id": "OPS-GATE-PRIVATE-READER",
+      "title": "Private Core Reader Final Cutover (ปิด Drive anyone/reader บน Backend Sheet)",
+      "category": "release_gate",
+      "status": "awaiting_evidence",
+      "priority": "P1",
+      "owner": "Owner + Agents",
+      "date": "2026-12-18",
+      "updated_at": "2026-12-18T18:00:00+07:00",
+      "mode_boundary": "gated_write",
+      "must_close": true,
+      "platforms": ["vercel", "github", "make"],
+      "summary": "ต้องยืนยัน parity ของ private service-account reader 100% ก่อนปรับ Drive ACL ปิด anyone/reader เพื่อไม่ให้กระทบ Admin Snapshot และ Storefront API",
+      "next_action": "รัน parity check ระหว่าง Private Reader กับ Backend Sheet และแนบหลักฐานก่อนแก้ Drive ACL",
+      "safety_gates": [
+        "Private Reader อ่าน 01_Events / 08_Web_Ready / Bookings ครบทุกแถว",
+        "ตรวจ Make Bridge และ Apps Script fallback ยังทำงานปกติ",
+        "Owner ยืนยันก่อนเปลี่ยน Drive ACL"
+      ],
+      "evidence_links": [
+        { "label": "GitHub Actions CI", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/actions" }
+      ],
+      "history": [
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "awaiting_evidence", "note": "รอหลักฐาน private readback parity ก่อนปิด public reader" }
+      ]
+    },
+    {
+      "id": "OPS-GATE-LINE-QUOTA",
+      "title": "LINE OA Quota Guard & Telegram Owner Digest Transport",
+      "category": "release_gate",
+      "status": "checking",
+      "priority": "P1",
+      "owner": "Owner",
+      "date": "2026-12-18",
+      "updated_at": "2026-12-18T18:00:00+07:00",
+      "mode_boundary": "gated_write",
+      "must_close": true,
+      "platforms": ["vercel", "line", "telegram"],
+      "summary": "โค้ดรองรับ KK_LINE_NONCRITICAL_QUOTA_GUARD และ KK_OWNER_DIGEST_TRANSPORT=telegram แล้วบน main (PR #913) เพื่อประหยัดโควต้า LINE OA Push ฟรี",
+      "next_action": "ตรวจสอบการตั้งค่า KK_OWNER_DIGEST_TRANSPORT / KK_LINE_NONCRITICAL_QUOTA_GUARD ใน Vercel Production",
+      "safety_gates": [
+        "ทดสอบส่ง Owner Digest ผ่าน Telegram สำเร็จก่อนสลับค่าจริง",
+        "ตรวจว่าลูกค้ายังได้รับแจ้งเตือนสำคัญผ่าน LINE ตามปกติ"
+      ],
+      "evidence_links": [
+        { "label": "PR #913 Quota Guard", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pull/913" }
+      ],
+      "history": [
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "Release Gate", "status": "checking", "note": "โค้ดพร้อมบน Production แล้ว รอตรวจค่า env จริง" }
+      ]
+    },
+    {
+      "id": "OPS-STOREFRONT-POSTERS",
+      "title": "ตรวจงานหน้าบ้าน 08_Web_Ready & ความสะอาดของโปสเตอร์ (0 thum.io)",
+      "category": "storefront_qa",
+      "status": "passed",
+      "priority": "P0",
+      "owner": "Antigravity + Operations",
+      "date": "2026-12-18",
+      "updated_at": "2026-12-18T17:45:00+07:00",
+      "mode_boundary": "read_only",
+      "must_close": false,
+      "platforms": ["vercel", "github"],
+      "summary": "เปลี่ยนโปสเตอร์ E306 (VOLUME-PHASE8-VOL83) และ E309 (DIVERSE-CONCERT-2) บน 01_Events เป็นโปสเตอร์งานจริงแล้ว (0 visible thum.io rows) และ CI visual-qa ผ่าน 0 P0/P1 defects",
+      "next_action": "ตรวจซ้ำอัตโนมัติจาก Live Snapshot ทุกครั้งที่มีงานใหม่เข้า 08_Web_Ready",
+      "safety_gates": [
+        "ห้ามเขียนทับสูตร VLOOKUP ใน 08_Web_Ready",
+        "ตรวจ Owner Lock และ Active Booking ก่อนซ่อน/แก้งานหน้าบ้านทุกครั้ง"
+      ],
+      "evidence_links": [
+        { "label": "GitHub Actions Visual QA", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/actions" }
+      ],
+      "history": [
+        { "at": "2026-12-18T17:45:00+07:00", "actor": "Visual QA", "status": "passed", "note": "0 visible thum.io rows และ visual-qa CI PASS" }
+      ]
+    },
+    {
+      "id": "OPS-BOOKING-GUARD",
+      "title": "ติดตามบุกกิ้งที่ยังใช้งานและตรวจ Owner Locks ก่อนแก้ไขงาน",
+      "category": "booking_ops",
+      "status": "checking",
+      "priority": "P0",
+      "owner": "Operations",
+      "date": "2026-12-18",
+      "updated_at": "2026-12-18T18:00:00+07:00",
+      "mode_boundary": "read_only",
+      "must_close": true,
+      "platforms": ["vercel", "line", "make"],
+      "summary": "ติดตาม Active Bookings, Orphan Booking Integrity และสถานะ Owner Visibility Locks แบบ Read-Only ตัด PII จาก /api/kk-admin?action=operationsSnapshot ก่อนอนุญาตให้เปิดหน้าแก้ไข",
+      "next_action": "เปิดแท็บ 'ตรวจ Owner Locks & บุกกิ้ง' เพื่อตรวจงานที่จะแก้และยืนยันว่าไม่มี HOLD/Active Booking ค้าง",
+      "safety_gates": [
+        "Snapshot ต้องสด (<= 3 นาที) และมาจาก private reader",
+        "Owner Lock ต้องเป็น SEEN_CORE หรือ REOPENED เท่านั้น",
+        "Booking count ต้องไม่เป็น unknown หรือ orphan"
+      ],
+      "evidence_links": [],
+      "history": [
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "Ops Hub", "status": "checking", "note": "เชื่อม live operationsSnapshot แบบ fail-closed แล้ว" }
+      ]
+    },
+    {
+      "id": "OPS-SCANNER-DISCOVERY",
+      "title": "สแกนอีเวนต์ใหม่และคัดกรองเข้าสู่ 01_Events / 08_Web_Ready",
+      "category": "event_scanner",
+      "status": "checking",
+      "priority": "P1",
+      "owner": "Scanner + Operations",
+      "date": "2026-12-18",
+      "updated_at": "2026-12-18T18:00:00+07:00",
+      "mode_boundary": "read_only",
+      "must_close": true,
+      "platforms": ["github", "vercel", "make", "telegram"],
+      "summary": "ติดตามงานคอนเสิร์ต/แฟนมีตเข้าใหม่จากการสแกน, ตรวจสอบวันงาน/สถานที่/โปสเตอร์จริง/ราคาแพ็กเกจ ก่อนอนุมัติขึ้นหน้าร้าน",
+      "next_action": "ตรวจสอบรายการงานใหม่ใน 30 วันข้างหน้าและยืนยันโปสเตอร์จริงไม่ใช่ screenshot thum.io",
+      "safety_gates": [
+        "ตรวจไม่ซ้ำ event_id เดิมใน 01_Events",
+        "ใช้โปสเตอร์งานจริง HTTPS เท่านั้น",
+        "ห้ามยิง publish ขึ้นหน้าร้านอัตโนมัติโดยไม่ผ่าน QA"
+      ],
+      "evidence_links": [
+        { "label": "GitHub Actions Scanner Workflows", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/actions" }
+      ],
+      "history": [
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "Ops Hub", "status": "checking", "note": "เปิดติดตามงานใหม่แบบสดจาก operationsSnapshot" }
+      ]
+    },
+    {
+      "id": "OPS-COMPETITOR-AUDIT",
+      "title": "ติดตามราคาคู่แข่งเทียบแพ็กเกจเช่ามือถือ KK Phone Rental (490/590/790/990)",
+      "category": "competitor_pricing",
+      "status": "awaiting_evidence",
+      "priority": "P1",
+      "owner": "Owner + Marketing",
+      "date": "2026-12-18",
+      "updated_at": "2026-12-18T18:00:00+07:00",
+      "mode_boundary": "read_only",
+      "must_close": true,
+      "platforms": ["vercel", "telegram"],
+      "summary": "ตารางเปรียบเทียบราคาเช่า S24 Ultra, S25 Ultra, Vivo X200/X300 Pro และชุดพร้อมเลนส์ซูม เทียบกับคู่แข่งในตลาด — รอแนบลิงก์หลักฐานราคาล่าสุดจากคู่แข่งจริงก่อนใช้ตัดสินใจปรับราคา",
+      "next_action": "บันทึกราคาคู่แข่งล่าสุดพร้อมลิงก์หลักฐาน (X / IG / เว็บ) ในแท็บ 'ราคาคู่แข่ง' ก่อนพิจารณาปรับแพ็กเกจ",
+      "safety_gates": [
+        "ต้องมีลิงก์หลักฐาน HTTPS และวันที่ตรวจจริง",
+        "ห้ามปรับราคาหน้าบ้านอัตโนมัติ ต้องตรวจ Active Booking ก่อนแก้ราคาใน /admin/app"
+      ],
+      "evidence_links": [],
+      "history": [
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "Ops Hub", "status": "awaiting_evidence", "note": "สร้างโครงสร้างตารางติดตามราคาคู่แข่ง รอใส่หลักฐานราคาล่าสุด" }
+      ]
+    },
+    {
+      "id": "OPS-TECH-DOMAIN",
+      "title": "Custom Domain Cutover (Vercel + DNS + KK_SITE_ORIGIN + LINE/GSC/Make)",
+      "category": "tech_backlog",
+      "status": "awaiting_evidence",
+      "priority": "P2",
+      "owner": "Owner + Agents",
+      "date": "2026-12-18",
+      "updated_at": "2026-12-18T18:00:00+07:00",
+      "mode_boundary": "gated_write",
+      "must_close": false,
+      "platforms": ["vercel", "line", "make", "github"],
+      "summary": "เลื่อนไว้ทำขั้นตอนสุดท้ายตามคำสั่ง Owner เมื่อทุกส่วนพร้อมสมบูรณ์แล้ว (เตรียม KK_SITE_ORIGIN ฝั่ง Frontend + Backend เรียบร้อยแล้ว)",
+      "next_action": "รอ Owner สั่งเปิดเฟสย้ายโดเมนจริง (ทำตาม config/env-contract.md)",
+      "safety_gates": [
+        "ทุกงาน P0/P1 ปิดครบและหน้าบ้านพร้อม",
+        "อัปเดต LINE Login Callback, Make Webhook, OwnerLedgerBridge.gs และ GSC ครบพร้อมกัน"
+      ],
+      "evidence_links": [],
+      "history": [
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "Owner Decision", "status": "awaiting_evidence", "note": "DEFERRED_BY_OWNER — ทำหลังสุดเมื่อพร้อมทุกอย่าง" }
+      ]
+    },
+    {
+      "id": "OPS-TECH-GOOGLE-LOGIN",
+      "title": "Google Login Enablement (AG-06 / CDX-03, Optional)",
+      "category": "tech_backlog",
+      "status": "awaiting_evidence",
+      "priority": "P2",
+      "owner": "Owner + Agents",
+      "date": "2026-12-18",
+      "updated_at": "2026-12-18T18:00:00+07:00",
+      "mode_boundary": "gated_write",
+      "must_close": false,
+      "platforms": ["github", "supabase", "vercel"],
+      "summary": "งานเสริมสำหรับเข้าสู่ระบบ Portal ด้วย Google บนสาขา codex/CDX-03-protected-google รอ Google OAuth Client ID และอนุมัติ SQL จาก Owner",
+      "next_action": "Owner สร้าง Google OAuth Client ID และอนุมัติ supabase/kk_customer_google_link_v2.sql เมื่อพร้อมเปิดใช้",
+      "safety_gates": [
+        "Owner อนุมัติ supabase/kk_customer_google_link_v2.sql",
+        "ไม่กระทบ LINE Login ที่มีอยู่บน /portal/"
+      ],
+      "evidence_links": [],
+      "history": [
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "awaiting_evidence", "note": "WAITING_FOR_OWNER (Optional)" }
+      ]
+    }
+  ],
+  "competitor_prices": [
+    {
+      "id": "COMP-S24U-BASE",
+      "competitor_name": "ตลาดเช่ามือถือคอนเสิร์ต (รอระบุร้าน+ลิงก์)",
+      "device_model": "Samsung Galaxy S24 Ultra (เฉพาะเครื่อง)",
+      "package_tier": "phone_only",
+      "kk_price_thb": 490,
+      "competitor_price_thb": null,
+      "checked_date": "2026-12-18",
+      "status": "awaiting_evidence",
+      "source_url": "",
+      "notes": "Baseline เรท KK 490 บาท/วัน — กด 'บันทึกการตรวจราคาคู่แข่ง' เพื่อแนบราคาและลิงก์ร้านคู่แข่งจริง"
+    },
+    {
+      "id": "COMP-S25U-BASE",
+      "competitor_name": "ตลาดเช่ามือถือคอนเสิร์ต (รอระบุร้าน+ลิงก์)",
+      "device_model": "Samsung Galaxy S25 Ultra (เฉพาะเครื่อง)",
+      "package_tier": "phone_only",
+      "kk_price_thb": 590,
+      "competitor_price_thb": null,
+      "checked_date": "2026-12-18",
+      "status": "awaiting_evidence",
+      "source_url": "",
+      "notes": "Baseline เรท KK 590 บาท/วัน — รอแนบลิงก์หลักฐานราคาล่าสุดจากคู่แข่ง"
+    },
+    {
+      "id": "COMP-VIVOX300-BUNDLE",
+      "competitor_name": "ตลาดเช่ามือถือคอนเสิร์ต (รอระบุร้าน+ลิงก์)",
+      "device_model": "Vivo X300 Pro / ชุดเครื่อง + เลนส์ซูม",
+      "package_tier": "phone_lens_bundle",
+      "kk_price_thb": 790,
+      "competitor_price_thb": null,
+      "checked_date": "2026-12-18",
+      "status": "awaiting_evidence",
+      "source_url": "",
+      "notes": "Baseline เรท KK 790–990 บาท/วัน — เปรียบเทียบเรทชุดพร้อมเลนส์ซูมในงานคอนเสิร์ตใหญ่"
+    }
+  ]
+}

@@ -91,7 +91,8 @@ function readCachedAsset(file){
   let stat;
   try{ stat=fs.statSync(file); }catch(_){ return null; }
   if(!stat.isFile()) return null;
-  const siteOrigin=path.basename(file)==='operations-dashboard.html'?getSiteOrigin():'';
+  const baseName=path.basename(file);
+  const siteOrigin=(baseName==='operations-dashboard.html'||baseName==='ops-hub.html')?getSiteOrigin():'';
   const existing=ASSET_MEMORY_CACHE.get(file);
   if(existing && existing.siteOrigin===siteOrigin && existing.mtimeMs===stat.mtimeMs && existing.size===stat.size){
     return existing;
