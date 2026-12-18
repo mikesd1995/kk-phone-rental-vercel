@@ -4236,7 +4236,7 @@ html .browse-controls-shell .filter-clear-row:not(:has(.filter-clear-btn:not([hi
     padding-left:8px!important;
     padding-right:22px!important;
     background-position:right 7px center!important;
-    font-size:12.5px!important;
+    font-size:16px!important;
   }
 }
 
@@ -4499,10 +4499,12 @@ html .browse-controls-shell .event-search-count{
   padding:4px 11px!important;
 }
 html .status-filter-bar .month-select,
-html .status-filter-bar .filter-btn,
 html[data-theme="light"] .status-filter-bar .month-select,
+html[data-theme="dark"] .status-filter-bar .month-select{
+  font-size:16px!important;
+}
+html .status-filter-bar .filter-btn,
 html[data-theme="light"] .status-filter-bar .filter-btn,
-html[data-theme="dark"] .status-filter-bar .month-select,
 html[data-theme="dark"] .status-filter-bar .filter-btn{
   font-size:14.5px!important;
 }
@@ -4636,10 +4638,12 @@ html .kk-public-footer h2{
     color:#c2c9d6!important;
   }
   html .status-filter-bar .month-select,
-  html .status-filter-bar .filter-btn,
   html[data-theme="light"] .status-filter-bar .month-select,
+  html[data-theme="dark"] .status-filter-bar .month-select{
+    font-size:16px!important;
+  }
+  html .status-filter-bar .filter-btn,
   html[data-theme="light"] .status-filter-bar .filter-btn,
-  html[data-theme="dark"] .status-filter-bar .month-select,
   html[data-theme="dark"] .status-filter-bar .filter-btn{
     font-size:13px!important;
   }
@@ -4709,7 +4713,9 @@ html .kk-public-footer h2{
   html .v3-hero.kk-mock-hero .v3-hero-actions .v3-secondary{
     font-size:10px!important;
   }
-  html .status-filter-bar .month-select,
+  html .status-filter-bar .month-select{
+    font-size:16px!important;
+  }
   html .status-filter-bar .filter-btn{
     font-size:12px!important;
   }
