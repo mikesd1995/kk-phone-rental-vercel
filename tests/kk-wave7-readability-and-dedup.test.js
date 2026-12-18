@@ -139,7 +139,7 @@ test('Wave 7: Storefront render deduplicateStorefrontEvents collapses same-date 
   const snippet = js.slice(start, end);
   const ctx = {
     availCnt: c => Number(c._avail || 0),
-    parseD: d => {
+    parseDate: d => {
       const m = String(d || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
       return m ? new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])) : null;
     }

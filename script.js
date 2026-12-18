@@ -1613,7 +1613,7 @@ function deduplicateStorefrontEvents(list){
   var order=[];
   for(var i=0;i<list.length;i++){
     var c=list[i];
-    var dt=parseD(c&&c.date);
+    var dt=(typeof parseDate==="function")?parseDate(c&&c.date):null;
     var dKey=dt?(dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0")):String(c&&c.date||"").trim();
     var tKey=normalizeDedupTitle(c&&c.name);
     var key=(dKey&&tKey)?(dKey+"||"+tKey):("id||"+String(c&&c.id||i));
@@ -2190,7 +2190,7 @@ function showError(m){
 async function refreshStorefrontData(reason){
   if(storefrontRefreshPromise) return storefrontRefreshPromise;
   storefrontRefreshPromise=loadData().then(function(data){
-    concertsData=data;
+    concertsData=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(data):data;
     lastDataLoadAt=Date.now();
     renderConcerts(concertsData);
     if(reason==="retry"){
@@ -2583,7 +2583,7 @@ document.addEventListener("DOMContentLoaded",function(){
   if(!DEBUG_MODE){
     var swrSnap=localSwrGet(SWR_KEY,SWR_MAX_AGE_MS)||cacheGet(SWR_KEY,SWR_MAX_AGE_MS);
     if(Array.isArray(swrSnap)&&swrSnap.length){
-      concertsData=swrSnap;
+      concertsData=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(swrSnap):swrSnap;
       renderConcerts(concertsData);
       paintedFromSwr=true;
       var swrTarget=findRequestedEvent(concertsData);
@@ -2607,7 +2607,7 @@ document.addEventListener("DOMContentLoaded",function(){
     });
   });
   loadData().then(function(data){
-      concertsData=data;
+      concertsData=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(data):data;
       lastDataLoadAt=Date.now();
       if(!DEBUG_MODE&&Array.isArray(data)&&data.length){
         localSwrSet(SWR_KEY,data);
