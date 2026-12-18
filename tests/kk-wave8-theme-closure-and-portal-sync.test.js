@@ -49,6 +49,10 @@ test('Wave 8: Complete Nocturne & Alabaster theme closure covers Event Modal, Le
   assert.ok(w8.length > 1500, 'Section 21 Wave 8 modal theme closure must exist');
   assert.match(w8, /\.badge\.book-pill[\s\S]*?background:var\(--aw-cta-bg\)!important/);
   assert.match(w8, /\.kk-lens-chip\.is-active[\s\S]*?background:var\(--aw-cta-bg\)!important/);
+  const w9a = polish.slice(polish.indexOf('22. Wave 9.1'));
+  assert.ok(w9a.length > 400, 'Section 22 Wave 9.1 CTA contrast guard must exist');
+  assert.match(w9a, /\.badge\.book-pill[\s\S]*?-webkit-text-fill-color:var\(--aw-cta-ink\)!important/);
+  assert.match(w9a, /:not\(\.waitlist-card\):hover \.pi-tap[\s\S]*?-webkit-text-fill-color:var\(--aw-cta-ink\)!important/);
 
   assert.match(legal, /body\.legal-page[\s\S]*?--kk-legal-bg:\s*#f6f5f1/);
   assert.match(legal, /--kk-legal-bg:\s*#07080a/);

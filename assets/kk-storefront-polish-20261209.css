@@ -4868,3 +4868,55 @@ html .faq-overlay .faq-a{
 html .faq-overlay .faq-plus{
   color:var(--aw-champagne)!important;
 }
+
+/* ==========================================================================
+   22. Wave 9.1 — Full Audit Dark-Mode CTA Contrast & Poster Surface Guard
+   Neutralizes legacy -webkit-text-fill-color:#ffffff!important rules (L622,
+   L1538) that caused white-on-white CTA text in Nocturne Dark Mode.
+   ========================================================================== */
+html .overlay .book-pill,
+html .overlay .phone-row .badge.book-pill,
+html[data-theme="light"] .overlay .phone-row .badge.book-pill,
+html[data-theme="dark"] .overlay .phone-row .badge.book-pill{
+  background:var(--aw-cta-bg)!important;
+  border:1px solid var(--aw-cta-bg)!important;
+  color:var(--aw-cta-ink)!important;
+  -webkit-text-fill-color:var(--aw-cta-ink)!important;
+  box-shadow:none!important;
+}
+html .overlay .book-pill:hover,
+html .overlay .phone-row .badge.book-pill:hover,
+html[data-theme="dark"] .overlay .phone-row .badge.book-pill:hover{
+  background:var(--aw-cta-hover)!important;
+  color:var(--aw-cta-ink)!important;
+  -webkit-text-fill-color:var(--aw-cta-ink)!important;
+  box-shadow:0 8px 20px -8px rgba(0,0,0,.45)!important;
+  filter:none!important;
+}
+html .poster-grid .concert-card .pi-tap,
+html[data-theme="light"] .poster-grid .concert-card .pi-tap,
+html[data-theme="dark"] .poster-grid .concert-card .pi-tap{
+  -webkit-text-fill-color:var(--aw-ink)!important;
+}
+html .poster-grid .concert-card:not(.waitlist-card):hover .pi-tap,
+html[data-theme="light"] .poster-grid .concert-card:not(.waitlist-card):hover .pi-tap,
+html[data-theme="dark"] .poster-grid .concert-card:not(.waitlist-card):hover .pi-tap{
+  background:var(--aw-cta-bg)!important;
+  border-color:var(--aw-cta-bg)!important;
+  color:var(--aw-cta-ink)!important;
+  -webkit-text-fill-color:var(--aw-cta-ink)!important;
+}
+html .overlay .kk-lens-chip.is-active,
+html[data-theme="dark"] .overlay .kk-lens-chip.is-active{
+  -webkit-text-fill-color:var(--aw-cta-ink)!important;
+}
+html .overlay .modal-footer-actions button,
+html[data-theme="dark"] .overlay .modal-footer-actions .modal-close,
+html[data-theme="dark"] .overlay .modal-footer-actions .modal-close:hover{
+  color:var(--aw-ink)!important;
+  -webkit-text-fill-color:var(--aw-ink)!important;
+}
+html[data-theme="dark"] .poster-img-wrap,
+html[data-theme="dark"] .poster-grid .concert-card .poster-img-wrap{
+  background:#111318!important;
+}

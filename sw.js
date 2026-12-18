@@ -6,7 +6,7 @@
 // - ONLY caches allowlisted immutable public static shell assets (CSS, JS, icons, hero SVG, offline page).
 // - Storefront HTML navigations ALWAYS go to network; /offline.html is served ONLY on network failure.
 
-const CACHE_NAME = 'kk-static-shell-v20261219-w8';
+const CACHE_NAME = 'kk-static-shell-v20261219-w8-9a';
 const OFFLINE_URL = '/offline.html';
 const PRECACHE_URLS = [
   OFFLINE_URL,
