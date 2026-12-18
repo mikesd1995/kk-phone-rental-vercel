@@ -1628,13 +1628,13 @@ function deduplicateStorefrontEvents(list){
 }
 
 function renderConcerts(concerts){
-  var uniqueConcerts=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(concerts):concerts;
-  renderMonthSelect(uniqueConcerts);
-  if(typeof updateSoonQuickFilter==="function") updateSoonQuickFilter(uniqueConcerts);
+  concerts=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(concerts):concerts;
+  renderMonthSelect(concerts);
+  if(typeof updateSoonQuickFilter==="function") updateSoonQuickFilter(concerts);
   var el=document.getElementById("content"); if(!el)return;
   el.innerHTML="";
-  if(!uniqueConcerts||!uniqueConcerts.length){updateBrowseChrome(0);renderEmpty(tr("no_event_data"));return;}
-  var vis=filtered(uniqueConcerts);
+  if(!concerts||!concerts.length){updateBrowseChrome(0);renderEmpty(tr("no_event_data"));return;}
+  var vis=filtered(concerts);
   // Owner 2026-10-12: missing official art is not a visibility/tombstone gate.
   // Preserve action_for_web/booking controls and render a clearly temporary
   // exact-event summary in place of the image; do not invent unrelated posters.
