@@ -251,9 +251,10 @@ test('Telegram approval pins a valid domain before acknowledgment, claim, poster
   }
   assert.deepEqual(calls,[]);
   env.KK_SITE_ORIGIN=site;
-  const item={id:'queued',status:'pending',event_name:'Synthetic',event_date:'2027-12-20',meta:{}};
+  const item={id:'queued',kind:'scan_event',status:'pending',event_name:'Synthetic',event_date:'2027-12-20',meta:{}};
   const result=await bot.handleTelegramUpdate(callback('approve'),{
     env,fetchImpl:unexpected,
+    readValuesBatchFn:async()=>[[['event_id','event_name','event_date']],[['booking_id','booking_status','event_id']]],
     store:{getPauseState:async()=>({paused:false}),getById:async()=>item,
       claimForExecution:async()=>({...item,meta:{executing_lock:'synthetic'}}),
       updateById:async(id,patch)=>{calls.push([id,patch.status]);}},

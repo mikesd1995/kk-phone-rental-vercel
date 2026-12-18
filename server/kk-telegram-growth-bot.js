@@ -78,6 +78,82 @@ function normalizeEventFingerprint(name, dateKey) {
   return `${normalizeDateKey(dateKey) || 'nodate'}|${normName}`;
 }
 
+// Fall back to exact titles with only presentation noise removed; never infer from
+// the same artist, venue or ticket page alone across different show dates.
+function scanTitleIdentity(name) {
+  return text(name).normalize('NFKC').toLowerCase()
+    .replace(/\s+[—–-]\s+day\s+\d+\s*$/iu, '')
+    .replace(/\s+in bangkok\s*$/iu, '')
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
+}
+
+function scanSourceIdentity(value) {
+  try {
+    const u = new URL(text(value));
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return '';
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    const path = u.pathname.replace(/\/+$/, '');
+    if (!path) return '';
+    // Only ticket/organizer event-detail pages with ID-bearing paths, not a home
+    // page, artist account, generic calendar, or query-only event ID.
+    if (!/^(?:thaiticketmajor\.com|ticketmaster\.co\.th|eventpop\.me|theconcert\.com|livenationtero\.co\.th)$/.test(host)) return '';
+    if (!/^\/(?:concert|performance|sport|activity\/detail|e|(?:en\/)?event)\/.+/i.test(path)) return '';
+    return host + path;
+  } catch (_) { return ''; }
+}
+
+function scanIdentities(name, date, sourceUrls = []) {
+  const dateKey = normalizeDateKey(date);
+  if (!dateKey) return [];
+  const title = scanTitleIdentity(name);
+  const sources = sourceUrls.map(scanSourceIdentity).filter(Boolean);
+  return [...(title ? [dateKey + '|title:' + title] : []), ...sources.map(x => dateKey + '|source:' + x)];
+}
+
+function scanItemIdentities(item) {
+  return scanIdentities(item.event_name || item.title, item.event_date, [item.source_url || (item.meta && item.meta.source_url)]);
+}
+
+function scanTitlesRelated(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return short.length >= 16 && long.includes(short);
+}
+
+function scanHoldReason(item, govCtx, todayKey) {
+  const dateKey = normalizeDateKey(item.event_date);
+  if (!dateKey || dateKey < todayKey) return 'SCAN_DATE_PASSED';
+  const ids = scanItemIdentities(item);
+  const title = scanTitleIdentity(item.event_name || item.title);
+  const linked = ids.flatMap(key => govCtx.scanSources.get(key) || [])
+    .filter(row => scanTitlesRelated(title, row.title));
+  if (ids.some(k => govCtx.scanLocked.has(k)) || linked.some(row => row.locked)) return 'OWNER_VISIBILITY_LOCKED';
+  if (ids.some(k => govCtx.scanExisting.has(k)) || linked.length) return 'EVENT_ALREADY_CATALOGUED';
+  return '';
+}
+
+function seenScanIdentity(registry, item, add = false) {
+  const title = scanTitleIdentity(item.event_name || item.title);
+  const keys = scanItemIdentities(item);
+  const seen = keys.some(k => (registry.get(k) || []).some(t => scanTitlesRelated(t, title)));
+  if (add) for (const k of keys) registry.set(k, [...(registry.get(k) || []), title]);
+  return seen;
+}
+
+function uniquePendingScans(rows, govCtx, todayKey) {
+  const used = new Map();
+  // If an old alias was already delivered, don't replace it with a second card.
+  const sorted = rows.slice().sort((a, b) =>
+    Number(Boolean(b.telegram_message_id)) - Number(Boolean(a.telegram_message_id)) ||
+    text(a.created_at).localeCompare(text(b.created_at)) || text(a.id).localeCompare(text(b.id)));
+  return sorted.filter(item => {
+    if (scanHoldReason(item, govCtx, todayKey)) return false;
+    if (seenScanIdentity(used, item, true)) return false;
+    return true;
+  });
+}
+
 function candidatePhones(c) {
   return Number(c && (c.available_phones ?? c.phones ?? (c.meta && c.meta.phones))) || 0;
 }
@@ -674,16 +750,36 @@ async function fetchGovernanceContext({ env = process.env, readValuesFn, readVal
     overridesRows = ovRes || [];
   }
 
+  const bookingHeader = (bookingsRows[0] || []).map(v => text(v).toLowerCase());
+  const bookingsVerified = ['booking_id', 'booking_status', 'event_id'].every(name => bookingHeader.includes(name));
   const existingAll = new Set();
   const ownerLocked = new Set();
   const eventIds = new Set();
+  const scanExisting = new Set();
+  const scanLocked = new Set();
+  const scanSources = new Map();
+  const catalogVerified = ['event_id', 'event_name', 'event_date'].every(name =>
+    (eventsRows[0] || []).map(v => text(v).toLowerCase()).includes(name));
   for (const r of tableToObjects(eventsRows)) {
     const eid = text(r.event_id);
     if (!eid) continue;
     eventIds.add(eid);
     const fp = normalizeEventFingerprint(r.event_name, r.event_date);
     existingAll.add(fp);
-    if (isRowOwnerHiddenOrClosed(r)) {
+    const locked = isRowOwnerHiddenOrClosed(r);
+    const sourceUrls = text(r.event_note).match(/https:\/\/[^\s<>"'|]+/gi) || [];
+    const title = scanTitleIdentity(r.event_name);
+    for (const key of scanIdentities(r.event_name, r.event_date, sourceUrls)) {
+      if (key.includes('|source:')) {
+        // Notes also cite related events. Require a related title as well as
+        // the same official detail URL and date before claiming equivalence.
+        scanSources.set(key, [...(scanSources.get(key) || []), { title, locked }]);
+      } else {
+        scanExisting.add(key);
+        if (locked) scanLocked.add(key);
+      }
+    }
+    if (locked) {
       ownerLocked.add(fp);
       ownerLocked.add(eid);
     }
@@ -703,6 +799,11 @@ async function fetchGovernanceContext({ env = process.env, readValuesFn, readVal
 
   return {
     existingAll,
+    scanExisting,
+    scanLocked,
+    scanSources,
+    catalogVerified,
+    bookingsVerified,
     ownerLocked,
     eventIds,
     overridesByKey,
@@ -1004,14 +1105,6 @@ function buildScanApprovalCaption(item, { posterStatus = '' } = {}) {
   ].filter(Boolean).join('\n');
 }
 
-function inferScanPosterStatus(item) {
-  const media = text(item && item.meta && item.meta.delivery_media);
-  if (media === 'text_no_poster') return 'missing';
-  if (media === 'text_poster_unavailable' || media === 'text_poster_rejected') return 'unavailable';
-  if (!text(item && item.poster_url)) return 'missing';
-  return '';
-}
-
 function isTelegramPhotoMediaRejection(err) {
   if (!err || err.code !== 'TELEGRAM_API_ERROR') return false;
   if (Number(err.status) !== 400) return false;
@@ -1027,65 +1120,96 @@ async function deliverScanApprovalCard({
   fetchImpl,
   loadPosterBufferFn = PromoCard.loadPosterBuffer
 }) {
-  const sourceUrl = item && item.meta && item.meta.source_url;
-  const keyboard = scanApprovalKeyboard(item.id, { sourceUrl });
-  const rawPosterUrl = text(item && item.poster_url);
-
-  // Send the raw official event poster (NOT the X promo template) so the owner inspects
-  // the exact artwork that will be saved to 01_Events and never confuses it with an X post card.
-  let poster = null;
-  if (rawPosterUrl) {
-    try {
-      poster = await loadPosterBufferFn({
-        eventId: '',
-        posterUrl: rawPosterUrl,
-        env,
-        fetchImpl,
-        preferTelegramSafe: true
-      });
-    } catch (_) {
-      poster = null;
-    }
+  if (typeof store.claimScanDelivery === 'function') {
+    item = await store.claimScanDelivery(item);
+    if (!item) return null;
   }
+  try {
+    const sourceUrl = item && item.meta && item.meta.source_url;
+    const keyboard = scanApprovalKeyboard(item.id, { sourceUrl });
+    const rawPosterUrl = text(item && item.poster_url);
 
-  let sentMsg = null;
-  let deliveryMedia = 'text_no_poster';
-  if (poster && Buffer.isBuffer(poster.buf) && poster.buf.length > 0) {
-    const caption = buildScanApprovalCaption(item);
-    const mime = poster.mime || 'image/jpeg';
-    const filename = mime === 'image/png'
-      ? 'kk-event-poster.png'
-      : (mime === 'image/webp' ? 'kk-event-poster.webp' : 'kk-event-poster.jpg');
-    try {
-      sentMsg = await tg.sendPhoto(chatId, poster.buf, caption, keyboard, { mime, filename });
-      deliveryMedia = 'raw_poster';
-    } catch (photoErr) {
-      if (!isTelegramPhotoMediaRejection(photoErr)) throw photoErr;
-      const fallbackCaption = buildScanApprovalCaption(item, { posterStatus: 'unavailable' });
+    // Send the raw official event poster (NOT the X promo template) so the owner inspects
+    // the exact artwork that will be saved to 01_Events and never confuses it with an X post card.
+    let poster = null;
+    if (rawPosterUrl) {
+      try {
+        poster = await loadPosterBufferFn({
+          eventId: '',
+          posterUrl: rawPosterUrl,
+          env,
+          fetchImpl,
+          preferTelegramSafe: true
+        });
+      } catch (_) {
+        poster = null;
+      }
+    }
+
+    let sentMsg = null;
+    let deliveryMedia = 'text_no_poster';
+    if (poster && Buffer.isBuffer(poster.buf) && poster.buf.length > 0) {
+      const caption = buildScanApprovalCaption(item);
+      const mime = poster.mime || 'image/jpeg';
+      const filename = mime === 'image/png'
+        ? 'kk-event-poster.png'
+        : (mime === 'image/webp' ? 'kk-event-poster.webp' : 'kk-event-poster.jpg');
+      try {
+        sentMsg = await tg.sendPhoto(chatId, poster.buf, caption, keyboard, { mime, filename });
+        deliveryMedia = 'raw_poster';
+      } catch (photoErr) {
+        if (!isTelegramPhotoMediaRejection(photoErr)) throw photoErr;
+        const fallbackCaption = buildScanApprovalCaption(item, { posterStatus: 'unavailable' });
+        sentMsg = await tg.sendMessage(chatId, fallbackCaption, keyboard);
+        deliveryMedia = 'text_poster_rejected';
+      }
+    } else {
+      const posterStatus = rawPosterUrl ? 'unavailable' : 'missing';
+      const fallbackCaption = buildScanApprovalCaption(item, { posterStatus });
       sentMsg = await tg.sendMessage(chatId, fallbackCaption, keyboard);
-      deliveryMedia = 'text_poster_rejected';
+      deliveryMedia = rawPosterUrl ? 'text_poster_unavailable' : 'text_no_poster';
     }
-  } else {
-    const posterStatus = rawPosterUrl ? 'unavailable' : 'missing';
-    const fallbackCaption = buildScanApprovalCaption(item, { posterStatus });
-    sentMsg = await tg.sendMessage(chatId, fallbackCaption, keyboard);
-    deliveryMedia = rawPosterUrl ? 'text_poster_unavailable' : 'text_no_poster';
-  }
 
-  if (sentMsg && sentMsg.message_id) {
-    await store.updateById(item.id, {
-      telegram_chat_id: String(chatId),
-      telegram_message_id: Number(sentMsg.message_id),
-      error_message: null,
-      meta: withMetaPatch(item.meta, 'SCAN_CARD_DELIVERED', {
-        lifecycle_state: 'PENDING_APPROVAL',
-        delivery_status: 'SENT',
-        delivery_media: deliveryMedia,
-        last_delivery_error: null
-      })
-    });
+    if (!sentMsg || !sentMsg.message_id) throw new Error('SCAN_DELIVERY_RECEIPT_MISSING');
+    const saved = typeof store.settleScanDelivery === 'function'
+      ? await store.settleScanDelivery(item, { chatId, messageId: sentMsg.message_id, media: deliveryMedia })
+      : await store.updateById(item.id, {
+        telegram_chat_id: String(chatId), telegram_message_id: Number(sentMsg.message_id), error_message: null,
+        meta: withMetaPatch(item.meta, 'SCAN_CARD_DELIVERED', {
+          lifecycle_state: 'PENDING_APPROVAL', delivery_status: 'SENT', delivery_media: deliveryMedia,
+          scan_delivery_attempt: null, last_delivery_error: null
+        })
+      });
+    if (!saved) throw new Error('SCAN_DELIVERY_RECEIPT_NOT_SAVED');
+    return sentMsg;
+  } catch (err) {
+    const definiteReject = err && err.code === 'TELEGRAM_API_ERROR' && [400, 401, 403, 429].includes(err.status);
+    if (typeof store.settleScanDelivery === 'function') {
+      await store.settleScanDelivery(item, { definiteReject, error: text(err?.message).slice(0, 200) }).catch(() => {});
+    }
+    throw err;
   }
-  return sentMsg;
+}
+
+async function sendPendingScanSummary({ chatId, tg, store, env, now, readValuesFn, readValuesBatchFn, action }) {
+  try {
+    const govCtx = await fetchGovernanceContext({ env, readValuesFn, readValuesBatchFn });
+    if (!govCtx.catalogVerified) throw new Error('SCAN_CATALOG_UNVERIFIED');
+    const all = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 100 });
+    const pending = uniquePendingScans(all, govCtx, bangkokDateKey(now, 0));
+    const lines = pending.slice(0, 10).map(c => {
+      const state = c.telegram_message_id ? 'ใช้การ์ดเดิม'
+        : c.meta?.scan_delivery_attempt ? 'รอตรวจผลการส่ง' : 'รอส่งการ์ด';
+      return `• ${formatDateDisplay(c.event_date)} · ${clip(c.event_name, 70)} · ${state}`;
+    });
+    await tg.sendMessage(chatId, pending.length
+      ? [`🔍 งานใหม่รอตรวจ (${pending.length} งาน)`, ...lines].join('\n')
+      : '🔍 ไม่มีงานใหม่ค้างรออนุมัติครับ', menuKeyboard());
+    return { ok: true, action, count: pending.length };
+  } catch (_) {
+    await tg.sendMessage(chatId, '⚠️ ยังตรวจคิวกับหน้าร้านไม่ได้ จึงไม่ส่งการ์ดอนุมัติซ้ำครับ', menuKeyboard());
+    return { ok: false, action: 'scan_queue_read_failed' };
+  }
 }
 
 function parseOwnerNaturalIntent(rawText) {
@@ -1758,21 +1882,8 @@ async function handleTelegramUpdate(update, options = {}) {
       return { ok: true, action: 'menu:queue' };
     }
     if (data === 'menu:scans') {
-      const pending = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 5 });
-      if (!pending.length) {
-        await tg.sendMessage(chatId, '🔍 ตอนนี้ไม่มีงานคอนเสิร์ตใหม่ค้างรออนุมัติครับ (ระบบสแกนอัตโนมัติทุกเช้า 09:00 น.)', menuKeyboard());
-        return { ok: true, action: 'menu:scans', count: 0 };
-      }
-      for (const cand of pending) {
-        if (!cand.telegram_message_id) {
-          await deliverScanApprovalCard({ item: cand, chatId, tg, store, env, fetchImpl, loadPosterBufferFn });
-        } else {
-          const msg = buildScanApprovalCaption(cand, { posterStatus: inferScanPosterStatus(cand) });
-          const sourceUrl = cand.meta && cand.meta.source_url;
-          await tg.sendMessage(chatId, msg, scanApprovalKeyboard(cand.id, { sourceUrl }));
-        }
-      }
-      return { ok: true, action: 'menu:scans', count: pending.length };
+      return sendPendingScanSummary({ chatId, tg, store, env, now, readValuesFn: options.readValuesFn,
+        readValuesBatchFn: options.readValuesBatchFn, action: 'menu:scans' });
     }
     if (data === 'menu:xstatus') {
       const st = await checkXFn({ env, fetchImpl });
@@ -2061,41 +2172,64 @@ async function handleTelegramUpdate(update, options = {}) {
         return { ok: true, action: 's:already_published', event_id: item.published_event_id };
       }
 
-      // Fail-closed live revalidation against Owner Lock & Booking Conflicts when reader is configured
-      const hasGovReader = typeof options.readValuesFn === 'function' ||
-        typeof options.readValuesBatchFn === 'function' ||
-        CorePrivacy.state(env).configured;
-      let govCtx = null;
-      if (hasGovReader) {
-        try {
-          govCtx = await fetchGovernanceContext({
-            env,
-            readValuesFn: options.readValuesFn,
-            readValuesBatchFn: options.readValuesBatchFn
-          });
-        } catch (govErr) {
-          const errMsg = text(govErr && govErr.message).slice(0, 200);
-          await tg.sendMessage(
-            chatId,
-            `⚠️ ระบบระงับการเปิดงานชั่วคราวเนื่องจากไม่สามารถตรวจข้อมูล Owner Lock / Booking ล่าสุดได้ (${errMsg}) กรุณาลองกดอนุมัติอีกครั้งครับ`,
-            menuKeyboard()
-          );
-          return { ok: false, action: 's:governance_read_failed', error: errMsg };
-        }
+      if (item.kind !== 'scan_event' || item.status !== 'pending') {
+        if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
+        await tg.sendMessage(chatId, 'การ์ดนี้ไม่อยู่ในคิวอนุมัติแล้วครับ', menuKeyboard());
+        return { ok: true, action: 's:closed_card' };
+      }
+
+      if (item.meta?.scan_delivery_attempt) {
+        await tg.sendMessage(chatId, 'ระบบกำลังตรวจการส่งการ์ดนี้ ยังไม่เปิดงานขึ้นเว็บครับ', menuKeyboard());
+        return { ok: true, action: 's:delivery_reconciling' };
+      }
+
+      // Require authoritative source reads before either Approve or Force can write.
+      let govCtx;
+      try {
+        govCtx = await fetchGovernanceContext({
+          env, readValuesFn: options.readValuesFn, readValuesBatchFn: options.readValuesBatchFn
+        });
+        if (!govCtx.catalogVerified) throw new Error('SCAN_CATALOG_UNVERIFIED');
+      } catch (govErr) {
+        const errMsg = text(govErr?.message).slice(0, 200);
+        await tg.sendMessage(chatId, '⚠️ ตรวจข้อมูลหน้าร้านและ Booking ไม่ได้ จึงยังไม่เปิดงานครับ', menuKeyboard());
+        return { ok: false, action: 's:governance_read_failed', error: errMsg };
       }
 
       const fp = normalizeEventFingerprint(item.event_name, item.event_date);
-      if (govCtx && govCtx.ownerLocked.has(fp)) {
-        await store.updateById(item.id, {
-          status: 'skipped',
-          error_message: 'OWNER_VISIBILITY_LOCKED',
-          meta: withMetaPatch(item.meta, 'BLOCKED_BY_OWNER_LOCK', { lifecycle_state: 'CONFLICT' })
-        });
+      const hold = govCtx ? scanHoldReason(item, govCtx, bangkokDateKey(now, 0)) : '';
+      if (govCtx && (govCtx.ownerLocked.has(fp) || hold === 'OWNER_VISIBILITY_LOCKED')) {
+        if (typeof store.skipScanIfIdle === 'function') {
+          await store.skipScanIfIdle(item, 'BLOCKED_BY_OWNER_LOCK', 'OWNER_VISIBILITY_LOCKED');
+        }
         if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
         await tg.sendMessage(chatId, `🔒 ระงับการเปิดงาน "${item.event_name}" เนื่องจากตรงกับงานที่เจ้าของสั่งปิด/ซ่อนไว้ (Owner Lock)`, menuKeyboard());
         return { ok: false, action: 's:owner_locked_conflict' };
       }
 
+      if (hold === 'EVENT_ALREADY_CATALOGUED' || hold === 'SCAN_DATE_PASSED') {
+        if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
+        await tg.sendMessage(chatId, hold === 'EVENT_ALREADY_CATALOGUED'
+          ? 'งานนี้มีในรายการของร้านแล้ว ไม่ต้องอนุมัติซ้ำครับ'
+          : 'วันที่จัดงานผ่านไปแล้ว ระบบไม่ได้เปิดงานขึ้นหน้าร้านครับ', menuKeyboard());
+        return { ok: true, action: 's:obsolete_card', reason: hold };
+      }
+
+      if (typeof store.listQueue === 'function') {
+        const scanRows = await store.listQueue({ kind: 'scan_event', status: 'pending', eventDate: normalizeDateKey(item.event_date), limit: 100 });
+        const unique = uniquePendingScans([...new Map([...scanRows, item].map(row => [row.id, row])).values()],
+          govCtx, bangkokDateKey(now, 0));
+        if (!unique.some(row => row.id === item.id)) {
+          if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
+          await tg.sendMessage(chatId, 'การ์ดนี้ซ้ำ ใช้การ์ดเดิมของงานนี้ได้เลยครับ', menuKeyboard());
+          return { ok: true, action: 's:duplicate_alias_card' };
+        }
+      }
+
+      if (!govCtx.bookingsVerified) {
+        await tg.sendMessage(chatId, '⚠️ ตรวจข้อมูล Booking ไม่ครบ จึงยังไม่เปิดงานครับ', menuKeyboard());
+        return { ok: false, action: 's:governance_read_failed', error: 'SCAN_BOOKING_UNVERIFIED' };
+      }
       const liveBookingCount = (govCtx && govCtx.bookingCountsByDate.get(normalizeDateKey(item.event_date))) ||
         Number(item.meta && item.meta.active_bookings_on_date) || 0;
       const hasBookingConflict = liveBookingCount > 0 || Boolean(item.meta && item.meta.booking_conflict);
@@ -2141,7 +2275,7 @@ async function handleTelegramUpdate(update, options = {}) {
 
         // Post-write readback verification when Core reader is configured
         let readbackVerified = null;
-        if (hasGovReader) {
+        if (govCtx) {
           const postCtx = await fetchGovernanceContext({
             env,
             readValuesFn: options.readValuesFn,
@@ -2226,12 +2360,14 @@ async function handleTelegramUpdate(update, options = {}) {
     if (data.startsWith('s:skip:')) {
       const itemId = data.slice('s:skip:'.length);
       const existing = await store.getById(itemId);
-      if (isItemActivelyLocked(existing)) return { ok: true, action: 's:locked_in_flight' };
-      if (existing && existing.status === 'published') return { ok: true, action: 's:already_published' };
-      await store.updateById(itemId, {
-        status: 'skipped',
-        meta: withMetaPatch(existing && existing.meta, 'OWNER_REJECTED_SCAN', { lifecycle_state: 'REJECTED' })
-      });
+      if (existing?.kind !== 'scan_event' || existing.status !== 'pending') return { ok: true, action: 's:closed_card' };
+      if (isItemActivelyLocked(existing) || existing.meta?.scan_delivery_attempt) return { ok: true, action: 's:locked_in_flight' };
+      const skipped = typeof store.skipScanIfIdle === 'function'
+        ? await store.skipScanIfIdle(existing, 'OWNER_REJECTED_SCAN')
+        : await store.updateById(itemId, {
+          status: 'skipped', meta: withMetaPatch(existing.meta, 'OWNER_REJECTED_SCAN', { lifecycle_state: 'REJECTED' })
+        });
+      if (!skipped) return { ok: true, action: 's:locked_in_flight' };
       if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
       await tg.sendMessage(chatId, '👌 ข้ามงานนี้แล้ว (ระบบจะไม่แจ้งซ้ำ)', menuKeyboard());
       return { ok: true, action: 's:skip', item_id: itemId };
@@ -2491,20 +2627,8 @@ async function handleTelegramUpdate(update, options = {}) {
     return sendOwnerInventoryAndDriveSummary({ chatId, tg, env, now, readValuesBatchFn: options.readValuesBatchFn });
   }
   if (cmd === '/scans' || cmd === '/events' || cmd === '/scan' || cmd === '/ultradeep' || nlIntent === 'scans') {
-    const pending = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 5 });
-    if (!pending.length) {
-      await tg.sendMessage(chatId, '🔍 ตอนนี้ไม่มีงานคอนเสิร์ตใหม่ค้างรออนุมัติครับ (ระบบสแกนอัตโนมัติทุกเช้า 09:00 น.)', menuKeyboard());
-      return { ok: true, action: 'cmd:scans', count: 0 };
-    }
-    for (const cand of pending) {
-      if (!cand.telegram_message_id) {
-        await deliverScanApprovalCard({ item: cand, chatId, tg, store, env, fetchImpl, loadPosterBufferFn });
-      } else {
-        const sourceUrl = cand.meta && cand.meta.source_url;
-        await tg.sendMessage(chatId, buildScanApprovalCaption(cand, { posterStatus: inferScanPosterStatus(cand) }), scanApprovalKeyboard(cand.id, { sourceUrl }));
-      }
-    }
-    return { ok: true, action: 'cmd:scans', count: pending.length };
+    return sendPendingScanSummary({ chatId, tg, store, env, now, readValuesFn: options.readValuesFn,
+      readValuesBatchFn: options.readValuesBatchFn, action: 'cmd:scans' });
   }
   if (cmd === '/xauth') {
     const authUrl = XTokenStore.buildOwnerAuthStartUrl({ env, now, ttlSeconds: 900 });
@@ -2613,10 +2737,14 @@ async function handleCronTask(payload = {}, options = {}) {
       readValuesFn: options.readValuesFn,
       readValuesBatchFn: options.readValuesBatchFn
     });
+    if (!govCtx.catalogVerified) throw new Error('SCAN_CATALOG_UNVERIFIED');
     const todayKey = bangkokDateKey(now, 0);
 
     // Phase 1: Durable Candidate Persistence (zero dependency on Telegram availability)
     const persistedNew = [];
+    const pending = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 100 });
+    const pendingIdentities = new Map();
+    pending.forEach(item => seenScanIdentity(pendingIdentities, item, true));
     let skippedOwnerLocked = 0;
     for (const raw of incoming) {
       if (persistedNew.length >= 10) break;
@@ -2624,18 +2752,23 @@ async function handleCronTask(payload = {}, options = {}) {
       const dateKey = normalizeDateKey(raw.event_date);
       if (!name || !dateKey || dateKey < todayKey) continue;
       const fp = normalizeEventFingerprint(name, dateKey);
-      if (govCtx.ownerLocked.has(fp)) {
+      const hold = scanHoldReason(raw, govCtx, todayKey);
+      if (govCtx.ownerLocked.has(fp) || hold === 'OWNER_VISIBILITY_LOCKED') {
         skippedOwnerLocked++;
         continue;
       }
-      if (govCtx.existingAll.has(fp)) continue;
+      if (govCtx.existingAll.has(fp) || hold) continue;
+      if (seenScanIdentity(pendingIdentities, raw)) continue;
 
-      const dedupKey = `scan:${fp}`;
-      const existingRow = await store.getByDedupKey(dedupKey);
+      const identity = scanTitleIdentity(name);
+      if (!identity) continue;
+      const dedupKey = `scan:${dateKey}|title:${crypto.createHash('sha256').update(identity).digest('hex')}`;
+      const existingRow = await store.getByDedupKey(dedupKey) || await store.getByDedupKey(`scan:${fp}`);
       if (existingRow) continue;
 
       const activeBookingsOnDate = govCtx.bookingCountsByDate.get(dateKey) || 0;
-      const item = await store.upsertItem({
+      const persist = store.insertScanIfAbsent || store.upsertItem;
+      const item = await persist({
         kind: 'scan_event',
         status: 'pending',
         dedup_key: dedupKey,
@@ -2660,7 +2793,10 @@ async function handleCronTask(payload = {}, options = {}) {
           active_bookings_on_date: activeBookingsOnDate
         })
       });
-      if (item) persistedNew.push(item);
+      if (item) {
+        persistedNew.push(item);
+        seenScanIdentity(pendingIdentities, raw, true);
+      }
     }
 
     if (pauseState.paused) {
@@ -2677,33 +2813,17 @@ async function handleCronTask(payload = {}, options = {}) {
     }
 
     // Phase 2: Telegram Delivery (newly persisted + retry previously unsent pending candidates, bounded to 5)
-    let toDeliver = persistedNew.slice(0, 5);
-    if (toDeliver.length < 5 && typeof store.listUnsentPending === 'function') {
-      const backlog = await store.listUnsentPending({ kind: 'scan_event', limit: 5 }).catch(() => []);
-      const seenIds = new Set(toDeliver.map(x => x.id));
-      for (const row of backlog) {
-        if (toDeliver.length >= 5) break;
-        if (row && row.id && !seenIds.has(row.id) && !row.telegram_message_id) {
-          seenIds.add(row.id);
-          toDeliver.push(row);
-        }
-      }
-    }
+    const byId = new Map([...pending, ...persistedNew].map(item => [item.id, item]));
+    const eligible = uniquePendingScans([...byId.values()], govCtx, todayKey);
+    const toDeliver = eligible
+      .filter(item => !item.telegram_message_id && !item.meta?.scan_delivery_attempt)
+      .sort((a, b) => text(a.created_at).localeCompare(text(b.created_at)))
+      .slice(0, 5);
 
     let tg;
     try {
       tg = options.tg || makeTelegramClient({ env, fetchImpl });
     } catch (err) {
-      for (const item of toDeliver) {
-        await store.updateById(item.id, {
-          error_message: text(err && err.code) || 'TELEGRAM_UNAVAILABLE',
-          meta: withMetaPatch(item.meta, 'TELEGRAM_DELIVERY_DEFERRED', {
-            lifecycle_state: 'RETRY_PENDING',
-            delivery_status: 'RETRY_PENDING',
-            last_delivery_error: text(err && err.code) || 'TELEGRAM_TOKEN_MISSING'
-          })
-        }).catch(() => {});
-      }
       err.persisted_count = persistedNew.length;
       err.pending_delivery_count = toDeliver.length;
       throw err;
@@ -2713,19 +2833,13 @@ async function handleCronTask(payload = {}, options = {}) {
     const deliveryErrors = [];
     for (const item of toDeliver) {
       try {
-        await deliverScanApprovalCard({ item, chatId: ownerChatId, tg, store, env, fetchImpl, loadPosterBufferFn });
+        const receipt = await deliverScanApprovalCard({ item, chatId: ownerChatId, tg, store, env, fetchImpl, loadPosterBufferFn });
+        if (!receipt) continue;
         sentItems.push({ id: item.id, event_name: item.event_name, event_date: item.event_date });
       } catch (err) {
         const errMsg = text(err && err.message).slice(0, 200);
         deliveryErrors.push({ id: item.id, error: errMsg });
-        await store.updateById(item.id, {
-          error_message: errMsg,
-          meta: withMetaPatch(item.meta, 'TELEGRAM_DELIVERY_FAILED', {
-            lifecycle_state: 'RETRY_PENDING',
-            delivery_status: 'RETRY_PENDING',
-            last_delivery_error: errMsg
-          })
-        }).catch(() => {});
+
       }
     }
 

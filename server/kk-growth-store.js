@@ -109,6 +109,71 @@ function createGrowthStore(options = {}) {
     return Array.isArray(rows) ? (rows[0] || null) : rows;
   }
 
+  async function insertScanIfAbsent(record) {
+    const rows = await request(`${TABLE}?on_conflict=dedup_key`, {
+      method: 'POST',
+      body: Object.assign({ updated_at: new Date().toISOString() }, record),
+      prefer: 'resolution=ignore-duplicates,return=representation'
+    });
+    return Array.isArray(rows) ? (rows[0] || null) : null;
+  }
+
+  async function claimScanDelivery(item) {
+    if (!item || !isUuid(item.id)) return null;
+    const current = await getById(item.id);
+    if (!current || current.telegram_message_id || current.status !== 'pending' ||
+        current.meta?.scan_delivery_attempt || current.meta?.executing_lock) return null;
+    const meta = Object.assign({}, current.meta, {
+      scan_delivery_attempt: crypto.randomUUID(),
+      delivery_status: 'SENDING'
+    });
+    const rows = await request(
+      `${TABLE}?id=eq.${encodeURIComponent(item.id)}&kind=eq.scan_event&status=eq.pending&telegram_message_id=is.null&meta->>scan_delivery_attempt=is.null&meta->>executing_lock=is.null&updated_at=eq.${encodeURIComponent(current.updated_at)}`,
+      { method: 'PATCH', body: { meta, updated_at: new Date().toISOString() }, prefer: 'return=representation' }
+    );
+    return Array.isArray(rows) ? (rows[0] || null) : null;
+  }
+
+  async function settleScanDelivery(item, { chatId, messageId, media, error, definiteReject = false }) {
+    const attempt = text(item?.meta?.scan_delivery_attempt);
+    if (!isUuid(item?.id) || !attempt) return null;
+    const current = await getById(item.id);
+    if (!current || current.kind !== 'scan_event' || current.status !== 'pending' ||
+        current.meta?.scan_delivery_attempt !== attempt || current.meta?.executing_lock ||
+        current.telegram_message_id) return null;
+    const meta = Object.assign(
+      appendAuditEntry(current.meta, messageId ? 'SCAN_CARD_DELIVERED' : 'TELEGRAM_DELIVERY_FAILED'),
+      messageId ? {
+        scan_delivery_attempt: null, delivery_status: 'SENT', delivery_media: media,
+        lifecycle_state: 'PENDING_APPROVAL', last_delivery_error: null
+      } : {
+        ...(definiteReject ? { scan_delivery_attempt: null } : {}),
+        delivery_status: definiteReject ? 'RETRY_PENDING' : 'RECONCILIATION_REQUIRED',
+        last_delivery_error: error
+      }
+    );
+    const rows = await request(
+      `${TABLE}?id=eq.${encodeURIComponent(item.id)}&kind=eq.scan_event&status=eq.pending&telegram_message_id=is.null&meta->>scan_delivery_attempt=eq.${encodeURIComponent(attempt)}&meta->>executing_lock=is.null&updated_at=eq.${encodeURIComponent(current.updated_at)}`,
+      { method: 'PATCH', body: {
+        meta, updated_at: new Date().toISOString(), error_message: error || null,
+        ...(messageId ? { telegram_chat_id: String(chatId), telegram_message_id: Number(messageId) } : {})
+      }, prefer: 'return=representation' }
+    );
+    return Array.isArray(rows) ? (rows[0] || null) : null;
+  }
+
+  async function skipScanIfIdle(item, event, error = null) {
+    if (!isUuid(item?.id) || item.kind !== 'scan_event' || item.status !== 'pending' ||
+        item.meta?.scan_delivery_attempt || item.meta?.executing_lock) return null;
+    const meta = Object.assign(appendAuditEntry(item.meta, event), { lifecycle_state: 'REJECTED' });
+    const rows = await request(
+      `${TABLE}?id=eq.${encodeURIComponent(item.id)}&kind=eq.scan_event&status=eq.pending&meta->>scan_delivery_attempt=is.null&meta->>executing_lock=is.null&updated_at=eq.${encodeURIComponent(item.updated_at)}`,
+      { method: 'PATCH', body: { status: 'skipped', meta, error_message: error, updated_at: new Date().toISOString() },
+        prefer: 'return=representation' }
+    );
+    return Array.isArray(rows) ? (rows[0] || null) : null;
+  }
+
   async function getById(id) {
     const clean = text(id);
     if (!isUuid(clean)) return null;
@@ -151,7 +216,8 @@ function createGrowthStore(options = {}) {
     const clean = text(id);
     if (!isUuid(clean)) return null;
     const current = await getById(clean);
-    if (!current || (current.meta && current.meta.buffer_reconciliation_required === true)) return null;
+    if (!current || (current.meta && current.meta.buffer_reconciliation_required === true) ||
+        (current.kind === 'scan_event' && current.meta?.scan_delivery_attempt)) return null;
     const statuses = (Array.isArray(allowedStatuses) ? allowedStatuses : ['pending'])
       .map(s => text(s))
       .filter(Boolean);
@@ -177,8 +243,11 @@ function createGrowthStore(options = {}) {
     const lockFilter = lockIsStale
       ? `meta->>executing_lock=eq.${encodeURIComponent(existingLock)}`
       : `meta->>executing_lock=is.null`;
+    const scanFence = current.kind === 'scan_event'
+      ? `&kind=eq.scan_event&meta->>scan_delivery_attempt=is.null&updated_at=eq.${encodeURIComponent(current.updated_at)}`
+      : '';
     const rows = await request(
-      `${TABLE}?id=eq.${encodeURIComponent(clean)}&${statusFilter}&${lockFilter}`,
+      `${TABLE}?id=eq.${encodeURIComponent(clean)}&${statusFilter}&${lockFilter}${scanFence}`,
       {
         method: 'PATCH',
         body: { meta: nextMeta, updated_at: nowIso },
@@ -189,7 +258,7 @@ function createGrowthStore(options = {}) {
     return claimed ? Object.assign({}, claimed, { _claim_lock_id: lockId }) : null;
   }
 
-  async function listQueue({ kind, status, dedupPrefix, limit = 20 } = {}) {
+  async function listQueue({ kind, status, dedupPrefix, eventDate, limit = 20 } = {}) {
     const cleanPrefix = text(dedupPrefix);
     const dedupFilter = cleanPrefix
       ? `dedup_key=like.${encodeURIComponent(cleanPrefix)}*`
@@ -201,6 +270,7 @@ function createGrowthStore(options = {}) {
     ];
     if (kind) params.push(`kind=eq.${encodeURIComponent(kind)}`);
     if (status) params.push(`status=eq.${encodeURIComponent(status)}`);
+    if (eventDate) params.push(`event_date=eq.${encodeURIComponent(eventDate)}`);
     const rows = await request(`${TABLE}?${params.join('&')}`);
     return Array.isArray(rows) ? rows : [];
   }
@@ -272,6 +342,10 @@ function createGrowthStore(options = {}) {
 
   return {
     upsertItem,
+    insertScanIfAbsent,
+    claimScanDelivery,
+    settleScanDelivery,
+    skipScanIfIdle,
     getById,
     getByDedupKey,
     findByTelegramMessage,

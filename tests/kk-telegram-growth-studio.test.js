@@ -62,6 +62,11 @@ function makeMemoryStore() {
   };
 }
 
+const emptyGovernance = async () => [
+  [['event_id','event_name','event_date']],
+  [['booking_id','booking_status','event_id']]
+];
+
 function makeFakeTg() {
   let msgSeq = 100;
   const log = [];
@@ -297,7 +302,7 @@ test('Telegram Growth Bot enforces secret header & owner lock, handles /promo ->
       env,
       store,
       tg,
-      now: NOW_BKK,
+      now: NOW_BKK, readValuesBatchFn: emptyGovernance,
       createEventFn: async cand => {
         createdPayloads.push(cand);
         return { ok: true, event_id: 'EVT-20270125-BRAND-NEW' };
@@ -1353,7 +1358,7 @@ test('AG-29 Scan Approval Card sends raw event poster (never X promo template), 
       store: store1,
       tg: tg1,
       now: NOW_BKK,
-      readValuesBatchFn: async () => [[], [], []],
+      readValuesBatchFn: async () => [[['event_id','event_name','event_date']], [], []],
       renderPngFn: async () => { renderCalled = true; throw new Error('renderPngFn must not be called for scan approval'); },
       loadPosterBufferFn: async ({ posterUrl, preferTelegramSafe }) => {
         assert.equal(posterUrl, 'https://www.thaiticketmajor.com/img/ullavee-poster.jpg');
@@ -1599,7 +1604,7 @@ test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rent
       env,
       store,
       tg,
-      now: NOW_BKK,
+      now: NOW_BKK, readValuesBatchFn: emptyGovernance,
       loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' }),
       fetchImpl: async (_url, init) => {
         const payload = JSON.parse(init.body);
@@ -1660,7 +1665,7 @@ test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rent
       env,
       store: storeFail,
       tg: tgFail,
-      now: NOW_BKK,
+      now: NOW_BKK, readValuesBatchFn: emptyGovernance,
       loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' }),
       fetchImpl: async (_url, init) => {
         const payload = JSON.parse(init.body);
@@ -1702,7 +1707,7 @@ test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rent
   const resFolder = await GrowthBot.handleTelegramUpdate(
     { callback_query: { id: 'cq-ag30-fd', data: `s:force:${itemFolder.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 503 } } },
     {
-      env, store: storeFolder, tg: tgFolder, now: NOW_BKK,
+      env, store: storeFolder, tg: tgFolder, now: NOW_BKK, readValuesBatchFn: emptyGovernance,
       fetchImpl: async (_url, init) => {
         const payload = JSON.parse(init.body);
         seqFolder.push(payload);
@@ -1726,7 +1731,7 @@ test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rent
   const resFake = await GrowthBot.handleTelegramUpdate(
     { callback_query: { id: 'cq-ag30-fk', data: `s:approve:${itemFake.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 504 } } },
     {
-      env, store: storeFake, tg: makeFakeTg(), now: NOW_BKK,
+      env, store: storeFake, tg: makeFakeTg(), now: NOW_BKK, readValuesBatchFn: emptyGovernance,
       mirrorPosterFn: async () => ({ ok: true, poster_url: 'https://non-drive.example/x.jpg', file_id: 'x' }),
       fetchImpl: async (_url, init) => {
         seqFake.push(JSON.parse(init.body));
@@ -1927,7 +1932,7 @@ test('AG-30 Codex review — GAS auth contract (apiKey), createEvent fails close
   const cb = id => ({ callback_query: { id, data: `s:approve:${itemU.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 601 } } });
   const opts = {
     env: Object.assign({ KK_TELEGRAM_BOT_TOKEN: '123456:synthetic-token', KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, env),
-    store: storeU, tg: tgU, now: NOW_BKK,
+    store: storeU, tg: tgU, now: NOW_BKK, readValuesBatchFn: emptyGovernance,
     fetchImpl: async () => { createCalls++; return { ok: true, status: 200, json: async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); } }; }
   };
   const resU = await GrowthBot.handleTelegramUpdate(cb('cq-u1'), opts);
@@ -1974,4 +1979,130 @@ test('AG-30 Codex review — fetchRemotePosterBuffer 7s deadline aborts a stalle
   assert.equal(capturedSignal.aborted, true, 'deadline must abort the stalled body read at exactly 7s');
   const result = await pending;
   assert.equal(result, null);
+});
+
+test('scanner skips outdated/already catalogued backlog without suppressing different show dates', async () => {
+  const store = makeMemoryStore();
+  store.listUnsentPending = ({ kind }) => store.listQueue({ kind, status: 'pending' }).then(rows => rows.filter(r => !r.telegram_message_id));
+  const tg = makeFakeTg();
+  const eventHeader = ['event_id','event_name','event_date','venue','poster_image_url','event_status','active_on_web','event_note','data_health'];
+  const source = 'https://ticketmaster.co.th/activity/detail/27th_katseye';
+  const add = (event_name, event_date, dedup_key, meta = {}) => store.upsertItem({ event_name, event_date, dedup_key, meta, kind: 'scan_event', status: 'pending' });
+  await add('Nine 2026 \'\'9° Moment\'\' Tour Concert Bangkok Special', '2026-12-19', 'scan:nine');
+  await add('KATSEYE : THE WILDWORLD TOUR', '2027-02-12', 'scan:katseye', { source_url: source + '?utm_source=x' });
+  await add('Other City Show', '2026-12-08', 'scan:past');
+  await add('KATSEYE : THE WILDWORLD TOUR', '2027-02-13', 'scan:katseye-next', { source_url: source });
+  await add('STRAY KIDS WORLD TOUR', '2027-01-16', 'scan:skz',
+    { source_url: 'https://ticketmaster.co.th/activity/detail/27th_straykidsbkk' });
+  const rows = [eventHeader,
+    ['EVT-NINE','Nine 2026 "9° Moment" Tour Concert Bangkok Special','19/12/2026','SiamPic Hall','','open','TRUE','','OK'],
+    ['EVT-KAT','KATSEYE: THE WILDWORLD TOUR IN BANGKOK','12/02/2027','IMPACT Arena','','open','TRUE','Source: ' + source,'OK'],
+    ['EVT-SKZ','STRAY KIDS WORLD TOUR <RUN IT BANGKOK>','16/01/2027','IMPACT Arena','','open','TRUE',
+      'Owner reviewed | OFFICIAL=https://ticketmaster.co.th/activity/detail/27th_straykidsbkk | Phone-only','OK']
+  ];
+  const r = await GrowthBot.handleCronTask({ task: 'scan_events', candidates: [] }, {
+    env: { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, store, tg, now: NOW_BKK,
+    readValuesBatchFn: async () => [rows, []]
+  });
+  assert.deepEqual(r.items.map(x => x.event_date), ['2027-02-13']);
+});
+
+test('/scans does not resend Telegram approval buttons for previously delivered rows', async () => {
+  const store = makeMemoryStore(), tg = makeFakeTg();
+  await store.upsertItem({ kind: 'scan_event', status: 'pending', dedup_key: 'scan:known', event_name: 'New event', event_date: '2026-12-19', telegram_message_id: 444 });
+  await GrowthBot.handleTelegramUpdate({ message: { chat: { id: OWNER_CHAT }, text: '/scans' } }, {
+    env: { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, store, tg, now: NOW_BKK,
+    readValuesBatchFn: async () => [[['event_id','event_name','event_date']], []]
+  });
+  assert.equal(tg.log.flatMap(m => m.replyMarkup?.inline_keyboard || []).flat().some(b => String(b.callback_data).startsWith('s:approve:')), false);
+});
+
+test('an old card cannot create an event that is already catalogued', async () => {
+  const store = makeMemoryStore(), tg = makeFakeTg();
+  const item = await store.upsertItem({ kind: 'scan_event', status: 'pending', dedup_key: 'scan:known', event_name: 'Already on Web', event_date: '2026-12-19', telegram_message_id: 444 });
+  let writes = 0;
+  await GrowthBot.handleTelegramUpdate({ callback_query: { id: 'duplicate', data: 's:approve:' + item.id, message: { chat: { id: OWNER_CHAT }, message_id: 444 } } }, {
+    env: { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, store, tg, now: NOW_BKK,
+    createEventFn: async () => { writes++; return { ok: true, event_id: 'wrong' }; },
+    readValuesBatchFn: async () => [[['event_id','event_name','event_date','active_on_web'], ['EVT-ALREADY','Already on Web','19/12/2026','TRUE']], []]
+  });
+  assert.equal(writes, 0);
+});
+
+test('scan delivery claim fences parallel cron and does not retry an ambiguous send', async () => {
+  const store = makeMemoryStore();
+  await store.upsertItem({ kind: 'scan_event', status: 'pending', dedup_key: 'scan:races', event_name: 'Parallel Test Show', event_date: '2026-12-19' });
+  store.claimScanDelivery = async item => {
+    if (item.meta.scan_delivery_attempt) return null;
+    item.meta = { ...item.meta, scan_delivery_attempt: 'claimed' };
+    return item;
+  };
+  let sends = 0;
+  const tg = { sendMessage: async () => { sends++; throw new Error('transport outcome unknown'); } };
+  const options = { store, tg, env: { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, now: NOW_BKK,
+    readValuesBatchFn: async () => [[['event_id','event_name','event_date']], []] };
+  const run = () => GrowthBot.handleCronTask({ task: 'scan_events', candidates: [] }, options);
+  const results = await Promise.all([run(), run()]);
+  assert.equal(results.reduce((n, r) => n + r.delivery_errors, 0), 1);
+  assert.equal((await run()).sent, 0);
+  assert.equal(sends, 1);
+});
+
+test('scan cron holds on a missing catalog header before queue/Telegram writes', async () => {
+  const store = makeMemoryStore(), tg = makeFakeTg();
+  await assert.rejects(GrowthBot.handleCronTask({ task: 'scan_events', candidates: [
+    { event_name: 'Do not queue', event_date: '2026-12-19' }
+  ] }, { store, tg, env: { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, now: NOW_BKK,
+    readValuesBatchFn: async () => [[], []] }), /SCAN_CATALOG_UNVERIFIED/);
+  assert.equal(store.rows.size, 0);
+  assert.equal(tg.log.length, 0);
+});
+
+test('scan delivery receipt blocks an approval arriving before its receipt is stored', async () => {
+  const store = makeMemoryStore();
+  const item = await store.upsertItem({ kind: 'scan_event', status: 'pending', dedup_key: 'scan:early-tap', event_name: 'New test event', event_date: '2026-12-19' });
+  store.claimScanDelivery = async () => store.updateById(item.id, { meta: { scan_delivery_attempt: 'send-1' } });
+  const env = { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT, KK_SITE_ORIGIN: 'https://kk-phone-rental.vercel.app' };
+  const rows = [[['event_id','event_name','event_date']], [['booking_id','booking_status','event_id']]];
+  const options = { store, env, now: NOW_BKK, readValuesBatchFn: async () => rows };
+  let creates = 0;
+  let early;
+  await GrowthBot.handleCronTask({ task: 'scan_events', candidates: [] }, {
+    ...options, tg: { sendMessage: async () => {
+      early = await GrowthBot.handleTelegramUpdate({ callback_query: { id: 'early', data: `s:approve:${item.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 99 } } }, {
+        ...options, tg: makeFakeTg(), createEventFn: async () => { creates++; return { event_id: 'EVT-TEST' }; }
+      });
+      return { message_id: 99 };
+    } }
+  });
+  assert.equal(creates, 0);
+  assert.equal(early.action, 's:delivery_reconciling');
+  assert.equal(item.telegram_message_id, 99);
+  assert.equal(item.status, 'pending');
+});
+
+test('scan approvals hold if the booking table header is missing, including Force', async () => {
+  const store = makeMemoryStore(), tg = makeFakeTg();
+  const item = await store.upsertItem({ kind: 'scan_event', status: 'pending', dedup_key: 'scan:bookings', event_name: 'Test booking checks', event_date: '2026-12-19' });
+  for (const command of ['approve', 'force']) {
+    const result = await GrowthBot.handleTelegramUpdate({ callback_query: { id: command, data: 's:' + command + ':' + item.id, message: { chat: { id: OWNER_CHAT } } } }, {
+      env: { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, store, tg, now: NOW_BKK,
+      readValuesBatchFn: async () => [[['event_id','event_name','event_date']], []],
+      createEventFn: async () => assert.fail('cannot create without booking data')
+    });
+    assert.equal(result.error, 'SCAN_BOOKING_UNVERIFIED');
+  }
+});
+
+test('only the canonical delivered alias can approve the same show round', async () => {
+  const store = makeMemoryStore(), tg = makeFakeTg();
+  const origin = 'https://ticketmaster.co.th/activity/detail/fixture-example';
+  const older = await store.upsertItem({ kind: 'scan_event', status: 'pending', dedup_key: 'scan:old', event_name: 'Example Fictional World Tour', event_date: '2026-12-19', telegram_message_id: 801, created_at: '2026-12-17T00:00:00Z', meta: { source_url: origin } });
+  const alias = await store.upsertItem({ kind: 'scan_event', status: 'pending', dedup_key: 'scan:alias', event_name: 'Example Fictional World Tour 2026', event_date: '2026-12-19', telegram_message_id: 802, created_at: '2026-12-18T00:00:00Z', meta: { source_url: origin } });
+  const r = await GrowthBot.handleTelegramUpdate({ callback_query: { id: 'alias', data: 's:force:' + alias.id, message: { chat: { id: OWNER_CHAT }, message_id: 802 } } }, {
+    env: { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, store, tg, now: NOW_BKK,
+    readValuesBatchFn: emptyGovernance, createEventFn: async () => assert.fail('alias cannot create')
+  });
+  assert.equal(r.action, 's:duplicate_alias_card');
+  assert.equal(older.status, 'pending');
 });
