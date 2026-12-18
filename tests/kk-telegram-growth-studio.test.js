@@ -435,7 +435,7 @@ test('AlertHub & XPublisher enforce Jan 2027 X300 Pro sunset, <=280 X weighted c
   assert.doesNotMatch(caption, /X300/i, 'Jan 2027 X caption must never advertise X300 Pro');
   assert.match(caption, /vivo X500 Pro Max 1,290฿/);
   assert.match(caption, /\+200mm 1,490฿ \| \+400mm 1,790฿/);
-  assert.equal(caption.split('\n\n').length, 5, 'Owner-locked X caption must use exact 5-block layout');
+  assert.equal(caption.split('\n\n').length, 4, 'Owner-locked X caption must use exact 4-block layout');
   assert.match(caption, /💙 ฟอล X ร้าน ฟรีประกันเครื่องและไม่มีมัดจำ/);
   assert.match(caption, /📱 รับ–คืนมือถือหน้างาน พร้อมสอนใช้งาน/);
   assert.match(caption, /☁️ Google Drive ฟรี 30 วัน/);
@@ -715,7 +715,7 @@ test('Independent Review P1 Guards: same-day published promo cannot be overwritt
   for (const lang of ['en', 'th']) {
     for (const variantIndex of [0, 1, 2]) {
       const cap = XPublisher.buildPromoCaption(heavyEvent, { lang, variantIndex });
-      assert.equal(cap.split('\n\n').length, 5, `Expected 5 blocks for ${lang} variant ${variantIndex}`);
+      assert.equal(cap.split('\n\n').length, 4, `Expected 4 blocks for ${lang} variant ${variantIndex}`);
       assert.ok(cap.length <= 1024, `Expected ${lang} variant ${variantIndex} <= 1024 chars, got ${cap.length}`);
     }
   }
@@ -1326,7 +1326,7 @@ test('AG-25 Creative, X Copy & Telegram QA fixes: no hardcoded X500 Pro Max on n
   );
   assert.doesNotMatch(capNoPkgs, /X500 Pro Max/i);
   assert.doesNotMatch(capNoPkgs, /ตั้งค่าถ่$/m);
-  assert.equal(capNoPkgs.split('\n\n').length, 5);
+  assert.equal(capNoPkgs.split('\n\n').length, 4);
   assert.ok(capNoPkgs.length <= 1024);
 });
 

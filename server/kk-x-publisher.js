@@ -348,16 +348,16 @@ function formatThaiShortDate(normDate = '') {
 }
 
 function extractArtistTitle(rawName = '') {
-  const clean = text(rawName);
+  const clean = text(rawName).replace(/^202\d\s+/, '');
   if (!clean) return 'คอนเสิร์ตนี้';
-  const beforeSep = clean.split(/\s+[-—–:|]\s+|\s+(?:in\s+bangkok|live\s+in|world\s+tour|asia\s+tour|the\s+\w+\s+tour|concert|fancon|fan\s*meeting|showcase|festival)\b/i)[0];
-  const candidate = text(beforeSep).replace(/[“”"'()]+/g, '').trim();
+  const beforeSep = clean.split(/\s+[-—–:|]\s+|\s+(?:in\s+bangkok|live\s+in|world\s+tour|asia\s+tour|the\s+\w+\s+tour|concert|fancon|fan\s*meeting|showcase|festival|countdown)\b/i)[0];
+  const candidate = text(beforeSep).replace(/[“”"'()[\]]+/g, '').replace(/^202\d\s+/, '').trim();
   if (candidate && candidate.length >= 2 && candidate.length <= 42) return candidate;
   return clean.split(/\s+/).slice(0, 3).join(' ');
 }
 
 function formatVenueShortTh(venue = '') {
-  const v = text(venue);
+  const v = text(venue).replace(/,\s*(?:Bangkok|Nonthaburi|Thailand)\b/gi, '').trim();
   const low = v.toLowerCase();
   if (!v) return '';
   if (/uob\s*live|ยูโอบี\s*ไลฟ์/.test(low) && /emsphere|เอ็มสเฟียร์/.test(low)) return 'UOB LIVE, EMSPHERE';
@@ -366,15 +366,41 @@ function formatVenueShortTh(venue = '') {
   if (/impact\s*arena|อิมแพ็ค\s*อารีน่า|อิมแพค\s*อารีน่า/.test(low)) return 'IMPACT Arena';
   if (/thunder\s*dome|ธันเดอร์โดม/.test(low)) return 'Thunder Dome';
   if (/bitec|ไบเทค/.test(low)) return 'BITEC บางนา';
+  if (/parc\s*paragon|พาร์ค\s*พารากอน/.test(low)) return 'Parc Paragon';
   if (/paragon|พารากอน/.test(low)) return 'Paragon Hall';
   if (/union\s*hall|ยูเนี่ยน/.test(low)) return 'Union Hall';
   if (/true\s*icon|ทรู\s*ไอคอน/.test(low)) return 'TRUE ICON HALL';
   if (/centralworld|เซ็นทรัลเวิลด์/.test(low)) return 'centralwOrld';
   if (/iconsiam|ไอคอนสยาม/.test(low)) return 'ICONSIAM';
+  if (/phenix\s*grand\s*ballroom/.test(low)) return 'Phenix Grand Ballroom';
+  if (/mcc\s*hall/.test(low)) return 'MCC Hall';
   return v;
 }
 
-function buildEventHashtags(event = {}, { rawName = '', artistTitle = '', venue = '' } = {}) {
+function buildPrimaryEventHashtag(event = {}, { rawName = '', artistTitle = '' } = {}) {
+  const cleanTag = (s) => String(s || '').replace(/^#+/, '').replace(/[^\p{L}\p{M}\p{N}_]/gu, '');
+  if (event.official_hashtag) {
+    const t = cleanTag(event.official_hashtag);
+    if (t.length >= 2) return t;
+  }
+  const bracketMatch = text(rawName).match(/\[([^\]]{2,20})\]|‘([^’]{2,20})’|'([^']{2,20})'/);
+  const subtitle = bracketMatch ? cleanTag(bracketMatch[1] || bracketMatch[2] || bracketMatch[3]) : '';
+  const artistCore = text(artistTitle)
+    .replace(/['’`]/g, '')
+    .split(/[^A-Za-z0-9\u0E00-\u0E7F]+/)
+    .filter(w => w && !/^(in|at|the|of|and|for|to|bangkok|bkk|202\d)$/i.test(w))
+    .slice(0, 2)
+    .map(w => /^[A-Za-z]/.test(w) ? (w === w.toUpperCase() && w.length <= 6 ? w : w[0].toUpperCase() + w.slice(1).toLowerCase()) : w)
+    .join('');
+  if (artistCore && subtitle && subtitle.toLowerCase() !== artistCore.toLowerCase()) {
+    return `${artistCore}_${subtitle}_BKK`.slice(0, 32);
+  }
+  if (artistCore) return `${artistCore}InBKK`.slice(0, 32);
+  const fallback = cleanTag(rawName).slice(0, 28);
+  return fallback || 'ConcertBangkok';
+}
+
+function buildEventHashtags(event = {}, { rawName = '', artistTitle = '', venue = '', primaryEventTag = '' } = {}) {
   const tags = [];
   const seen = new Set();
   const pushTag = (raw) => {
@@ -386,19 +412,19 @@ function buildEventHashtags(event = {}, { rawName = '', artistTitle = '', venue 
     tags.push(`#${cleaned}`);
   };
 
-  if (event.official_hashtag) pushTag(event.official_hashtag);
   if (Array.isArray(event.hashtags)) {
     for (const t of event.hashtags) pushTag(t);
   }
 
   const artistWords = text(artistTitle || rawName)
+    .replace(/^202\d\s+/, '')
     .replace(/['’`]/g, '')
     .split(/[^A-Za-z0-9\u0E00-\u0E7F]+/)
     .filter(w => w && !/^(in|at|the|of|and|for|to|bangkok|bkk|202\d)$/i.test(w));
   if (artistWords.length) {
     const artistTag = artistWords
       .slice(0, 3)
-      .map(w => /^[A-Za-z]/.test(w) ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w)
+      .map(w => /^[A-Za-z]/.test(w) ? (w === w.toUpperCase() && w.length <= 6 ? w : w[0].toUpperCase() + w.slice(1).toLowerCase()) : w)
       .join('');
     pushTag(artistTag);
     if (artistTag.length <= 18) pushTag(`${artistTag}BKK`);
@@ -414,15 +440,19 @@ function buildEventHashtags(event = {}, { rawName = '', artistTitle = '', venue 
   if (/centralworld|เซ็นทรัลเวิลด์/.test(vLow)) pushTag('centralwOrld');
   if (/iconsiam|ไอคอนสยาม/.test(vLow)) pushTag('ICONSIAM');
   if (/true\s*icon|ทรู\s*ไอคอน/.test(vLow)) pushTag('TRUEICONHALL');
-  if (/paragon|พารากอน/.test(vLow)) pushTag('ParagonHall');
+  if (/paragon|พารากอน/.test(vLow)) pushTag('SiamParagon');
   if (/union\s*hall|ยูเนี่ยน/.test(vLow)) pushTag('UnionHall');
   if (/qsncc|ศูนย์สิริกิติ์/.test(vLow)) pushTag('QSNCC');
   if (/siampic|สยามพิฆเนศ/.test(vLow)) pushTag('SiamPicHall');
   if (/king\s*power|คิง\s*เพาเวอร์/.test(vLow)) pushTag('KingPower');
   if (/the\s*mall|เดอะมอลล์/.test(vLow)) pushTag('TheMallLifestore');
   if (/one\s*bangkok|วัน\s*แบงค็อก/.test(vLow)) pushTag('OneBangkok');
+  if (/phenix/.test(vLow)) pushTag('PhenixGrandBallroom');
+  if (/mcc\s*hall/.test(vLow)) pushTag('MCCHall');
 
-  return tags;
+  if (tags.length < 3 && primaryEventTag) pushTag(primaryEventTag);
+  if (tags.length < 3) pushTag('ConcertBKK');
+  return tags.slice(0, 5);
 }
 
 function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
@@ -444,7 +474,8 @@ function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
   const primaryModelLabel = /x\s*500/i.test(joinedPkgs)
     ? 'X500 Pro Max'
     : (/x\s*300/i.test(joinedPkgs) ? 'X300 Pro' : 'มือถือ');
-  const hashtags = buildEventHashtags(event, { rawName, artistTitle, venue: venueClean });
+  const primaryEventTag = buildPrimaryEventHashtag(event, { rawName, artistTitle });
+  const hashtags = buildEventHashtags(event, { rawName, artistTitle, venue: venueClean, primaryEventTag });
 
   if (en) {
     const fallbackPriceLine = minPrice > 0
@@ -457,60 +488,56 @@ function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
       `🎶 Don't miss a single frame of ${artistTitle}${venueShortTh ? ` at ${venueShortTh}` : ''}!`
     ];
     const bodies = [
-      `Bring home sharp photos and 4K concert clips from ${rawName}${venueShortTh ? ` at ${venueShortTh}` : ''} — clear zoom even from the back rows.`,
-      `On-site venue handover with quick camera setup before the show, so you can enjoy ${artistTitle} worry-free.`,
-      `Zero deposit, free insurance, and 30-day Google Drive backup so every favorite moment of ${artistTitle} stays safe.`
+      `Bring home sharp photos and 4K concert clips of ${artistTitle} — clear zoom even from the back rows. 🎤`,
+      `On-site venue handover with quick camera setup before the show, so you can enjoy ${artistTitle} worry-free. 📸`,
+      `Zero deposit, free insurance, and 30-day Google Drive backup so every favorite moment of ${artistTitle} stays safe. ✨`
     ];
     const ctas = [
+      `👉 Reserve for ${dateDisplayEn}: ${siteLink}`,
       `👉 Book ${primaryModelLabel} for ${artistTitle}: ${siteLink}`,
-      `👉 Reserve your slot for ${artistTitle}: ${siteLink}`,
-      `👉 Check live packages for ${artistTitle}: ${siteLink}`
+      `👉 Check live packages for ${dateDisplayEn}: ${siteLink}`
     ];
 
     const block1 = [
       '📱 KK Phone Rental | Concert Phone Rental',
-      `🎤 ${rawName}`,
+      `✨ #${primaryEventTag}`,
       ...priceBlock,
       `${dateDisplayEn} ✅ Open`
     ].join('\n');
-    const block2 = hooks[idx];
-    const block3 = bodies[idx];
-    const block4 = [
+    const block2 = [hooks[idx], bodies[idx]].join('\n');
+    const block3 = [
       ctas[idx],
       '💙 Follow our X for free insurance & zero deposit',
       '📱 On-site venue pickup & return + quick setup guide',
       '☁️ Free 30-day Google Drive backup',
       '🎁 40 THB off (new) / 100 THB off (returning with review)'
     ].join('\n');
-    const block5 = hashtags.length ? hashtags.join(' ') : '#ConcertBangkok #KKPhoneRental';
-    return [block1, block2, block3, block4, block5].join('\n\n');
+    const block4 = hashtags.length ? hashtags.join(' ') : '#ConcertBangkok #KKPhoneRental';
+    return [block1, block2, block3, block4].join('\n\n');
   }
 
-  // Owner-locked 5-block Master Post Template matching 18_X_Post_Queue
+  // Owner-locked 4-block Gold-Standard Master Post Template (Hook + Body merged in Block 2, 3-5 anti-spam hashtags)
   const fallbackPriceLine = minPrice > 0
     ? `📸 เช่ามือถือถ่ายคอน เริ่ม ${minPrice.toLocaleString('en-US')}฿`
     : '📸 เช็กรุ่นและราคาว่างหน้าเว็บ';
   const priceBlock = pkgLines.length ? pkgLines : [fallbackPriceLine];
-  const eventHeaderLine = event.official_hashtag
-    ? `🎤 งาน #${String(event.official_hashtag).replace(/^#+/, '').trim()}`
-    : `🎤 งาน ${rawName}`;
+  const eventHeaderLine = `✨ งาน #${primaryEventTag}`;
   const atVenue = venueShortTh ? `ที่ ${venueShortTh}` : '';
-  const priceCtaHint = minPrice > 0 ? ` เริ่ม ${minPrice.toLocaleString('en-US')}฿` : '';
 
   const hooks = [
     `🔥 เตรียมไปมันส์กับ ${artistTitle}${atVenue ? ` ${atVenue}` : ''}!`,
-    `✨ นับถอยหลังไปเจอ ${artistTitle}${atVenue ? ` ${atVenue}` : ''} คิวนี้ยังว่าง!`,
-    `🎶 เตรียมเก็บทุกสเตจของ ${artistTitle}${atVenue ? ` ${atVenue}` : ''} แบบชัดทุกเฟรม!`
+    `✨ นับถอยหลังไปเจอ ${artistTitle}${atVenue ? ` ${atVenue}` : ''}!`,
+    `🎶 เตรียมเก็บทุกสเตจของ ${artistTitle} แบบชัดทุกเฟรม!`
   ];
   const bodies = [
-    `โชว์เต็มอิ่มในงาน ${rawName}${atVenue ? ` ${atVenue}` : ''} เก็บทุกโมเมนต์บนเวทีและช็อตโปรดของ ${artistTitle} ไว้ดูวนซ้ำแบบคมชัดแม้อยู่แถวหลัง`,
-    `ไปสนุกกับ ${artistTitle}${atVenue ? ` ${atVenue}` : ''} แบบไม่ต้องห่วงเรื่องแบตหรือเมมเต็ม รับเครื่องพร้อมสอนตั้งค่าถ่ายคอนที่หน้างานก่อนเข้าฮอลล์`,
-    `เก็บทั้งภาพนิ่งและวิดีโอ 4K สุดคมในงาน ${rawName}${atVenue ? ` ${atVenue}` : ''} ซูมไกลชัดเป๊ะไม่เบลอ ไม่ว่าจะนั่งโซนไหนก็เอาอยู่`
+    `เก็บทุกโมเมนต์บนเวทีและช็อตโปรดของ ${artistTitle} ไว้ดูวนซ้ำแบบคมชัดแม้อยู่แถวหลัง 🎤`,
+    `ไปสนุกแบบไม่ต้องห่วงแบตหรือเมมเต็ม รับเครื่องพร้อมสอนตั้งค่าถ่ายคอนที่หน้างานก่อนเข้าฮอลล์ 📸`,
+    `พกกล้องซูมไกลเก็บทั้งภาพนิ่งและวิดีโอ 4K สุดคม ไม่ว่าจะนั่งโซนไหนก็เอาอยู่ ✨`
   ];
   const ctas = [
-    `👉 เตรียม ${primaryModelLabel} ไปเก็บโชว์ ${artistTitle}${atVenue ? ` ${atVenue}` : ''}: ${siteLink}`,
-    `👉 สำรอง ${primaryModelLabel} ไปเก็บโมเมนต์ ${artistTitle}${priceCtaHint}: ${siteLink}`,
-    `👉 จองคิวรับเครื่องหน้างาน ${artistTitle}: ${siteLink}`
+    `👉 สำรองเครื่องสำหรับคืน ${dateDisplayTh}: ${siteLink}`,
+    `👉 สำรองเครื่องไปเก็บโมเมนต์ ${artistTitle}: ${siteLink}`,
+    `👉 จองคิวรับเครื่องหน้างาน ${dateDisplayTh}: ${siteLink}`
   ];
 
   const block1 = [
@@ -519,18 +546,17 @@ function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
     ...priceBlock,
     `${dateDisplayTh} ✅ ว่าง`
   ].join('\n');
-  const block2 = hooks[idx];
-  const block3 = bodies[idx];
-  const block4 = [
+  const block2 = [hooks[idx], bodies[idx]].join('\n');
+  const block3 = [
     ctas[idx],
     '💙 ฟอล X ร้าน ฟรีประกันเครื่องและไม่มีมัดจำ',
     '📱 รับ–คืนมือถือหน้างาน พร้อมสอนใช้งาน',
     '☁️ Google Drive ฟรี 30 วัน',
     '🎁 ลูกค้าใหม่ลด40 / ลูกค้าเก่ามีรีวิวลด100'
   ].join('\n');
-  const block5 = hashtags.length ? hashtags.join(' ') : '#KKPhoneRental';
+  const block4 = hashtags.length ? hashtags.join(' ') : '#ConcertBKK #KKPhoneRental';
 
-  return [block1, block2, block3, block4, block5].join('\n\n');
+  return [block1, block2, block3, block4].join('\n\n');
 }
 
 function buildWeeklyCalendarCaption(candidates = [], { lang = 'th', variantIndex = 0 } = {}) {
