@@ -20,7 +20,7 @@ function requireProviderRows(rows,code){
  if(!Array.isArray(rows)||rows.some(row=>!row||typeof row!=='object'||Array.isArray(row))){const e=new Error(code);e.code=code;throw e;}
  return rows;
 }
-const LIVENATION_EVENTS_ENDPOINT='https://www.livenationtero.co.th/api/search/events?location=bangkok&page=1';
+const LIVENATION_EVENTS_ENDPOINT='https://www.livenationtero.co.th/api/search/events?siteId=www.livenationtero.co.th&location=bangkok&page=1';
 let ddgLastRequestAt=0;
 let ddgCircuitOpenUntil=0;
 function text(v){return String(v==null?'':v).trim();}
@@ -360,7 +360,10 @@ function liveNationSpecificTokens(query=''){
 function liveNationCanonicalUrl(doc={}){
  const localizations=Array.isArray(doc.localizations)?doc.localizations:[];
  const preferred=localizations.find(x=>/^en(?:-|$)/i.test(text(x&&x.cultureName)))||localizations[0]||{};
- return https(preferred.url||doc.url||doc.externalUrl);
+ const raw=text(preferred.url||doc.url||doc.externalUrl);
+ if(!raw)return '';
+ if(raw.startsWith('/'))return https('https://www.livenationtero.co.th'+raw);
+ return https(raw);
 }
 function normalizeLiveNationDocument(doc={}){
  const eventDate=text(doc.eventDate||doc.eventDateUtc).slice(0,10);

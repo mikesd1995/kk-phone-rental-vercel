@@ -2712,9 +2712,33 @@
       renderEventBulkPriceEditor(bulkForm && bulkForm.elements.event_id ? bulkForm.elements.event_id.value : "");
     }
     populateEventUpdateForm();
+    renderBatchPosterMirrorSummary();
     populatePackageUpdateForm();
     populateBookingEditForm();
     renderCreateEventPriceOverrides();
+  }
+
+  function listActiveExternalPosterEvents(){
+    const events=(state.data && state.data.events)||[];
+    const todayKey=fmtDate(new Date());
+    return events.filter(e=>{
+      if(!e || e.active_on_web===false) return false;
+      if(String(e.status||e.event_status||"").toLowerCase()==="closed") return false;
+      const dKey=fmtDate(e.event_date);
+      if(dKey && todayKey && dKey<todayKey) return false;
+      const u=String(e.poster_url||e.poster_image_url||"").trim();
+      if(!/^https:\/\//i.test(u)) return false;
+      if(/(?:drive\.google\.com|lh3\.googleusercontent\.com|drive\.usercontent\.google\.com)/i.test(u)) return false;
+      return true;
+    });
+  }
+  function renderBatchPosterMirrorSummary(){
+    const sum=$("#batchMirrorPostersSummary");
+    const btn=$("#batchMirrorPostersBtn");
+    if(!sum && !btn) return;
+    const ext=listActiveExternalPosterEvents();
+    if(sum) sum.textContent=ext.length ? `พบ ${ext.length} งานที่ยังใช้ลิงก์โปสเตอร์ภายนอก` : "โปสเตอร์งานที่เปิดขายทุกงานอยู่ใน Google Drive แล้ว";
+    if(btn) btn.disabled=ext.length===0;
   }
 
 
@@ -4804,6 +4828,41 @@
         }catch(e){showNotice(e.message,"bad");}finally{setBusy(btn,false);}
       });
 
+    }
+
+    const batchMirrorBtn=$("#batchMirrorPostersBtn");
+    if(batchMirrorBtn){
+      batchMirrorBtn.addEventListener("click",async()=>{
+        const targets=listActiveExternalPosterEvents().slice(0,5);
+        const statusEl=$("#batchMirrorPostersStatus");
+        if(!targets.length){
+          if(statusEl) statusEl.textContent="ไม่มีโปสเตอร์ภายนอกค้างอยู่แล้ว";
+          return;
+        }
+        const ok=window.confirm(`ยืนยันดูดโปสเตอร์เข้า Google Drive จำนวน ${targets.length} งาน? (เขียนลง 01_Events เฉพาะคอลัมน์ poster_image_url)`);
+        if(!ok) return;
+        setBusy(batchMirrorBtn,true);
+        let done=0,failed=0;
+        try{
+          for(let i=0;i<targets.length;i++){
+            const evRow=targets[i];
+            if(statusEl) statusEl.textContent=`กำลังย้าย ${i+1}/${targets.length}: ${evRow.event_name||evRow.event_id}...`;
+            try{
+              await api("mirrorExternalPoster",{
+                event_id:evRow.event_id,
+                event_name:evRow.event_name||"",
+                event_date:fmtDate(evRow.event_date),
+                poster_url:String(evRow.poster_url||evRow.poster_image_url||"").trim()
+              });
+              done++;
+            }catch(_){ failed++; }
+          }
+          await refresh({fresh:true});
+          const msg=`ย้ายโปสเตอร์เข้า Drive สำเร็จ ${done}/${targets.length} งาน`+(failed?` (ข้าม/ไม่สำเร็จ ${failed} งาน)`:``);
+          if(statusEl) statusEl.textContent=msg;
+          showNotice(msg, failed && !done ? "bad" : "ok");
+        }finally{ setBusy(batchMirrorBtn,false); renderBatchPosterMirrorSummary(); }
+      });
     }
     const packageForm=$("#packageForm");
     if(packageForm) packageForm.addEventListener("submit",async ev=>{ ev.preventDefault(); const btn=ev.submitter; setBusy(btn,true); try{ await api("createPackage",formData(ev.target)); ev.target.reset(); markFormClean(ev.target); await refresh(); showNotice("เพิ่มแพ็กเกจสำเร็จ"); }catch(e){showNotice(e.message,"bad");}finally{setBusy(btn,false);} });
