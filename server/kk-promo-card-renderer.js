@@ -896,6 +896,7 @@ async function renderWeeklyCalendarCardPng(options = {}) {
 
 module.exports = {
   FONT_FILES,
+  CANVA_TEMPLATE_HQ_PATH,
   CANVA_TEMPLATE_PATH,
   CANVA_POSTER_SLOT,
   isSafeExternalPosterUrl,

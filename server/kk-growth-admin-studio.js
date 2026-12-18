@@ -3,7 +3,7 @@
 // KK Phone Rental — Phase 7 Admin AI Content Studio & Approval API Controller (AG-06)
 // Exposes an authenticated, fail-closed Admin contract over Supabase public.kk_growth_queue
 // reusing GrowthStore atomic row locks, GrowthBot live pre-publish revalidation,
-// PromoCard 1080x1350 PNG rendering, and XPublisher 280-weighted-char governance.
+// PromoCard 1254x1254 PNG rendering, and XPublisher 1024-weighted-char governance (X Premium / Buffer / Telegram caption cap).
 // Zero auto-publish bypass: drafts start pending; publishing requires explicit confirm_publish=true.
 
 const GrowthStore = require('./kk-growth-store');
@@ -17,7 +17,7 @@ const AlertHub = require('./kk-agent-alert-hub');
 const { bangkokDateKey, formatDateDisplay } = require('./kk-bangkok-date-utils');
 
 const CONTRACT_VERSION = 'KK_ADMIN_GROWTH_STUDIO_V1';
-const X_WEIGHTED_CHAR_LIMIT = 280;
+const X_WEIGHTED_CHAR_LIMIT = 1024;
 const ALLOWED_KINDS = new Set(['promo_x', 'scan_event']);
 const ALLOWED_STATUSES = new Set(['pending', 'scheduled', 'published', 'skipped', 'failed']);
 const ALLOWED_TEMPLATES = new Set(['canva', 'editorial']);
@@ -286,6 +286,7 @@ async function handleAdminAction(payload = {}, options = {}) {
     const statusObj = {
       supabase_configured: storeConfigured,
       supabase_reachable: false,
+      x_buffer_configured: isBufferConfigured(env),
       x_oauth_configured: Boolean(XOAuth.config(env)),
       x_durable_tokens_stored: false,
       x_username: '',

@@ -276,7 +276,16 @@ test('AG-06 studioCreateDraft creates pending draft only (0 auto-publish), respe
   assert.equal(publishCalls, 0);
   // 2027-02-14 must NOT mention X300 Pro (Jan 2027 X300 sunset rule)
   assert.doesNotMatch(created.body.item.caption_text, /X300/i);
-  assert.ok(created.body.item.weighted_length <= 280);
+  assert.ok(created.body.item.weighted_length <= 1024, `5-block draft must fit <=1024 weighted chars, got ${created.body.item.weighted_length}`);
+  assert.equal(created.body.item.x_char_limit, 1024);
+
+  // Newly created 5-block draft (~580 chars) MUST be schedulable without hitting CAPTION_EXCEEDS_X_LIMIT
+  const sched = await Studio.handleAdminAction(
+    { action: 'studioScheduleItem', id: created.body.item.id },
+    { store, now: new Date('2026-12-15T07:10:00.000Z') }
+  );
+  assert.equal(sched.httpStatus, 200);
+  assert.equal(sched.body.item.status, 'scheduled');
 
   // Mark as published -> re-creating same-day draft must be rejected with 409
   await store.updateById(created.body.item.id, { status: 'published', x_post_url: 'https://x.com/KK_PhoneRental/status/1' });
@@ -292,7 +301,7 @@ test('AG-06 studioCreateDraft creates pending draft only (0 auto-publish), respe
   assert.equal(duplicate.body.error_code, 'ITEM_ALREADY_COMMITTED');
 });
 
-test('AG-06 studioUpdateDraft enforces 280 weighted-char limit, supports edit/regen, and blocks published rows', async () => {
+test('AG-06 studioUpdateDraft enforces 1024 weighted-char limit (X Premium/Buffer/Telegram cap), supports edit/regen, and blocks published rows', async () => {
   const id = crypto.randomUUID();
   const store = makeMemoryStore([{
     id,
@@ -309,13 +318,14 @@ test('AG-06 studioUpdateDraft enforces 280 weighted-char limit, supports edit/re
     caption_text: 'Initial caption'
   }]);
 
-  // Over 280 weighted chars (emojis count as 2)
+  // Over 1024 weighted chars (emojis count as 2 -> 520 * 2 = 1040 > 1024)
   const overLimit = await Studio.handleAdminAction(
-    { action: 'studioUpdateDraft', id, caption_text: '🔥'.repeat(150) },
+    { action: 'studioUpdateDraft', id, caption_text: '🔥'.repeat(520) },
     { store }
   );
   assert.equal(overLimit.httpStatus, 400);
   assert.equal(overLimit.body.error_code, 'CAPTION_EXCEEDS_X_LIMIT');
+  assert.equal(overLimit.body.x_char_limit, 1024);
 
   // Valid custom edit
   const edited = await Studio.handleAdminAction(

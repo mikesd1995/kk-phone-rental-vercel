@@ -175,7 +175,7 @@ test('AG-06 UI enforces two-step explicit approval dialog (zero auto-publish byp
     template_style: 'canva',
     caption_text: 'ซูมชัดทุกโซน เริ่ม 990฿ #KKPhoneRental',
     weighted_length: 37,
-    x_char_limit: 280,
+    x_char_limit: 1024,
     card_preview_url: '/api/kk-telegram-growth?mode=card&event_id=EVT-20270214-TEST&lang=th&template=canva',
     can_edit: true,
     can_schedule: true,
@@ -232,8 +232,8 @@ test('AG-06 UI enforces two-step explicit approval dialog (zero auto-publish byp
   assert.equal(map.get('growthDetailTitle').textContent, 'TEST SHOW 2027');
   assert.equal(map.get('growthApproveBtn').disabled, false);
 
-  // Typing over 280 weighted chars disables Save & Approve buttons
-  map.get('growthCaptionInput').value = '🔥'.repeat(150);
+  // Typing over 1024 weighted chars (emojis count as 2 -> 520 * 2 = 1040) disables Save & Approve buttons
+  map.get('growthCaptionInput').value = '🔥'.repeat(520);
   map.get('growthCaptionInput').dispatch('input');
   assert.equal(map.get('growthCharCounter').dataset.state, 'over');
   assert.equal(map.get('growthSaveCaptionBtn').disabled, true);
@@ -257,6 +257,32 @@ test('AG-06 UI enforces two-step explicit approval dialog (zero auto-publish byp
   assert.equal(pubCalls[0].body.confirm_publish, true);
   assert.equal(pubCalls[0].body.id, sampleItem.id);
   assert.equal(map.get('growthPublishedLink').href, 'https://x.com/KK_PhoneRental/status/987654321');
+});
+
+test('AG-31 Growth Studio UI displays Buffer GraphQL (฿0) status badge when x_buffer_configured is true even without legacy X OAuth', async () => {
+  const { sandbox, map } = createStudioDom(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ok: true,
+      status: {
+        supabase_configured: true,
+        supabase_reachable: true,
+        x_buffer_configured: true,
+        x_oauth_configured: false,
+        x_durable_tokens_stored: false,
+        x_username: 'KK_PhoneRental',
+        paused: false
+      },
+      counts: { total: 0, pending: 0, scheduled: 0, published: 0, failed: 0, skipped: 0 },
+      queue: [],
+      events: [],
+      next_prime_slot: { iso: '2026-12-18T12:30:00.000Z', label: '19:30 น.' }
+    })
+  }));
+  await sandbox.window.KKGrowthStudio.reload();
+  assert.equal(map.get('growthXChip').dataset.state, 'ok');
+  assert.match(map.get('growthXChip').textContent, /Buffer GraphQL/);
 });
 
 test('AG-06 UI client-side XSS URL guard rejects javascript: links and unsaved lang/template disables approve', async () => {

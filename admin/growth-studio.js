@@ -6,7 +6,7 @@
 
 const VERSION = 'KK_ADMIN_GROWTH_STUDIO_UI_V1';
 const API_URL = '/api/kk-telegram-growth?mode=admin';
-const X_LIMIT = 280;
+const X_LIMIT = 1024;
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, m => ({
@@ -221,7 +221,10 @@ function renderStatusBar(){
   }
 
   if (xChip) {
-    if (st.x_durable_tokens_stored) {
+    if (st.x_buffer_configured) {
+      xChip.textContent = `X Publisher: Buffer GraphQL (฿0${st.x_username ? ` · @${st.x_username}` : ''})`;
+      xChip.dataset.state = 'ok';
+    } else if (st.x_durable_tokens_stored) {
       xChip.textContent = `X Account: @${st.x_username || 'connected'} (Durable OAuth)`;
       xChip.dataset.state = 'ok';
     } else if (st.x_oauth_configured) {
@@ -326,7 +329,7 @@ function updateCharCounter(){
 
   const weighted = estimateXWeightedLength(box.value);
   const over = weighted > X_LIMIT;
-  const warn = !over && weighted >= 250;
+  const warn = !over && weighted >= 900;
   counter.textContent = `${weighted} / ${X_LIMIT} weighted chars`;
   counter.dataset.state = over ? 'over' : (warn ? 'warn' : 'ok');
 

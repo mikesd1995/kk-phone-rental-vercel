@@ -252,7 +252,8 @@ test('Frontend technical debt Wave 2: kk-storefront-v2 removed, Admin CSS @impor
   const analyticsHtml = fs.readFileSync(path.join(ROOT, 'admin', 'rental-analytics.html'), 'utf8');
   const opsCss = fs.readFileSync(path.join(ROOT, 'admin', 'operations-dashboard.css'), 'utf8');
 
-  assert.match(indexHtml, /fonts\.googleapis\.com\/css2[^"]+" rel="stylesheet" media="print" onload="this\.media='all'"/);
+  assert.match(indexHtml, /rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/css2[^"]+display=swap"/);
+  assert.doesNotMatch(indexHtml, /fonts\.googleapis\.com[^\n]+onload=/);
   assert.match(adminHtml, /rel="preload" as="style" href="\/admin\/admin-ux-v3\.css\?v=20260914-4"/);
   assert.match(adminHtml, /rel="preload" as="style" href="\/admin\/admin-base\.css\?v=20260914-1"/);
   assert.match(analyticsHtml, /\/admin\/admin-theme\.css\?v=20261215-darkfix-6/);

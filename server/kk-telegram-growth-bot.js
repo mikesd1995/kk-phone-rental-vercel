@@ -2396,7 +2396,7 @@ async function handleTelegramUpdate(update, options = {}) {
       });
       await tg.sendMessage(
         chatId,
-        `✏️ อัปเดตแคปชันให้แล้วครับ (ความยาว X ~${XPublisher.estimateXWeightedLength(rawText)}/280):\n\n${rawText}\n\nกดยืนยันโพสต์ด้านล่างได้เลย:`,
+        `✏️ อัปเดตแคปชันให้แล้วครับ (ความยาว X ~${XPublisher.estimateXWeightedLength(rawText)}/1024):\n\n${rawText}\n\nกดยืนยันโพสต์ด้านล่างได้เลย:`,
         promoKeyboard(target.id, 1, { isCalendar: Boolean(target.meta && target.meta.card_type === 'weekly_calendar') })
       );
       return { ok: true, action: 'reply_caption_updated', item_id: target.id };
