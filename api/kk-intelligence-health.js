@@ -239,6 +239,7 @@ function basicHealthChecks(env=process.env){
       env.GOOGLE_PRIVATE_KEY
     ),
     privateSheetStrict:Boolean(coreState.strict),
+    adminScriptConfigured:Boolean(env.KK_ADMIN_SCRIPT_URL && env.KK_ADMIN_API_KEY),
     telegramConfigured:Boolean(env.KK_TELEGRAM_BOT_TOKEN || env.TELEGRAM_BOT_TOKEN),
     adminPinRateStore
   };
