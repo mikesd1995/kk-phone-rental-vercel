@@ -21,9 +21,9 @@ const pkgHeaders = ['package_id','event_id','package_type','model_group','model_
   'web_note','raw_available_count','use_case'];
 const eventRows = [
   eventHeaders,
-  ['EVT-20261218-SYNTHETIC-01','STAGING MOCK EVENT ALPHA','18/12/2099','SANDBOX TEST HALL','',
+  ['EVT-20261218-SYNTHETIC-01','STAGING MOCK EVENT ALPHA','18/12/2026','SANDBOX TEST HALL','',
     'SYNTHETIC ONLY — NOT REAL','2','1','เปิดจอง','show','SYNTHETIC — DO NOT SEND'],
-  ['EVT-20261219-SYNTHETIC-02','STAGING MOCK EVENT BETA','19/12/2099','SANDBOX TEST HALL','',
+  ['EVT-20261219-SYNTHETIC-02','STAGING MOCK EVENT BETA','19/12/2026','SANDBOX TEST HALL','',
     'SYNTHETIC ONLY — NOT REAL','0','0','เต็ม','hide','SYNTHETIC — DO NOT SEND']
 ];
 const packageRows = [
@@ -335,7 +335,7 @@ test('existing /api/kk-data serves only bounded synthetic private GAS feeds, no 
         ['09_Web_Packages','A4:N','PKG-STAGING-01']
       ]){
         const res=fakeResponse();
-        await handler({method:'GET',url:'/api/kk-data?sheet='+sheet+'&range='+encodeURIComponent(range)},res);
+        await handler({method:'GET',url:'/api/kk-data?sheet='+sheet+'&range='+encodeURIComponent(range)+'&showPast=1'},res);
         assert.equal(res.statusCode,200);
         assert.equal(res.headers['x-kk-sheet-source'],'private-owner-apps-script');
         assert.equal(res.headers['x-kk-private-reader-strict'],'1');
