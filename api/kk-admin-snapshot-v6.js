@@ -189,6 +189,30 @@ async function handleOpsHubRecord(req,res){
   }
 }
 
+async function handleOpsHubUltraDeepScan(req,res){
+  if(!AdminSecurity.hasValidSession(req)){
+    return replyJson(res,401,{ok:false,error_code:'OPS_SESSION_REQUIRED'});
+  }
+  if(!AdminSecurity.sameOrigin(req)){
+    return replyJson(res,403,{ok:false,error_code:'OPS_HUB_ORIGIN_REJECTED'});
+  }
+  let body={};
+  try{
+    body=await AdminSecurity._test.bodyOf(req);
+  }catch(_){
+    return replyJson(res,413,{ok:false,error_code:'OPS_HUB_BODY_REJECTED'});
+  }
+  try{
+    const OpsHub=require('../server/kk-ops-hub.js');
+    const result=await OpsHub.runUltraDeepReadOnlyScan({env:process.env,payload:body});
+    res.setHeader('X-KK-Ops-Hub-Version',OpsHub.VERSION);
+    res.setHeader('X-Content-Type-Options','nosniff');
+    return replyJson(res,result.status||(result.ok?200:503),result);
+  }catch(_){
+    return replyJson(res,503,{ok:false,error_code:'ULTRA_DEEP_SCAN_UNAVAILABLE',production_writes:0,business_writes:0});
+  }
+}
+
 module.exports=async function handler(req,res){
   // The private Operations routes must not be rerouted by the user-controlled
   // __kk_gate query parameter before their own signed-session authorization.
@@ -204,6 +228,10 @@ module.exports=async function handler(req,res){
   if(req.method==='POST'&&action==='opsHubRecord'){
     if(!AdminSecurity.authorizeApi(req,res)) return;
     return handleOpsHubRecord(req,res);
+  }
+  if(req.method==='POST'&&action==='opsHubUltraDeepScan'){
+    if(!AdminSecurity.authorizeApi(req,res)) return;
+    return handleOpsHubUltraDeepScan(req,res);
   }
   const gate=AdminSecurity.gateMode(req);
   if(gate==='make-verify') return AdminMakeGate.handleVerify(req,res);
@@ -236,4 +264,4 @@ module.exports=async function handler(req,res){
   await V5(req,res);
 };
 
-module.exports._test={classifyHealth,enrich,requestAction,directWriterHealthPayload,handleDirectWriterHealth,handleOperationsSnapshot,handleOpsHubSnapshot,handleOpsHubRecord};
+module.exports._test={classifyHealth,enrich,requestAction,directWriterHealthPayload,handleDirectWriterHealth,handleOperationsSnapshot,handleOpsHubSnapshot,handleOpsHubRecord,handleOpsHubUltraDeepScan};

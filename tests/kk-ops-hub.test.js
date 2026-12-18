@@ -391,3 +391,106 @@ test('client analyzer detects fail-closed Owner Locks, active bookings, thum.io 
   assert.equal(OpsHubClient.computePriceDelta(590, 690), 100);
   assert.equal(OpsHubClient.computePriceDelta(590, null), null);
 });
+
+test('runUltraDeepReadOnlyScan hard-forces executeWrites=false and fails closed on any write', async () => {
+  const badMonth = await OpsHub.runUltraDeepReadOnlyScan({ payload: { month: '2026/12' }, now: NOW });
+  assert.equal(badMonth.ok, false);
+  assert.equal(badMonth.error_code, 'ULTRA_DEEP_MONTH_INVALID');
+
+  let receivedOptions = null;
+  const fakeRunner = {
+    VERSION: 'TEST_ULTRA_DEEP_V26',
+    async run(input, opts) {
+      receivedOptions = opts;
+      return {
+        version: 'TEST_ULTRA_DEEP_V26',
+        status: 'V2_READ_ONLY_READY',
+        month: input.month,
+        preflight: { existing_event_count: 374, storefront_event_count: 140 },
+        discovery: { candidate_count: 18 },
+        verifier: { verified_count: 12, hold_count: 6 },
+        competitor_price_scan: { evidence_count: 9 },
+        commercial: { ready_count: 8, hold_count: 4 },
+        v2_read_only: {
+          status: 'READY',
+          plan: {
+            decisions: [{ event_key: 'EVT-NEW-1', action: 'CREATE_EVENT', event_name: 'New Concert', event_date: '2026-12-29', venue: 'Impact' }],
+            mutations: [{ type: 'CREATE_EVENT' }]
+          }
+        },
+        production_writes: 0
+      };
+    }
+  };
+
+  // Even if caller tries to pass executeWrites:true / commit:true, it MUST stay false.
+  const res = await OpsHub.runUltraDeepReadOnlyScan({
+    payload: { month: '2026-12', executeWrites: true, commit: true, scan_mode: 'ultra_deep' },
+    runner: fakeRunner,
+    now: NOW
+  });
+  assert.equal(receivedOptions.executeWrites, false);
+  assert.equal(res.ok, true);
+  assert.equal(res.production_writes, 0);
+  assert.equal(res.business_writes, 0);
+  assert.equal(res.summary.candidate_count, 18);
+  assert.equal(res.summary.verified_count, 12);
+  assert.equal(res.summary.competitor_evidence_count, 9);
+  assert.equal(res.planned_events.length, 1);
+
+  // Fail closed if runner ever reports production_writes > 0
+  const broken = await OpsHub.runUltraDeepReadOnlyScan({
+    payload: { month: '2026-12' },
+    runner: { async run() { return { status: 'COMPLETE', production_writes: 1 }; } },
+    now: NOW
+  });
+  assert.equal(broken.ok, false);
+  assert.equal(broken.error_code, 'READ_ONLY_WRITE_INVARIANT_BROKEN');
+});
+
+test('API opsHubUltraDeepScan enforces signed session and CSRF sameOrigin', () =>
+  withTestAdminEnv({}, async () => {
+    const reqLegacy = mockReq({
+      method: 'POST',
+      url: '/api/kk-admin?action=opsHubUltraDeepScan',
+      headers: { 'x-admin-pin': process.env.KK_ADMIN_PIN, origin: 'https://kk-phone-rental.vercel.app' },
+      body: { month: '2026-12' }
+    });
+    const resLegacy = mockRes();
+    await AdminHandler(reqLegacy, resLegacy);
+    assert.equal(resLegacy.statusCode, 401);
+    assert.equal(JSON.parse(resLegacy.body).error_code, 'OPS_SESSION_REQUIRED');
+
+    const token = AdminSession._test.issueToken();
+    const reqCsrf = mockReq({
+      method: 'POST',
+      url: '/api/kk-admin?action=opsHubUltraDeepScan',
+      headers: { cookie: `${AdminSession.COOKIE_NAME}=${token}`, origin: 'https://evil.example' },
+      body: { month: '2026-12' }
+    });
+    const resCsrf = mockRes();
+    await AdminHandler(reqCsrf, resCsrf);
+    assert.equal(resCsrf.statusCode, 403);
+    assert.equal(JSON.parse(resCsrf.body).error_code, 'OPS_HUB_ORIGIN_REJECTED');
+  })
+);
+
+test('UI contracts include Ultra Deep Scan triggers and Bulk Customer Status Checklist table', () => {
+  const opsHtml = fs.readFileSync(path.join(ROOT, 'admin/ops-hub.html'), 'utf8');
+  assert.ok(opsHtml.includes('id="runUltraDeepBtn"'));
+  assert.ok(opsHtml.includes('id="ultraDeepMonth"'));
+  assert.doesNotMatch(opsHtml, /<script(?![^>]*\bsrc=)/i);
+
+  const adminHtml = fs.readFileSync(path.join(ROOT, 'admin/index.html'), 'utf8');
+  const adminJs = fs.readFileSync(path.join(ROOT, 'admin/admin.js'), 'utf8');
+  assert.ok(adminHtml.includes('id="overviewUltraDeepBtn"'));
+  assert.ok(adminHtml.includes('id="customerBulkCard"'));
+  assert.ok(adminHtml.includes('id="customerBulkChecklistTable"'));
+  assert.ok(adminHtml.includes('id="bulkSavePendingBtn"'));
+  for (const st of ['prepared', 'picked_up', 'returned', 'uploaded', 'completed']) {
+    assert.ok(adminHtml.includes(`data-bulk-booking-status="${st}"`), `missing bulk status button: ${st}`);
+  }
+  assert.ok(adminJs.includes('function renderBulkCustomerChecklist'));
+  assert.ok(adminJs.includes('async function executeBulkBookingUpdates'));
+  assert.ok(adminJs.includes('bookingMutationIdentity(u.booking,u.booking.row_number)'));
+});

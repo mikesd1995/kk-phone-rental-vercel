@@ -683,6 +683,112 @@ async function recordOpsHubEvent({ env = process.env, payload = {}, ledgerModule
   }
 }
 
+async function runUltraDeepReadOnlyScan({
+  env = process.env,
+  payload = {},
+  runner = null,
+  fetchImpl = global.fetch,
+  now = new Date()
+} = {}) {
+  const input = payload && typeof payload === 'object' ? payload : {};
+  const defaultMonth = bangkokDate(now).slice(0, 7);
+  const rawMonth = text(input.month || defaultMonth, 16);
+  if (!/^\d{4}-\d{2}$/.test(rawMonth)) {
+    return {
+      ok: false,
+      status: 400,
+      error_code: 'ULTRA_DEEP_MONTH_INVALID',
+      message: 'เดือนต้องอยู่ในรูปแบบ YYYY-MM เช่น 2026-12',
+      production_writes: 0,
+      business_writes: 0,
+      google_sheet_writes: 0
+    };
+  }
+  const scanMode = text(input.scan_mode || 'ultra_deep', 32).toLowerCase() === 'smart_operational'
+    ? 'smart_operational'
+    : 'ultra_deep';
+  const operational = scanMode === 'smart_operational';
+  const UltraDeepDirect = runner || require('./kk-ultra-deep-direct-zero-cost.js');
+  const correlationId = `ops-hub-readonly-${bangkokIsoNow(now).replace(/[^0-9]/g, '').slice(0, 14)}-${crypto.randomBytes(2).toString('hex')}`;
+
+  try {
+    // Hard read-only invariant: NEVER allow executeWrites: true from Ops Hub.
+    const result = await UltraDeepDirect.run(
+      { month: rawMonth, location: 'Bangkok Metropolitan Region Thailand' },
+      { executeWrites: false, operational, env, fetchImpl, correlation_id: correlationId }
+    );
+    if (Number(result && result.production_writes || 0) !== 0) {
+      return {
+        ok: false,
+        status: 500,
+        error_code: 'READ_ONLY_WRITE_INVARIANT_BROKEN',
+        production_writes: 0,
+        business_writes: 0,
+        google_sheet_writes: 0
+      };
+    }
+
+    const plan = result && result.v2_read_only && result.v2_read_only.plan ? result.v2_read_only.plan : null;
+    const rawDecisions = plan && Array.isArray(plan.decisions) ? plan.decisions : [];
+    const plannedEvents = rawDecisions.slice(0, 30).map(dec => ({
+      event_key: text(dec && dec.event_key, 120),
+      action: text(dec && (dec.action || dec.decision || dec.type) || 'REVIEW', 40),
+      title: text(dec && (dec.event_name || dec.title || (dec.candidate && dec.candidate.title)) || '', 180),
+      event_date: isoDate(dec && (dec.event_date || (dec.candidate && dec.candidate.event_date))) || '',
+      venue: text(dec && (dec.venue || (dec.candidate && dec.candidate.venue)) || '', 140),
+      reason: text(dec && dec.reason || '', 200)
+    }));
+
+    const blockers = [];
+    if (Array.isArray(result && result.blockers)) blockers.push(...result.blockers);
+    if (result && result.discovery && Array.isArray(result.discovery.blockers)) blockers.push(...result.discovery.blockers);
+    if (result && result.discovery && result.discovery.diagnostic && Array.isArray(result.discovery.diagnostic.blockers)) {
+      blockers.push(...result.discovery.diagnostic.blockers);
+    }
+    const uniqueBlockers = [...new Set(blockers.map(b => text(b, 160)).filter(Boolean))].slice(0, 12);
+
+    return {
+      ok: true,
+      status: 200,
+      scan_status: text(result && result.status || 'UNKNOWN', 80),
+      scan_mode: scanMode,
+      month: rawMonth,
+      ran_at: bangkokIsoNow(now),
+      runtime_version: text(result && result.version || UltraDeepDirect.VERSION || '', 80),
+      read_only: true,
+      summary: {
+        candidate_count: Number(result && result.discovery && result.discovery.candidate_count || 0),
+        verified_count: Number(result && result.verifier && result.verifier.verified_count || 0),
+        hold_count: Number(result && result.verifier && result.verifier.hold_count || 0),
+        competitor_evidence_count: Number(result && result.competitor_price_scan && result.competitor_price_scan.evidence_count || 0),
+        commercial_ready_count: Number(result && result.commercial && result.commercial.ready_count || 0),
+        commercial_hold_count: Number(result && result.commercial && result.commercial.hold_count || 0),
+        planned_mutations_count: plan && Array.isArray(plan.mutations) ? plan.mutations.length : 0,
+        preflight_existing_events: Number(result && result.preflight && result.preflight.existing_event_count || 0),
+        preflight_storefront_events: Number(result && result.preflight && result.preflight.storefront_event_count || 0)
+      },
+      planned_events: plannedEvents,
+      blockers: uniqueBlockers,
+      production_writes: 0,
+      business_writes: 0,
+      google_sheet_writes: 0
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 503,
+      error_code: text(err && err.code || 'ULTRA_DEEP_SCAN_FAILED', 80),
+      message: text(err && err.message || 'ไม่สามารถรัน Ultra Deep Scan ได้', 220),
+      month: rawMonth,
+      scan_mode: scanMode,
+      ran_at: bangkokIsoNow(now),
+      production_writes: 0,
+      business_writes: 0,
+      google_sheet_writes: 0
+    };
+  }
+}
+
 module.exports = {
   VERSION,
   STATUSES,
@@ -699,6 +805,7 @@ module.exports = {
   validateEvidenceRecord,
   fetchOpsHubSnapshot,
   recordOpsHubEvent,
+  runUltraDeepReadOnlyScan,
   _test: {
     safeHttpsUrl,
     bangkokIsoNow,

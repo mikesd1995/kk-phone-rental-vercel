@@ -126,10 +126,21 @@
             <div class="quick-actions">
               <button class="btn primary" type="button" data-tab-jump="booking">+ เพิ่ม Booking</button>
               <button class="btn secondary" type="button" data-tab-jump="edit-booking">แก้ / ยกเลิก Booking</button>
-              <button class="btn ghost" type="button" data-tab-jump="customers">ดูประวัติลูกค้า</button>
+              <button class="btn ghost" type="button" data-tab-jump="customers">เช็กลิสต์ &amp; ประวัติลูกค้า</button>
               <button class="btn ghost" type="button" data-tab-jump="events">เพิ่ม / แก้งาน</button>
               <button class="btn ghost" type="button" data-tab-jump="reports">รายงาน</button>
+              <a class="btn ghost" href="/admin/ops-hub.html">Ops Sites</a>
               <a class="btn ghost" href="/admin/operations-dashboard.html">Operations Dashboard</a>
+            </div>
+            <div class="overview-ultradeep-bar" aria-label="Ultra Deep Scan Read-Only">
+              <div class="overview-ultradeep-controls">
+                <label class="inline-mini-label">เดือนสแกน
+                  <input id="overviewUltraDeepMonth" type="month" aria-label="เดือนที่ต้องการสแกน Ultra Deep" />
+                </label>
+                <button class="btn secondary" type="button" id="overviewUltraDeepBtn">⚡ รัน Ultra Deep Scan (Read-Only)</button>
+                <span id="overviewUltraDeepStatus" class="hint" role="status" aria-live="polite">สแกนอีเวนต์ใหม่ &amp; ราคาคู่แข่งแบบอ่านอย่างเดียว (production_writes = 0)</span>
+              </div>
+              <div id="overviewUltraDeepResult" class="overview-ultradeep-result hidden"></div>
             </div>
           </div>
           <div id="operationalAttention" class="card operational-attention hidden" role="status" aria-live="polite">
@@ -689,6 +700,65 @@
         </section>
 
         <section class="tab-panel" id="tab-customers">
+          <div class="card bulk-checklist-card" id="customerBulkCard" aria-label="ตารางติ๊กอัปเดตสถานะลูกค้าหลายรายการพร้อมกัน">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Bulk Handover &amp; Upload Checklist</span>
+                <h2>ตารางติ๊กอัปเดตสถานะลูกค้า (ทำหลายชื่อพร้อมกัน)</h2>
+                <p class="hint">ติ๊กช่อง <strong>เตรียม / รับเครื่อง / คืนเครื่อง / อัพไฟล์แล้ว / ปิดงาน</strong> หลายแถวเรียงลงมาแล้วกดบันทึกทีเดียว หรือเลือกหลายชื่อด้านซ้ายแล้วกดเปลี่ยนสถานะพร้อมกัน</p>
+              </div>
+              <div class="inline-actions">
+                <span id="bulkCustomerSummaryBadge" class="pill info">0 รายการ</span>
+              </div>
+            </div>
+
+            <div class="row three bulk-filter-row">
+              <label>ค้นหาชื่อลูกค้า / เบอร์ / LINE / งาน
+                <input id="bulkCustomerSearch" type="search" placeholder="เช่น Mint, 08x, BTS, Impact" />
+              </label>
+              <label>กรองตามงาน (Event)
+                <select id="bulkCustomerEventFilter">
+                  <option value="">ทุกงาน</option>
+                </select>
+              </label>
+              <label>กรองตามสถานะปัจจุบัน
+                <select id="bulkCustomerStatusFilter">
+                  <option value="active">กำลังดำเนินการ (ยังไม่ปิดงาน)</option>
+                  <option value="awaiting_pickup">รอรับเครื่อง (รอยืนยัน/ยืนยัน/เตรียมแล้ว)</option>
+                  <option value="picked_up">รับเครื่องแล้ว (รอคืน)</option>
+                  <option value="returned">คืนเครื่องแล้ว (รออัพไฟล์)</option>
+                  <option value="uploaded">อัพไฟล์แล้ว (รอปิดงาน)</option>
+                  <option value="all">ทั้งหมดรวมปิดงานแล้ว</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="bulk-action-bar" id="bulkCustomerActionBar" role="region" aria-label="แถบคำสั่งเปลี่ยนสถานะหลายรายการ">
+              <div class="bulk-selection-meta">
+                <strong id="bulkSelectedCount">เลือกแล้ว 0 รายการ</strong>
+                <button class="mini-btn" type="button" id="bulkSelectVisibleBtn">เลือกทั้งหมดที่แสดง</button>
+                <button class="mini-btn" type="button" id="bulkClearSelectionBtn">ล้างที่เลือก</button>
+              </div>
+              <div class="bulk-status-buttons">
+                <button class="mini-btn" type="button" data-bulk-booking-status="prepared">✓ เตรียมแล้ว</button>
+                <button class="mini-btn" type="button" data-bulk-booking-status="picked_up">✓ รับเครื่อง</button>
+                <button class="mini-btn" type="button" data-bulk-booking-status="returned">✓ คืนเครื่อง</button>
+                <button class="mini-btn" type="button" data-bulk-booking-status="uploaded">✓ อัพไฟล์แล้ว</button>
+                <button class="mini-btn" type="button" data-bulk-booking-status="completed">✓ ปิดงาน</button>
+              </div>
+              <div class="bulk-pending-actions" id="bulkPendingActions" hidden>
+                <span class="pill warn" id="bulkPendingBadge">รอการบันทึก 0 แถว</span>
+                <button class="btn primary small" type="button" id="bulkSavePendingBtn">บันทึกที่ติ๊กทั้งหมด (0)</button>
+                <button class="btn ghost small" type="button" id="bulkClearPendingBtn">ล้างที่ติ๊ก</button>
+              </div>
+            </div>
+
+            <div id="bulkProgressBar" class="form-note hidden" role="status" aria-live="polite"></div>
+            <div class="table-wrap bulk-checklist-table-wrap">
+              <table id="customerBulkChecklistTable"></table>
+            </div>
+          </div>
+
           <div class="grid two-col">
             <div class="card">
               <div class="card-head">
