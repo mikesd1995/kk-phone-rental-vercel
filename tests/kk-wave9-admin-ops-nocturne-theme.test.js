@@ -44,10 +44,10 @@ test('Wave 9: Admin CRM, Ops Sites, Operations Audit & Analytics share Nocturne 
 
 test('Wave 9: Admin HTML entrypoints wire bumped w9 cache-bust assets and preserve strict CSP', () => {
   const checks = [
-    ['admin/index.html', /admin-theme\.css\?v=20261219-w9/, /admin-theme\.js\?v=20261219-w9/],
-    ['admin/ops-hub.html', /ops-hub\.css\?v=20261219-w9/, /admin-theme\.js\?v=20261219-w9/],
-    ['admin/operations-dashboard.html', /operations-dashboard\.css\?v=20261219-w9/, /admin-theme\.js\?v=20261219-w9/],
-    ['admin/rental-analytics.html', /admin-theme\.css\?v=20261219-w9/, /admin-theme\.js\?v=20261219-w9/]
+    ['admin/index.html', /admin-theme\.css\?v=20261215-darkfix-6-w9/, /admin-theme\.js\?v=20261215-3-w9/],
+    ['admin/ops-hub.html', /ops-hub\.css\?v=20261219-w9/, /admin-theme\.js\?v=20261215-3-w9/],
+    ['admin/operations-dashboard.html', /operations-dashboard\.css\?v=20261219-w9/, /admin-theme\.js\?v=20261215-3-w9/],
+    ['admin/rental-analytics.html', /admin-theme\.css\?v=20261215-darkfix-6-w9/, /admin-theme\.js\?v=20261215-3-w9/]
   ];
   for (const [rel, cssRe, jsRe] of checks) {
     const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');

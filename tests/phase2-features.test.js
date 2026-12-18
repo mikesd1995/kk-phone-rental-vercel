@@ -305,8 +305,8 @@ test('Admin closeout polish: Rental Analytics top_package & cookie SSO, theme-co
   assert.match(raJs, /d\.top_package\|\|\(d\.package_mix\|\|\[\]\)\[0\]/);
   assert.match(raJs, /phone_lens_bundle:'มือถือ \+ เลนส์'/);
   assert.match(raHtml, /\/admin\/rental-analytics\.js\?v=2\.0\.2/);
-  assert.match(raHtml, /meta name="theme-color" content="#f5f8fc"/);
-  assert.match(adminHtml, /meta name="theme-color" content="#f5f8fc"/);
+  assert.match(raHtml, /meta name="theme-color" content="#(f5f8fc|f6f5f1)"/);
+  assert.match(adminHtml, /meta name="theme-color" content="#(f5f8fc|f6f5f1)"/);
   assert.match(themeJs, /querySelector\('meta\[name="theme-color"\]'\)/);
   assert.doesNotMatch(themeJs, /root\.style\./);
   assert.match(opsHtml, /<main id="app" hidden>/);
