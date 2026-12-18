@@ -154,6 +154,8 @@ var I18N = {
     modal_title_placeholder:"ชื่องาน",
     modal_date_placeholder:"วันที่",
     modal_venue_placeholder:"สถานที่",
+    modal_nickname_label:"ชื่อเล่น",
+    modal_phone_label:"เบอร์โทร (ไม่บังคับ)",
     modal_nickname_placeholder:"ชื่อเล่น (แนะนำกรอกเพื่อรับการ์ดจอง)",
     modal_phone_placeholder:"เบอร์โทร (ไม่บังคับ)",
     modal_note_strong:"เลือกแพ็กเกจที่ต้องการ:",
@@ -315,6 +317,8 @@ var I18N = {
     modal_title_placeholder:"Event name",
     modal_date_placeholder:"Date",
     modal_venue_placeholder:"Venue",
+    modal_nickname_label:"Nickname",
+    modal_phone_label:"Phone (optional)",
     modal_nickname_placeholder:"Nickname (recommended for booking card)",
     modal_phone_placeholder:"Phone number (optional)",
     modal_note_strong:"Choose a package:",
@@ -553,6 +557,8 @@ function applyStaticLanguage(){
   setText("#modal-title","modal_title_placeholder");
   setText("#modal-date","modal_date_placeholder");
   setText("#modal-venue","modal_venue_placeholder");
+  setText("#kk-modal-nickname-label","modal_nickname_label");
+  setText("#kk-modal-phone-label","modal_phone_label");
   setAttr("#kk-modal-nickname","placeholder","modal_nickname_placeholder");
   setAttr("#kk-modal-nickname","aria-label","modal_nickname_placeholder");
   setAttr("#kk-modal-phone","placeholder","modal_phone_placeholder");
