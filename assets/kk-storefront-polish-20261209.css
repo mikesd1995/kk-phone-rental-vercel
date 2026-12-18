@@ -4727,3 +4727,144 @@ html .kk-public-footer h2{
     font-size:16px!important;
   }
 }
+
+/* ==========================================================================
+   21. Wave 8 — Complete Theme Closure for Event Modal, Lens Selector & FAQ
+   Eliminates all remaining legacy navy cards & cobalt blue buttons inside
+   #overlay .modal and #faqOverlay .modal (both Dark & Light modes).
+   ========================================================================== */
+html .overlay .phone-row,
+html[data-theme="light"] .overlay .phone-row{
+  background:#ffffff!important;
+  border:1px solid var(--aw-hairline)!important;
+  box-shadow:0 6px 20px -14px rgba(13,15,20,.12)!important;
+}
+html[data-theme="dark"] .overlay .phone-row{
+  background:#13161d!important;
+  border:1px solid rgba(255,255,255,.09)!important;
+  box-shadow:none!important;
+}
+html .overlay .phone-row.has-lens-selected,
+html[data-theme="light"] .overlay .phone-row.has-lens-selected{
+  background:#fbfaf7!important;
+  border-color:rgba(124,94,42,.38)!important;
+  box-shadow:0 8px 24px -14px rgba(124,94,42,.18)!important;
+}
+html[data-theme="dark"] .overlay .phone-row.has-lens-selected{
+  background:#151821!important;
+  border-color:rgba(222,195,146,.34)!important;
+  box-shadow:inset 0 1px 0 rgba(222,195,146,.12)!important;
+}
+html .overlay .phone-row .ph-model,
+html[data-theme="dark"] .overlay .phone-row .ph-model{
+  color:var(--aw-ink)!important;
+  font-family:var(--aw-font-display)!important;
+}
+html .overlay .phone-row .ph-price,
+html[data-theme="dark"] .overlay .phone-row .ph-price{
+  color:var(--aw-ink)!important;
+  font-family:var(--aw-font-display)!important;
+  font-variant-numeric:tabular-nums!important;
+}
+html .overlay .phone-row .ph-price span{
+  color:var(--aw-ink-2)!important;
+}
+html .overlay .phone-row .badge.book-pill,
+html[data-theme="light"] .overlay .phone-row .badge.book-pill,
+html[data-theme="dark"] .overlay .phone-row .badge.book-pill{
+  background:var(--aw-cta-bg)!important;
+  border:1px solid var(--aw-cta-bg)!important;
+  color:var(--aw-cta-ink)!important;
+  border-radius:999px!important;
+  font-family:var(--aw-font-display)!important;
+  font-weight:700!important;
+  box-shadow:none!important;
+  transition:transform .18s ease,opacity .18s ease!important;
+}
+html .overlay .phone-row .badge.book-pill:hover{
+  transform:translateY(-1px)!important;
+  opacity:.92!important;
+}
+html .overlay .kk-lens-label,
+html[data-theme="dark"] .overlay .kk-lens-label{
+  color:var(--aw-ink-2)!important;
+}
+html .overlay .kk-lens-track,
+html[data-theme="light"] .overlay .kk-lens-track{
+  background:#ecebe6!important;
+  border:1px solid var(--aw-hairline)!important;
+  border-radius:14px!important;
+}
+html[data-theme="dark"] .overlay .kk-lens-track{
+  background:#0a0c10!important;
+  border:1px solid rgba(255,255,255,.08)!important;
+  border-radius:14px!important;
+}
+html .overlay .kk-lens-chip,
+html[data-theme="light"] .overlay .kk-lens-chip,
+html[data-theme="dark"] .overlay .kk-lens-chip{
+  background:transparent!important;
+  border:1px solid transparent!important;
+  color:var(--aw-ink-2)!important;
+  border-radius:11px!important;
+  font-family:var(--aw-font-display)!important;
+  box-shadow:none!important;
+}
+html .overlay .kk-lens-chip:hover{
+  color:var(--aw-ink)!important;
+}
+html .overlay .kk-lens-chip.is-active,
+html[data-theme="light"] .overlay .kk-lens-chip.is-active,
+html[data-theme="dark"] .overlay .kk-lens-chip.is-active{
+  background:var(--aw-cta-bg)!important;
+  border-color:var(--aw-cta-bg)!important;
+  color:var(--aw-cta-ink)!important;
+  box-shadow:0 4px 12px -4px rgba(0,0,0,.35)!important;
+}
+html .overlay .kk-lens-chip .kk-lens-chip-delta,
+html[data-theme="dark"] .overlay .kk-lens-chip .kk-lens-chip-delta{
+  background:rgba(124,94,42,.14)!important;
+  color:var(--aw-champagne)!important;
+  border:0!important;
+  font-variant-numeric:tabular-nums!important;
+}
+html .overlay .kk-lens-chip.is-active .kk-lens-chip-delta,
+html[data-theme="dark"] .overlay .kk-lens-chip.is-active .kk-lens-chip-delta{
+  background:rgba(13,15,20,.14)!important;
+  color:var(--aw-cta-ink)!important;
+}
+html[data-theme="light"] .overlay .kk-lens-chip.is-active .kk-lens-chip-delta{
+  background:rgba(255,255,255,.16)!important;
+  color:#ffffff!important;
+}
+html .overlay .kk-lens-guide-link,
+html[data-theme="light"] .overlay .kk-lens-guide-link,
+html[data-theme="dark"] .overlay .kk-lens-guide-link{
+  color:var(--aw-champagne)!important;
+}
+html .overlay .modal-x,
+html .faq-overlay .modal-x{
+  background:var(--aw-surface-2)!important;
+  border:1px solid var(--aw-hairline)!important;
+  color:var(--aw-ink)!important;
+}
+html .overlay .modal-footer-actions button,
+html .faq-overlay .modal-close{
+  background:var(--aw-surface-2)!important;
+  border:1px solid var(--aw-hairline)!important;
+  color:var(--aw-ink)!important;
+}
+html .faq-overlay .faq-item{
+  background:var(--aw-surface-2)!important;
+  border:1px solid var(--aw-hairline)!important;
+  border-radius:14px!important;
+}
+html .faq-overlay .faq-q{
+  color:var(--aw-ink)!important;
+}
+html .faq-overlay .faq-a{
+  color:var(--aw-ink-2)!important;
+}
+html .faq-overlay .faq-plus{
+  color:var(--aw-champagne)!important;
+}

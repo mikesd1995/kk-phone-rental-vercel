@@ -110,3 +110,40 @@ html[data-theme="dark"] .kk-booking-agreement-card a { color: #93c5fd; }
   .kk-booking-agreement-actions { flex-direction: column; }
   .kk-booking-agreement-actions button { width: 100%; }
 }
+
+/* Wave 8 — Nocturne & Alabaster First-Visit Terms Agreement Gate */
+.kk-booking-agreement-backdrop {
+  background: rgba(5, 6, 9, 0.78);
+}
+.kk-booking-agreement-card {
+  background: var(--aw-surface, #ffffff);
+  border-color: var(--aw-hairline, rgba(13, 15, 20, 0.1));
+  color: var(--aw-ink, #0d0f14);
+}
+.kk-booking-agreement-kicker,
+.kk-booking-agreement-card a {
+  color: var(--aw-champagne, #7c5e2a);
+}
+.kk-booking-agreement-card #kk-booking-agreement-description,
+.kk-booking-agreement-note {
+  color: var(--aw-ink-2, #525866);
+}
+.kk-booking-agreement-check {
+  background: var(--aw-surface-2, #ecebe6);
+  border-color: var(--aw-hairline, rgba(13, 15, 20, 0.1));
+}
+.kk-booking-agreement-check input {
+  accent-color: var(--aw-champagne, #7c5e2a);
+}
+.kk-booking-terms-continue {
+  background: #047835;
+  border-color: #047835;
+  border-radius: 999px;
+}
+.kk-booking-terms-continue:hover:not(:disabled) {
+  background: #03632b;
+  border-color: #03632b;
+}
+html[data-theme="dark"] .kk-booking-agreement-card a {
+  color: #dec392;
+}

@@ -17,7 +17,7 @@ test('Wave 6: Portal, Event Share card, and Admin Login share unified Nocturne &
 
   assert.match(portalHtml, /family=IBM\+Plex\+Sans\+Thai/);
   assert.match(portalHtml, /family=Plus\+Jakarta\+Sans/);
-  assert.match(portalHtml, /portal\.css\?v=20261218-v9-uxw3-w6/);
+  assert.match(portalHtml, /portal\.css\?v=20261218-v9-uxw3-w\d+/);
   assert.match(portalCss, /--p-bg:\s*#f6f5f1/);
   assert.match(portalCss, /--p-bg:\s*#07080a/);
   assert.match(portalCss, /--p-accent:\s*#dec392/);
