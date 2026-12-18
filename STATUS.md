@@ -19,3 +19,6 @@ Read before starting; overwrite stale lines at end of every task (keep `< 50` li
 - **Phase 1B (`fe0116f`, PR `#912`):** Centralized backend `KK_SITE_ORIGIN` + `KK_EXTRA_ALLOWED_HOSTS`, hardened Admin PIN 5-attempt lockout + pluggable store contract, pinned Node `24`, added `config/env-contract.md`.
 - **Phase 1A / 2A / 2B (`dba8871`..`3d479b6`, PRs `#909`–`#911`):** Edge exposure lock (`404` on internal paths), storefront HSTS/CSP, GA4 privacy sync, 1:1 poster backdrop fix, mobile hero overlap & `>=44px` touch targets, bilingual modal labels, and live `01_Events` (`E306`, `E309`) official portrait posters (`0` visible `thum.io` rows).
 - **Owner Ops Complete:** Deployed AG-30 `apps-script/Code.gs`, completed `/portal/` LINE Login UAT, and published LINE OA Rich Menu v3 (`A+BCD`).
+## Telegram event queue de-duplication (2026-12-18)
+- Runtime patch awaiting independent review. Deduplicate by show date and normalized title or same official detail URL with related titles. Recheck backlog and old approval callbacks; menu is a summary, not a resend.
+- The owner-initiated queue-only reconciliation left storefront, booking and inventory untouched. Review conditional delivery claims, dated source evidence, and rollback/readback before deploying. Show-date parsing remains separately tracked.

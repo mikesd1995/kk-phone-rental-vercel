@@ -3,6 +3,14 @@ name: Main Regression CI
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'server/kk-telegram-growth-bot.js'
+      - 'server/kk-growth-store.js'
+      - 'tests/kk-telegram-growth-studio.test.js'
+      - '.github/workflows/kk-growth-studio-cron.yml'
+      - '.github/workflows/main-ci-regression.yml'
   workflow_dispatch:
 
 permissions:
@@ -18,6 +26,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
