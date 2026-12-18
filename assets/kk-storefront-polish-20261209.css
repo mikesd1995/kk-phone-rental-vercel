@@ -2558,6 +2558,120 @@ html .line-btn{
   }
 }
 
+/* ==========================================================================
+   16. Phase 2B — Brand-Grade Storefront Refinement (2026-12-18)
+   - Remove desktop duplicate LINE Login button in Hero (keep Header CTA;
+     preserve Hero LINE CTA on mobile/tablet <=959px where header collapses it)
+   - Refined Desktop & Mobile Event Card hierarchy (full-width venue, aligned
+     price + availability stack, zero awkward vertical voids)
+   - Visible high-contrast micro-labels on Event Modal quick-booking inputs
+   ========================================================================== */
+@media(min-width:960px){
+  html .kk-mock-hero .v3-hero-actions .v3-line-login{
+    display:none!important;
+  }
+  html .kk-mock-hero .kk-hero-trust{
+    opacity:.88!important;
+  }
+  html .kk-benefit-grid{
+    margin:14px 0 18px!important;
+  }
+}
+@media(min-width:901px){
+  html .poster-grid .concert-card .poster-info{
+    padding:16px 20px 16px!important;
+    gap:6px!important;
+  }
+  html .poster-grid .concert-card .pi-meta{
+    display:flex!important;
+    flex-direction:column!important;
+    align-items:flex-start!important;
+    gap:5px!important;
+    margin-top:2px!important;
+  }
+  html .poster-grid .concert-card .pi-venue{
+    width:100%!important;
+    max-width:100%!important;
+    display:-webkit-box!important;
+    -webkit-box-orient:vertical!important;
+    -webkit-line-clamp:2!important;
+    overflow:hidden!important;
+  }
+  html .poster-grid .concert-card .pi-price{
+    font-size:16px!important;
+    font-weight:800!important;
+    line-height:1.25!important;
+    text-align:left!important;
+  }
+  html .poster-grid .concert-card .pi-avail{
+    margin-top:0!important;
+    text-align:left!important;
+  }
+}
+@media(max-width:700px){
+  html .poster-grid .concert-card .poster-info{
+    gap:4px!important;
+    padding:10px 10px 11px!important;
+  }
+  html .poster-grid .concert-card .pi-meta{
+    display:flex!important;
+    flex-direction:column!important;
+    align-items:flex-start!important;
+    gap:3px!important;
+    width:100%!important;
+  }
+  html .poster-grid .concert-card .pi-venue{
+    width:100%!important;
+    max-width:100%!important;
+    text-align:left!important;
+  }
+  html .poster-grid .concert-card .pi-price{
+    width:100%!important;
+    text-align:left!important;
+    font-size:14px!important;
+    font-weight:800!important;
+    line-height:1.25!important;
+  }
+  html .poster-grid .concert-card .pi-avail{
+    width:100%!important;
+    text-align:left!important;
+    line-height:1.3!important;
+  }
+  html .poster-grid .concert-card .pi-tap{
+    margin-top:auto!important;
+  }
+}
+html .kk-modal-field{
+  display:flex!important;
+  flex-direction:column!important;
+  gap:4px!important;
+  min-width:0!important;
+}
+html .kk-modal-label{
+  display:block!important;
+  font-size:11.5px!important;
+  font-weight:700!important;
+  line-height:1.25!important;
+  color:#334155!important;
+  padding-left:2px!important;
+  letter-spacing:.01em!important;
+}
+html[data-theme="dark"] .kk-modal-label{
+  color:#cbd5e1!important;
+}
+html .kk-modal-quick-customer{
+  padding:4px 24px 12px!important;
+}
+@media(max-width:700px){
+  html .kk-modal-quick-customer{
+    padding:2px 16px 10px!important;
+    gap:8px!important;
+  }
+  html .kk-modal-label{
+    font-size:11px!important;
+  }
+}
+
 
 
 
