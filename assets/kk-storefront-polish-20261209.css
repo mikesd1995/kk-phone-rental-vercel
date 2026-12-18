@@ -3975,7 +3975,7 @@ html[data-theme="light"] #overlay .modal-footer-actions{
     margin-left:0!important;
     height:auto!important;
     min-height:368px!important;
-    max-height:396px!important;
+    max-height:none!important;
     grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr)!important;
     padding:30px 26px 28px 44px!important;
     margin-bottom:14px!important;
@@ -4231,6 +4231,12 @@ html .browse-controls-shell .filter-clear-row:not(:has(.filter-clear-btn:not([hi
   html .update-note{
     margin:0 0 6px!important;
     font-size:10.5px!important;
+  }
+  html[lang="en"] .status-filter-bar .month-select{
+    padding-left:8px!important;
+    padding-right:22px!important;
+    background-position:right 7px center!important;
+    font-size:12.5px!important;
   }
 }
 

@@ -335,7 +335,7 @@ test('existing /api/kk-data serves only bounded synthetic private GAS feeds, no 
         ['09_Web_Packages','A4:N','PKG-STAGING-01']
       ]){
         const res=fakeResponse();
-        await handler({method:'GET',url:'/api/kk-data?sheet='+sheet+'&range='+encodeURIComponent(range)},res);
+        await handler({method:'GET',url:'/api/kk-data?sheet='+sheet+'&range='+encodeURIComponent(range)+'&showPast=1'},res);
         assert.equal(res.statusCode,200);
         assert.equal(res.headers['x-kk-sheet-source'],'private-owner-apps-script');
         assert.equal(res.headers['x-kk-private-reader-strict'],'1');

@@ -405,7 +405,7 @@ test('non-strict transitional mode still uses GViz after an empty private reader
   global.fetch=async()=>{publicCalls++;return {
     ok:true,status:200,text:async()=>[
       'event_id,event_name,event_date_text,venue,poster_image_url,event_note,available_phone_count,available_lens_count,booking_status_for_web,action_for_web,line_message_template',
-      'EVT-20261218-SYNTHETIC,Public Event,18/12/2026,Test Hall,,,1,1,เปิดจอง,show,จอง'
+      'EVT-20261218-SYNTHETIC,Public Event,18/12/2099,Test Hall,,,1,1,เปิดจอง,show,จอง'
     ].join('\n')
   };};
   try{
