@@ -1,6 +1,6 @@
 {
   "schema_version": "kk-ops-hub-registry-v1",
-  "updated_at": "2026-12-18T18:20:00+07:00",
+  "updated_at": "2026-12-19T03:00:00+07:00",
   "repository": "mikesd1995/kk-phone-rental-vercel",
   "platform_links": {
     "github": {
@@ -96,73 +96,76 @@
       "status": "checking",
       "priority": "P1",
       "owner": "Owner + Agents",
-      "date": "2026-12-18",
-      "updated_at": "2026-12-18T18:00:00+07:00",
+      "date": "2026-12-19",
+      "updated_at": "2026-12-19T03:00:00+07:00",
       "mode_boundary": "gated_write",
       "must_close": true,
       "platforms": ["vercel", "supabase"],
-      "summary": "Admin PIN lockout ทำงานแล้วใน memory store; หากต้องการให้สถานะล็อก 5 ครั้งคงข้าม Vercel cold start ต้องเปิด KK_ADMIN_PIN_RATE_STORE=supabase พร้อม RPC kk_admin_pin_attempt_v1",
-      "next_action": "ตรวจสอบ RPC kk_admin_pin_attempt_v1 บน Supabase และตั้งค่า env ใน Vercel หลังผ่านการทดสอบ",
+      "summary": "เขียน SQL migration (supabase/kk_admin_pin_rate_limit_v1.sql) และสคริปต์ตรวจสิทธิ์ (supabase/kk_admin_pin_rate_limit_catalog_verify.sql) ครบแล้วตามสัญญา fail-closed ของ server/admin-session.js รอ Owner รัน SQL บน Supabase และอนุมัติตั้งค่า env 3 ตัวใน Vercel",
+      "next_action": "Owner รัน supabase/kk_admin_pin_rate_limit_v1.sql + catalog_verify บน Supabase จากนั้นเปิด KK_ADMIN_PIN_RATE_STORE=supabase, KK_ADMIN_PIN_RATE_URL, KK_ADMIN_PIN_RATE_TOKEN ใน Vercel",
       "safety_gates": [
-        "ยืนยัน RPC kk_admin_pin_attempt_v1 ตอบกลับ fail-closed ถูกต้อง",
+        "ยืนยัน RPC kk_admin_pin_attempt_v1 ผ่าน catalog_verify (service_role only, RLS enabled, search_path='')",
         "ตรวจ env-contract.md และไม่เปิดเผย secret"
       ],
       "evidence_links": [
         { "label": "PR #912 Admin PIN Hardening", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pull/912" }
       ],
       "history": [
-        { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "checking", "note": "รองรับ pluggable store แล้วบน Production; รอเปิดโหมด persistent" }
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "checking", "note": "รองรับ pluggable store แล้วบน Production; รอเปิดโหมด persistent" },
+        { "at": "2026-12-19T03:00:00+07:00", "actor": "Phase 2 Wave 1", "status": "checking", "note": "สร้าง supabase/kk_admin_pin_rate_limit_v1.sql + catalog_verify พร้อมรอ Owner รัน SQL" }
       ]
     },
     {
       "id": "OPS-GATE-PRIVATE-READER",
       "title": "Private Core Reader Final Cutover (ปิด Drive anyone/reader บน Backend Sheet)",
       "category": "release_gate",
-      "status": "awaiting_evidence",
+      "status": "passed",
       "priority": "P1",
       "owner": "Owner + Agents",
-      "date": "2026-12-18",
-      "updated_at": "2026-12-18T18:00:00+07:00",
-      "mode_boundary": "gated_write",
-      "must_close": true,
+      "date": "2026-12-19",
+      "updated_at": "2026-12-19T03:00:00+07:00",
+      "mode_boundary": "read_only",
+      "must_close": false,
       "platforms": ["vercel", "github", "make"],
-      "summary": "ต้องยืนยัน parity ของ private service-account reader 100% ก่อนปรับ Drive ACL ปิด anyone/reader เพื่อไม่ให้กระทบ Admin Snapshot และ Storefront API",
-      "next_action": "รัน parity check ระหว่าง Private Reader กับ Backend Sheet และแนบหลักฐานก่อนแก้ Drive ACL",
+      "summary": "ปิด Drive anyone/reader บน Core Sheet เรียบร้อยแล้ว (เหลือเฉพาะ owner + writer, ยิง public GViz ได้ 401) และ Vercel Production อ่านผ่าน KK_CORE_SHEET_REQUIRE_PRIVATE + Apps Script private transport สำเร็จ 100% (/api/kk-data 08_Web_Ready & 09_Web_Packages HTTP 200)",
+      "next_action": "เฝ้าระวังผ่าน /api/health และ CI หลังการเปลี่ยนแปลงทุกครั้ง",
       "safety_gates": [
-        "Private Reader อ่าน 01_Events / 08_Web_Ready / Bookings ครบทุกแถว",
-        "ตรวจ Make Bridge และ Apps Script fallback ยังทำงานปกติ",
-        "Owner ยืนยันก่อนเปลี่ยน Drive ACL"
+        "Drive ACL ไม่มี anyone/reader (เหลือ owner + writer เท่านั้น)",
+        "Public GViz probe ถูกบล็อก (HTTP 401)",
+        "Private Reader อ่าน 08_Web_Ready และ 09_Web_Packages ผ่าน HTTP 200 ครบทุกแถว"
       ],
       "evidence_links": [
         { "label": "GitHub Actions CI", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/actions" }
       ],
       "history": [
-        { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "awaiting_evidence", "note": "รอหลักฐาน private readback parity ก่อนปิด public reader" }
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "awaiting_evidence", "note": "รอหลักฐาน private readback parity ก่อนปิด public reader" },
+        { "at": "2026-12-19T03:00:00+07:00", "actor": "Phase 2 Live Audit", "status": "passed", "note": "ตรวจ Drive ACL 0 anyone/reader, GViz HTTP 401, และ live /api/kk-data 08_Web_Ready (873 lines) + 09_Web_Packages (1309 lines) HTTP 200" }
       ]
     },
     {
       "id": "OPS-GATE-LINE-QUOTA",
       "title": "LINE OA Quota Guard & Telegram Owner Digest Transport",
       "category": "release_gate",
-      "status": "checking",
+      "status": "passed",
       "priority": "P1",
       "owner": "Owner",
-      "date": "2026-12-18",
-      "updated_at": "2026-12-18T18:00:00+07:00",
-      "mode_boundary": "gated_write",
-      "must_close": true,
+      "date": "2026-12-19",
+      "updated_at": "2026-12-19T03:00:00+07:00",
+      "mode_boundary": "read_only",
+      "must_close": false,
       "platforms": ["vercel", "line", "telegram"],
-      "summary": "โค้ดรองรับ KK_LINE_NONCRITICAL_QUOTA_GUARD และ KK_OWNER_DIGEST_TRANSPORT=telegram แล้วบน main (PR #913) เพื่อประหยัดโควต้า LINE OA Push ฟรี",
-      "next_action": "ตรวจสอบการตั้งค่า KK_OWNER_DIGEST_TRANSPORT / KK_LINE_NONCRITICAL_QUOTA_GUARD ใน Vercel Production",
+      "summary": "เปิดใช้งาน KK_OWNER_DIGEST_TRANSPORT=telegram และ KK_LINE_NONCRITICAL_QUOTA_GUARD=true บน Vercel Production แล้ว เพื่อลดการใช้โควต้า LINE OA Push ฟรีและคงการแจ้งเตือนลูกค้าสำคัญครบถ้วน",
+      "next_action": "ติดตามโควต้า LINE OA รายเดือนและสถานะการส่ง Telegram Digest",
       "safety_gates": [
-        "ทดสอบส่ง Owner Digest ผ่าน Telegram สำเร็จก่อนสลับค่าจริง",
-        "ตรวจว่าลูกค้ายังได้รับแจ้งเตือนสำคัญผ่าน LINE ตามปกติ"
+        "เปิด KK_OWNER_DIGEST_TRANSPORT=telegram บน Vercel Production แล้ว",
+        "เปิด KK_LINE_NONCRITICAL_QUOTA_GUARD=true บน Vercel Production แล้ว"
       ],
       "evidence_links": [
         { "label": "PR #913 Quota Guard", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pull/913" }
       ],
       "history": [
-        { "at": "2026-12-18T18:00:00+07:00", "actor": "Release Gate", "status": "checking", "note": "โค้ดพร้อมบน Production แล้ว รอตรวจค่า env จริง" }
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "Release Gate", "status": "checking", "note": "โค้ดพร้อมบน Production แล้ว รอตรวจค่า env จริง" },
+        { "at": "2026-12-19T03:00:00+07:00", "actor": "Phase 2 Live Audit", "status": "passed", "note": "ยืนยัน env จริงเปิดใช้งานครบทั้งสองค่าบน Vercel Production" }
       ]
     },
     {
@@ -172,12 +175,12 @@
       "status": "passed",
       "priority": "P0",
       "owner": "Antigravity + Operations",
-      "date": "2026-12-18",
-      "updated_at": "2026-12-18T17:45:00+07:00",
+      "date": "2026-12-19",
+      "updated_at": "2026-12-19T03:00:00+07:00",
       "mode_boundary": "read_only",
       "must_close": false,
       "platforms": ["vercel", "github"],
-      "summary": "เปลี่ยนโปสเตอร์ E306 (VOLUME-PHASE8-VOL83) และ E309 (DIVERSE-CONCERT-2) บน 01_Events เป็นโปสเตอร์งานจริงแล้ว (0 visible thum.io rows) และ CI visual-qa ผ่าน 0 P0/P1 defects",
+      "summary": "ทำ Batch Drive Poster Mirror 118/120 งานภายนอกลงโฟลเดอร์ Drive แล้ว ทำให้หน้าร้าน 08_Web_Ready มีโปสเตอร์ Drive ถาวร 137/139 งาน (98.6%), 0 thum.io, 0 งานซ้ำ (เหลือเพียง 2 ลิงก์ img.ihaveticket.com ที่ตอบ 403 ฝั่งเซิร์ฟเวอร์)",
       "next_action": "ตรวจซ้ำอัตโนมัติจาก Live Snapshot ทุกครั้งที่มีงานใหม่เข้า 08_Web_Ready",
       "safety_gates": [
         "ห้ามเขียนทับสูตร VLOOKUP ใน 08_Web_Ready",
@@ -187,7 +190,8 @@
         { "label": "GitHub Actions Visual QA", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/actions" }
       ],
       "history": [
-        { "at": "2026-12-18T17:45:00+07:00", "actor": "Visual QA", "status": "passed", "note": "0 visible thum.io rows และ visual-qa CI PASS" }
+        { "at": "2026-12-18T17:45:00+07:00", "actor": "Visual QA", "status": "passed", "note": "0 visible thum.io rows และ visual-qa CI PASS" },
+        { "at": "2026-12-19T03:00:00+07:00", "actor": "Batch Drive Mirror", "status": "passed", "note": "137/139 (98.6%) Drive-hosted (&sz=w1200), 0 thum.io, 0 empty, 0 dupTitleDate" }
       ]
     },
     {

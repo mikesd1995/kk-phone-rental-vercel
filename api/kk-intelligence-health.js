@@ -221,6 +221,29 @@ function basicHealthProbeRequested(req){
   }catch(_){return false;}
 }
 
+function basicHealthChecks(env=process.env){
+  const coreState=CorePrivacy.state(env);
+  const rawPinStore=String(env.KK_ADMIN_PIN_RATE_STORE||'').trim().toLowerCase();
+  const adminPinRateStore=['supabase','kv'].includes(rawPinStore)
+    ? rawPinStore
+    : (rawPinStore ? 'invalid' : 'memory');
+  return {
+    supabaseConfigured:Boolean(
+      (env.KK_CUSTOMER_AUTH_SUPABASE_URL && env.KK_CUSTOMER_AUTH_SUPABASE_SERVICE_ROLE_KEY) ||
+      (env.KK_INBOX_SUPABASE_URL && env.KK_INBOX_SUPABASE_SERVICE_ROLE_KEY) ||
+      (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY)
+    ),
+    privateSheetReaderConfigured:Boolean(
+      coreState.configured ||
+      env.GOOGLE_SERVICE_ACCOUNT_JSON ||
+      env.GOOGLE_PRIVATE_KEY
+    ),
+    privateSheetStrict:Boolean(coreState.strict),
+    telegramConfigured:Boolean(env.KK_TELEGRAM_BOT_TOKEN || env.TELEGRAM_BOT_TOKEN),
+    adminPinRateStore
+  };
+}
+
 module.exports=async function handler(req,res){
   if(req.method==='OPTIONS') return json(res,204,{});
   if(basicHealthProbeRequested(req)){
@@ -238,11 +261,7 @@ module.exports=async function handler(req,res){
       service:'kk-phone-rental',
       timestamp:new Date().toISOString(),
       node:process.version,
-      checks:{
-        supabaseConfigured:Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY),
-        privateSheetReaderConfigured:Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_PRIVATE_KEY),
-        telegramConfigured:Boolean(process.env.TELEGRAM_BOT_TOKEN)
-      }
+      checks:basicHealthChecks(process.env)
     });
   }
   if(req.method==='POST' && OpenAiStagingProbe.requested(req)) return OpenAiStagingProbe.handle(req,res,{json});
@@ -359,6 +378,6 @@ module.exports._test={
   reconcileRuntimeDatasets,RUNTIME_DATASETS,EXPECTED_APPS_SCRIPT_VERSION,APPS_SCRIPT_TIMING_CACHE_TTL_MS,APPS_SCRIPT_TIMING_FAILURE_CACHE_TTL_MS,timingCacheTtl,
   canonicalAppsScriptExecUrl,naiveLocalTimestampMs,inferOffsetMinutes,offsetLabel,
   safeTimingPayload,appsScriptTimingReadback,timingProbeRequested,
-  projectMemoryProbeRequested,projectMemoryRuntimeReadback,basicHealthProbeRequested,
+  projectMemoryProbeRequested,projectMemoryRuntimeReadback,basicHealthProbeRequested,basicHealthChecks,
   resetTimingCache(){appsScriptTimingCache={expiresAt:0,payload:null};}
 };
