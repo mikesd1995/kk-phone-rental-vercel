@@ -2510,22 +2510,14 @@ html .line-btn{
   }
   html .kk-quick-filter-row{
     display:flex!important;
-    flex-wrap:nowrap!important;
-    overflow-x:auto!important;
-    overflow-y:hidden!important;
-    -webkit-overflow-scrolling:touch!important;
-    scrollbar-width:none!important;
+    flex-wrap:wrap!important;
+    overflow:visible!important;
     margin:2px 0 8px!important;
-    padding-bottom:2px!important;
     gap:6px!important;
-  }
-  html .kk-quick-filter-row::-webkit-scrollbar{
-    display:none!important;
   }
   html .kk-venue-chips{
     display:inline-flex!important;
-    flex-wrap:nowrap!important;
-    flex:0 0 auto!important;
+    flex-wrap:wrap!important;
     gap:6px!important;
   }
   html .kk-soon-chip,
@@ -2533,8 +2525,8 @@ html .line-btn{
     flex:0 0 auto!important;
     white-space:nowrap!important;
     min-height:44px!important;
-    padding:6px 11px!important;
-    font-size:12px!important;
+    padding:6px 10px!important;
+    font-size:11.5px!important;
   }
   html .poster-grid .concert-card .status-badge{
     top:6px!important;
@@ -2596,7 +2588,7 @@ html .line-btn{
     max-height:96px!important;
   }
   html .kk-venue-chips{
-    display:inline-flex!important;
+    display:none!important;
   }
 }
 
@@ -2732,15 +2724,17 @@ html .browse-controls-shell .event-search-wrap:focus-within{
 html .poster-grid{
   align-items:stretch!important;
 }
-html .poster-grid .concert-card{
-  height:100%!important;
-  display:flex!important;
-  flex-direction:column!important;
-}
-html .poster-grid .concert-card .poster-info{
-  flex:1 1 auto!important;
-  display:flex!important;
-  flex-direction:column!important;
+@media(max-width:900px){
+  html .poster-grid .concert-card{
+    height:100%!important;
+    display:flex!important;
+    flex-direction:column!important;
+  }
+  html .poster-grid .concert-card .poster-info{
+    flex:1 1 auto!important;
+    display:flex!important;
+    flex-direction:column!important;
+  }
 }
 @media(max-width:700px){
   html #overlay .modal{

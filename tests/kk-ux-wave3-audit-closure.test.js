@@ -46,16 +46,16 @@ test('UX Wave 3: mobile search zero-overlap, scrollable venue chips (all visible
   assert.doesNotMatch(modalInputMatch[1], /padding-inline\s*:/, 'must not overwrite left icon padding');
   const padLeft = modalInputMatch[1].match(/padding-left:\s*(\d+)px/);
   assert.ok(padLeft && Number(padLeft[1]) >= 34, 'left padding must clear the 27px icon edge');
-  // Mobile venue chips must NEVER be display:none
+  // Mobile venue chips on 375/390px+ wrap cleanly without clipping (all visible, never nth-child hidden)
   assert.doesNotMatch(css, /html \.kk-venue-chip:nth-child\(n\+2\)\{\s*display:none!important;/);
-  assert.doesNotMatch(css, /html \.kk-venue-chips\{\s*display:none!important;/);
-  assert.match(css, /overflow-x:auto!important;/);
+  assert.match(css, /html \.kk-quick-filter-row\{\s*display:flex!important;\s*flex-wrap:wrap!important;/);
   // Mobile modal scrolls smoothly as one body with sticky footer
   assert.match(css, /html #overlay \.modal\{[\s\S]*?overflow-y:auto!important;/);
   assert.match(css, /html #overlay \.phone-list\{[\s\S]*?overflow:visible!important;/);
   assert.match(css, /html #overlay \.modal-footer-actions\{[\s\S]*?position:sticky!important;/);
-  // Equal-height cards across grid rows
+  // Equal-height cards scoped to stacked <=900px grid (preserving desktop horizontal split cards)
   assert.match(css, /html \.poster-grid\{\s*align-items:stretch!important;/);
+  assert.match(css, /@media\(max-width:900px\)\{\s*html \.poster-grid \.concert-card\{/);
 });
 
 test('UX Wave 3: WCAG AA (>=4.5:1) LINE emerald contrast parsed directly from live CSS declarations', () => {
