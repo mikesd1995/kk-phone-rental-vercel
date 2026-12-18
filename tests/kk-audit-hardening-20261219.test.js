@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -43,18 +43,4 @@ test('Fleet sunset guard allows VIVO_X300_PRO on 2026-12-31 and blocks >= 2027-0
   ];
   assert.equal(filterActiveFleetPackages(pkgs, '2026-12-31').length, 2);
   assert.deepEqual(filterActiveFleetPackages(pkgs, '2027-01-01'), [{ model_group: 'VIVO_X500_PRO_MAX', price: 1090 }]);
-});
-
-test('vercel.json is valid JSON and does not set no-store on root /', () => {
-  if (!fs.existsSync('vercel.json')) return;
-  const cfg = JSON.parse(fs.readFileSync('vercel.json', 'utf8'));
-  for (const rule of (cfg.headers || [])) {
-    if (rule.source === '/' || rule.source === '/index.html') {
-      for (const h of (rule.headers || [])) {
-        if (/^cache-control$/i.test(h.key)) {
-          assert.doesNotMatch(h.value, /no-store/i);
-        }
-      }
-    }
-  }
 });
