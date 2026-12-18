@@ -2509,8 +2509,23 @@ html .line-btn{
   }
 }
 @media(max-width:480px){
-  html .kk-venue-chip:nth-child(n+3){
+  html .kk-quick-filter-row{
+    margin:0 0 6px!important;
+    gap:5px!important;
+  }
+  html .kk-soon-chip,
+  html .kk-venue-chip{
+    padding:6px 10px!important;
+    font-size:11.5px!important;
+  }
+  html .kk-venue-chip:nth-child(n+2){
     display:none!important;
+  }
+  html .v3-events-heading{
+    margin:0 0 4px!important;
+  }
+  html .update-note{
+    margin:0 0 6px!important;
   }
 }
 @media(max-width:360px){
