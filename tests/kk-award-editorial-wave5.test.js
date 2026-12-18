@@ -15,8 +15,8 @@ test('Wave 5 Editorial Storefront: loads Plus Jakarta Sans + IBM Plex Sans Thai 
 
   assert.match(html, /family=IBM\+Plex\+Sans\+Thai/);
   assert.match(html, /family=Plus\+Jakarta\+Sans/);
-  assert.match(html, /kk-storefront-polish-20261209\.css\?v=20261216-ag28-p2b-uxw3-award5/);
-  assert.match(sw, /kk-static-shell-v20261218-w5/);
+  assert.match(html, /kk-storefront-polish-20261209\.css\?v=20261216-ag28-p2b-uxw3-award5b/);
+  assert.match(sw, /kk-static-shell-v20261218-w5b/);
 
   for (const rel of [
     'assets/kk-hero-studio-dark-20261218.jpg',
@@ -45,7 +45,8 @@ test('Wave 5 Editorial Storefront: eliminates legacy gridlines, desktop blue arc
   // Dark mode active language & filter pills use porcelain obsidian contrast instead of legacy cobalt blue
   assert.match(wave5, /html\[data-theme="dark"\] \.v3-header \.language-switch \.lang-btn\.active\{\s*background:#f5f5f3!important;\s*color:#080a0d!important;/);
   assert.match(wave5, /html\[data-theme="dark"\] \.status-filter-bar \.filter-btn\.active\{\s*background:#f5f5f3!important;\s*border-color:#f5f5f3!important;\s*color:#080a0d!important;/);
-  // Preserves reduced-motion safety and WCAG AA LINE emerald
+  // Preserves reduced-motion safety, unclipped EN desktop hero trust row, and WCAG AA LINE emerald
+  assert.match(wave5, /max-height:none!important/);
   assert.match(wave5, /@media\(prefers-reduced-motion:reduce\)/);
   assert.match(wave5, /#047835/);
   assert.doesNotMatch(wave5, /#06c755/i);
