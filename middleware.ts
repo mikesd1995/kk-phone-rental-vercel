@@ -7,6 +7,12 @@ const HARDENED_HEADERS = {
   'Referrer-Policy': 'no-referrer',
 };
 
+const SOURCE_ONLY_EXACT_PATHS = [
+  '/STATUS.md',
+  '/status.md',
+  '/package.json',
+];
+
 const SOURCE_ONLY_PREFIXES = [
   '/server/',
   '/tests/',
@@ -14,6 +20,11 @@ const SOURCE_ONLY_PREFIXES = [
   '/apps-script/',
   '/supabase/',
   '/.github/',
+  '/scripts/',
+  '/ops/',
+  '/make/',
+  '/cloudflare/',
+  '/config/',
 ];
 
 function notFound() {
@@ -34,6 +45,14 @@ export const config = {
     '/apps-script/:path*',
     '/supabase/:path*',
     '/.github/:path*',
+    '/STATUS.md',
+    '/status.md',
+    '/package.json',
+    '/scripts/:path*',
+    '/ops/:path*',
+    '/make/:path*',
+    '/cloudflare/:path*',
+    '/config/:path*',
   ],
 };
 
@@ -41,7 +60,10 @@ export default function middleware(request: Request) {
   const url = new URL(request.url);
   const pathname = url.pathname;
 
-  if (SOURCE_ONLY_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+  if (
+    SOURCE_ONLY_EXACT_PATHS.includes(pathname) ||
+    SOURCE_ONLY_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+  ) {
     return notFound();
   }
 

@@ -1,6 +1,10 @@
 // KK Phone Rental Frontend v16.6.2_LINE_AUDITED
 // Public-data browser hardening: the customer browser reads only through /api/kk-data.
 // The server proxy remains the transition boundary until the private service-account reader is accepted.
+// Single frontend domain constant: swap KK_SITE_ORIGIN here (and sync static SEO tags in
+// index.html, privacy/index.html, en/privacy/index.html, terms/index.html, robots.txt) on custom-domain cutover.
+var KK_SITE_ORIGIN = "https://kk-phone-rental.vercel.app";
+
 window.KK_CONFIG = {
   appVersion:    "v16.7.0_CRM_PRO_PHASE3_9_5_4_BOOKING_STOCK_RESERVATION_FIX",
   expectedAdminApiVersion: "v16.6.2_LINE_AUDITED",
@@ -8,7 +12,8 @@ window.KK_CONFIG = {
   // expose non-blocking front-door LINE Login CTA directly on Storefront via frontDoorLineLoginEnabled.
   customerLoginEnabled: false,
   frontDoorLineLoginEnabled: true,
-  siteUrl:       "https://kk-phone-rental.vercel.app/",
+  siteOrigin:    KK_SITE_ORIGIN,
+  siteUrl:       KK_SITE_ORIGIN + "/",
 
   webSheetName:  "08_Web_Ready",
   webRange:      "A4:K",
