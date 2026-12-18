@@ -82,7 +82,7 @@
 <link rel="preload" as="image" href="/assets/kk-hero-reference-20261016.svg" fetchpriority="high">
 <link rel="stylesheet" href="style.css?v=clear-filter-containment-20260930">
 <link rel="stylesheet" href="/assets/kk-storefront-v5.css?v=20261017-hero-v102-align">
-<link rel="stylesheet" href="/assets/kk-storefront-polish-20261209.css?v=20261216-ag28-p2b">
+<link rel="stylesheet" href="/assets/kk-storefront-polish-20261209.css?v=20261216-ag28-p2b-uxw3">
 <link rel="stylesheet" href="/assets/kk-legal.css">
 <link rel="stylesheet" href="/assets/kk-booking-agreement.css?v=20261215-footer-clarity">
 <script>(function(){try{if(location.protocol==="file:")return;var p=new URLSearchParams(location.search);if(p.get("direct")==="1")return;var sp=p.get("showPast")==="1"?"&showPast=1":"";var t=Date.now();function early(url){var c=new AbortController(),timer=setTimeout(function(){c.abort();},15000);return fetch(url,{cache:"no-store",signal:c.signal}).then(function(r){return r.ok?r.text():null;}).catch(function(){return null;}).finally(function(){clearTimeout(timer);});}window.__kkEarlyFeed={web:early("/api/kk-data?sheet=08_Web_Ready&range=A4:K&compact=1&t="+t+sp),pkg:early("/api/kk-data?sheet=09_Web_Packages&range=A4:N&compact=1&t="+t+sp)};}catch(e){}})();</script>
@@ -248,14 +248,14 @@
     </div>
     <div class="phone-list" id="phone-list"></div>
     <details class="kk-lens-guide" id="kk-lens-guide">
-      <summary class="kk-lens-guide-summary">📸 เลือกเลนส์ยังไงให้ตรงโซน? · ดูรีวิวซูมจริง</summary>
+      <summary class="kk-lens-guide-summary" id="kk-lens-guide-summary">📸 เลือกเลนส์ยังไงให้ตรงโซน? · ดูรีวิวซูมจริง</summary>
       <div class="kk-lens-guide-body">
         <ul>
-          <li><strong>เฉพาะเครื่อง:</strong> บัตรหลุม / แถวหน้า / งาน Fanmeet ระยะใกล้</li>
-          <li><strong>+เลนส์ 200mm:</strong> โซนกลาง / อัฒจันทร์ชั้น 1–2 (Impact, Thunder Dome)</li>
-          <li><strong>+เลนส์ 400mm:</strong> บัตรดอย / สนามกีฬาใหญ่ (ราชมังฯ) ซูมหน้าเมนชัด</li>
+          <li id="kk-lens-guide-li1"><strong>เฉพาะเครื่อง:</strong> บัตรหลุม / แถวหน้า / งาน Fanmeet ระยะใกล้</li>
+          <li id="kk-lens-guide-li2"><strong>+เลนส์ 200mm:</strong> โซนกลาง / อัฒจันทร์ชั้น 1–2 (Impact, Thunder Dome)</li>
+          <li id="kk-lens-guide-li3"><strong>+เลนส์ 400mm:</strong> บัตรดอย / สนามกีฬาใหญ่ (ราชมังฯ) ซูมหน้าเมนชัด</li>
         </ul>
-        <a class="kk-lens-guide-link" href="https://x.com/KK_PhoneRental" target="_blank" rel="noopener noreferrer">ดูรีวิวและภาพซูมจริงที่ @KK_PhoneRental (#รีวิวkkphone) ↗</a>
+        <a class="kk-lens-guide-link" id="kk-lens-guide-link" href="https://x.com/KK_PhoneRental" target="_blank" rel="noopener noreferrer">ดูรีวิวและภาพซูมจริงที่ @KK_PhoneRental (#รีวิวkkphone) ↗</a>
       </div>
     </details>
     <div class="modal-footer-actions">
@@ -327,7 +327,7 @@
 </div>
 
 <script src="config.js" defer></script>
-<script src="script.js?v=first-visit-terms-20261111-phase2-ux-pro-20261216-ag21" defer></script>
+<script src="script.js?v=first-visit-terms-20261111-phase2-ux-pro-20261216-ag21-uxw3" defer></script>
 <script src="/assets/kk-booking-agreement.js?v=identity-consent-20261111" defer></script>
 </body>
 </html>

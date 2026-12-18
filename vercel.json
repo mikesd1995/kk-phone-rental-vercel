@@ -498,6 +498,18 @@
       ]
     }
   ],
+  "redirects": [
+    {
+      "source": "/en",
+      "destination": "/?lang=en",
+      "permanent": false
+    },
+    {
+      "source": "/en/",
+      "destination": "/?lang=en",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/kk-make-owner-notify",

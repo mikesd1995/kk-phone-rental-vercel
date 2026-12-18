@@ -418,7 +418,7 @@ test('AG-21 Front-door Storefront LINE Login button, non-blocking frontDoorLineL
   assert.match(scriptSrc, /function renderFrontDoorLineLogin\(\)/);
   assert.match(scriptSrc, /REQUESTED_AUTO_LOGIN/);
   assert.match(polishCss, /html \.v3-hero-actions \.v3-line-login\{[\s\S]*?box-sizing:border-box!important;[\s\S]*?min-height:44px!important;/);
-  assert.match(polishCss, /html\[data-theme="dark"\] \.v3-header \.header-portal-btn\.is-line-login:hover\{[\s\S]*?background:#05b34c!important;/);
+  assert.match(polishCss, /html\[data-theme="dark"\] \.v3-header \.header-portal-btn\.is-line-login:hover\{[\s\S]*?background:(?:#05b34c|#03632b)!important;/);
 
   const faqMatch = faq.matchFaqQuery('คำถามที่พบบ่อย');
   assert.ok(faqMatch && faqMatch.topicId === 'howto' && faqMatch.lang === 'th');

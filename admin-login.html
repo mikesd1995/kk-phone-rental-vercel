@@ -15,10 +15,13 @@
   <main>
     <form id="adminGate" novalidate>
       <div class="mark" aria-hidden="true">KK</div>
+      <h1 class="gate-title">KK Admin</h1>
+      <p class="gate-sub">กรอกรหัส PIN เพื่อเข้าสู่ระบบจัดการหลังบ้าน</p>
       <label for="pin">Admin PIN</label>
-      <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Admin PIN" maxlength="64" required />
+      <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="กรอกรหัส PIN" maxlength="64" required />
       <button id="submitBtn" type="submit">เข้าสู่ระบบ</button>
       <p id="status" role="alert" aria-live="polite"></p>
+      <a class="back-link" href="/">← กลับหน้าตารางงาน</a>
     </form>
   </main>
   <script>  (()=>{
