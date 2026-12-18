@@ -78,13 +78,34 @@ function normalizeEventFingerprint(name, dateKey) {
   return `${normalizeDateKey(dateKey) || 'nodate'}|${normName}`;
 }
 
-// Fall back to exact titles with only presentation noise removed; never infer from
+// Fall back to canonical titles with presentation/sponsor noise removed; never infer from
 // the same artist, venue or ticket page alone across different show dates.
-function scanTitleIdentity(name) {
+function normalizeScanText(name) {
   return text(name).normalize('NFKC').toLowerCase()
+    .replace(/[’‘`´]/g, "'")
+    .replace(/''/g, '"');
+}
+
+function scanTitleIdentity(name) {
+  return normalizeScanText(name)
     .replace(/\s+[—–-]\s+day\s+\d+\s*$/iu, '')
-    .replace(/\s+in bangkok\s*$/iu, '')
+    .replace(/\s+(?:live\s+)?in\s+bangkok\s*$/iu, '')
     .replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
+}
+
+function scanTitleProfile(name) {
+  const title = scanTitleIdentity(name);
+  const stripped = normalizeScanText(name)
+    .replace(/^.{2,70}?\bpresents?\s*[:\-–—]?\s*/iu, '')
+    .replace(/\s+presented\s+by\s+.+$/iu, '');
+  const m = stripped.match(/^(.+?)\s+[—–]\s+(.+)$/u);
+  const base = m ? m[1].trim() : stripped;
+  const suffix = m ? m[2].trim() : '';
+  return {
+    title,
+    core: scanTitleIdentity(base),
+    suffixNorm: scanTitleIdentity(suffix)
+  };
 }
 
 function scanSourceIdentity(value) {
@@ -94,10 +115,10 @@ function scanSourceIdentity(value) {
     const host = u.hostname.toLowerCase().replace(/^www\./, '');
     const path = u.pathname.replace(/\/+$/, '');
     if (!path) return '';
-    // Only ticket/organizer event-detail pages with ID-bearing paths, not a home
+    // Only ticket/organizer/venue event-detail pages with ID-bearing paths, not a home
     // page, artist account, generic calendar, or query-only event ID.
-    if (!/^(?:thaiticketmajor\.com|ticketmaster\.co\.th|eventpop\.me|theconcert\.com|livenationtero\.co\.th)$/.test(host)) return '';
-    if (!/^\/(?:concert|performance|sport|activity\/detail|e|(?:en\/)?event)\/.+/i.test(path)) return '';
+    if (!/^(?:thaiticketmajor\.com|ticketmaster\.co\.th|eventpop\.me|theconcert\.com|livenationtero\.co\.th|impact\.co\.th)$/.test(host)) return '';
+    if (!/^\/(?:concert|performance|sport|activity\/detail|e|(?:en\/)?event|en\/visitors\/event-calendar\/concert)\/.+/i.test(path)) return '';
     return host + path;
   } catch (_) { return ''; }
 }
@@ -121,23 +142,54 @@ function scanTitlesRelated(a, b) {
   return short.length >= 16 && long.includes(short);
 }
 
+function scanProfilesMatch(a, b) {
+  if (!a || !b) return false;
+  if (a.title && b.title && (a.title === b.title || scanTitlesRelated(a.title, b.title))) return true;
+  // Never collapse two events on the same date that carry distinct explicit subtitles after —/–.
+  if (a.suffixNorm && b.suffixNorm && a.suffixNorm !== b.suffixNorm && !scanTitlesRelated(a.suffixNorm, b.suffixNorm)) {
+    return false;
+  }
+  if (a.core && b.core && (a.core === b.core || scanTitlesRelated(a.core, b.core))) return true;
+  if (a.title && b.core && scanTitlesRelated(a.title, b.core)) return true;
+  if (a.core && b.title && scanTitlesRelated(a.core, b.title)) return true;
+  return false;
+}
+
 function scanHoldReason(item, govCtx, todayKey) {
   const dateKey = normalizeDateKey(item.event_date);
   if (!dateKey || dateKey < todayKey) return 'SCAN_DATE_PASSED';
   const ids = scanItemIdentities(item);
-  const title = scanTitleIdentity(item.event_name || item.title);
+  const profile = scanTitleProfile(item.event_name || item.title);
   const linked = ids.flatMap(key => govCtx.scanSources.get(key) || [])
-    .filter(row => scanTitlesRelated(title, row.title));
-  if (ids.some(k => govCtx.scanLocked.has(k)) || linked.some(row => row.locked)) return 'OWNER_VISIBILITY_LOCKED';
-  if (ids.some(k => govCtx.scanExisting.has(k)) || linked.length) return 'EVENT_ALREADY_CATALOGUED';
+    .filter(row => scanProfilesMatch(profile, row.profile || { title: row.title, core: row.title, suffixNorm: '' }));
+  const sameDateRows = (govCtx.scanRowsByDate && govCtx.scanRowsByDate.get(dateKey)) || [];
+  const sameDateMatches = sameDateRows.filter(row => scanProfilesMatch(profile, row.profile));
+  if (
+    ids.some(k => govCtx.scanLocked.has(k)) ||
+    linked.some(row => row.locked) ||
+    sameDateMatches.some(row => row.locked)
+  ) return 'OWNER_VISIBILITY_LOCKED';
+  if (
+    ids.some(k => govCtx.scanExisting.has(k)) ||
+    linked.length ||
+    sameDateMatches.length
+  ) return 'EVENT_ALREADY_CATALOGUED';
   return '';
 }
 
 function seenScanIdentity(registry, item, add = false) {
-  const title = scanTitleIdentity(item.event_name || item.title);
+  const dateKey = normalizeDateKey(item.event_date);
+  if (!dateKey) return false;
+  const profile = scanTitleProfile(item.event_name || item.title);
   const keys = scanItemIdentities(item);
-  const seen = keys.some(k => (registry.get(k) || []).some(t => scanTitlesRelated(t, title)));
-  if (add) for (const k of keys) registry.set(k, [...(registry.get(k) || []), title]);
+  const dateBucketKey = `date:${dateKey}`;
+  const seenByKey = keys.some(k => (registry.get(k) || []).some(entry => scanProfilesMatch(entry, profile)));
+  const seenByDate = (registry.get(dateBucketKey) || []).some(entry => scanProfilesMatch(entry, profile));
+  const seen = seenByKey || seenByDate;
+  if (add) {
+    for (const k of keys) registry.set(k, [...(registry.get(k) || []), profile]);
+    registry.set(dateBucketKey, [...(registry.get(dateBucketKey) || []), profile]);
+  }
   return seen;
 }
 
@@ -758,6 +810,7 @@ async function fetchGovernanceContext({ env = process.env, readValuesFn, readVal
   const scanExisting = new Set();
   const scanLocked = new Set();
   const scanSources = new Map();
+  const scanRowsByDate = new Map();
   const catalogVerified = ['event_id', 'event_name', 'event_date'].every(name =>
     (eventsRows[0] || []).map(v => text(v).toLowerCase()).includes(name));
   for (const r of tableToObjects(eventsRows)) {
@@ -768,12 +821,17 @@ async function fetchGovernanceContext({ env = process.env, readValuesFn, readVal
     existingAll.add(fp);
     const locked = isRowOwnerHiddenOrClosed(r);
     const sourceUrls = text(r.event_note).match(/https:\/\/[^\s<>"'|]+/gi) || [];
-    const title = scanTitleIdentity(r.event_name);
+    const profile = scanTitleProfile(r.event_name);
+    const title = profile.title;
+    const dateKey = normalizeDateKey(r.event_date);
+    if (dateKey && (profile.title || profile.core)) {
+      scanRowsByDate.set(dateKey, [...(scanRowsByDate.get(dateKey) || []), { event_id: eid, title, profile, locked }]);
+    }
     for (const key of scanIdentities(r.event_name, r.event_date, sourceUrls)) {
       if (key.includes('|source:')) {
         // Notes also cite related events. Require a related title as well as
         // the same official detail URL and date before claiming equivalence.
-        scanSources.set(key, [...(scanSources.get(key) || []), { title, locked }]);
+        scanSources.set(key, [...(scanSources.get(key) || []), { title, profile, locked }]);
       } else {
         scanExisting.add(key);
         if (locked) scanLocked.add(key);
@@ -802,6 +860,7 @@ async function fetchGovernanceContext({ env = process.env, readValuesFn, readVal
     scanExisting,
     scanLocked,
     scanSources,
+    scanRowsByDate,
     catalogVerified,
     bookingsVerified,
     ownerLocked,
@@ -1865,7 +1924,16 @@ async function handleTelegramUpdate(update, options = {}) {
     }
     if (data === 'menu:queue') {
       const scheduled = await store.listQueue({ kind: 'promo_x', status: 'scheduled', limit: 10 });
-      const pendingScans = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 10 });
+      const rawPendingScans = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 100 });
+      let pendingScans = rawPendingScans;
+      try {
+        const govCtx = await fetchGovernanceContext({ env, readValuesFn: options.readValuesFn, readValuesBatchFn: options.readValuesBatchFn });
+        if (govCtx && govCtx.catalogVerified) {
+          pendingScans = uniquePendingScans(rawPendingScans, govCtx, bangkokDateKey(now, 0));
+        }
+      } catch (_) {
+        // Keep raw pending list if catalog lookup is transiently unavailable.
+      }
       const pauseState = await checkSystemPaused(store);
       const lines = ['📅 สรุปคิว KK Growth Studio'];
       if (pauseState.paused) lines.push('⏸️ สถานะปัจจุบัน: PAUSED (หยุดส่งออกอัตโนมัติชั่วคราว)');
@@ -1877,7 +1945,7 @@ async function handleTelegramUpdate(update, options = {}) {
       });
       lines.push(`\n🔍 งานใหม่รออนุมัติขึ้นเว็บ (${pendingScans.length} งาน):`);
       if (!pendingScans.length) lines.push('• ไม่มีงานค้างรออนุมัติ');
-      pendingScans.forEach((c, i) => lines.push(`${i + 1}. ${formatDateDisplay(c.event_date)} · ${clip(c.event_name, 40)}`));
+      pendingScans.slice(0, 10).forEach((c, i) => lines.push(`${i + 1}. ${formatDateDisplay(c.event_date)} · ${clip(c.event_name, 40)}`));
       await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
       return { ok: true, action: 'menu:queue' };
     }
@@ -2659,7 +2727,16 @@ async function handleTelegramUpdate(update, options = {}) {
   }
   if (cmd === '/queue' || cmd === '/approvals' || nlIntent === 'queue') {
     const scheduled = await store.listQueue({ kind: 'promo_x', status: 'scheduled', limit: 10 });
-    const pendingScans = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 10 });
+    const rawPendingScans = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 100 });
+    let pendingScans = rawPendingScans;
+    try {
+      const govCtx = await fetchGovernanceContext({ env, readValuesFn: options.readValuesFn, readValuesBatchFn: options.readValuesBatchFn });
+      if (govCtx && govCtx.catalogVerified) {
+        pendingScans = uniquePendingScans(rawPendingScans, govCtx, bangkokDateKey(now, 0));
+      }
+    } catch (_) {
+      // Keep raw pending list if catalog lookup is transiently unavailable.
+    }
     const pauseState = await checkSystemPaused(store);
     await tg.sendMessage(
       chatId,
@@ -2742,9 +2819,14 @@ async function handleCronTask(payload = {}, options = {}) {
 
     // Phase 1: Durable Candidate Persistence (zero dependency on Telegram availability)
     const persistedNew = [];
-    const pending = await store.listQueue({ kind: 'scan_event', status: 'pending', limit: 100 });
-    const pendingIdentities = new Map();
-    pending.forEach(item => seenScanIdentity(pendingIdentities, item, true));
+    const [pending, recentAllScans] = await Promise.all([
+      store.listQueue({ kind: 'scan_event', status: 'pending', limit: 100 }),
+      store.listQueue({ kind: 'scan_event', limit: 100 }).catch(() => [])
+    ]);
+    const knownIdentities = new Map();
+    const historyRows = [...pending, ...(Array.isArray(recentAllScans) ? recentAllScans : [])]
+      .filter(row => row && ['pending', 'published', 'skipped'].includes(text(row.status)));
+    historyRows.forEach(item => seenScanIdentity(knownIdentities, item, true));
     let skippedOwnerLocked = 0;
     for (const raw of incoming) {
       if (persistedNew.length >= 10) break;
@@ -2758,7 +2840,7 @@ async function handleCronTask(payload = {}, options = {}) {
         continue;
       }
       if (govCtx.existingAll.has(fp) || hold) continue;
-      if (seenScanIdentity(pendingIdentities, raw)) continue;
+      if (seenScanIdentity(knownIdentities, raw)) continue;
 
       const identity = scanTitleIdentity(name);
       if (!identity) continue;
@@ -2795,7 +2877,22 @@ async function handleCronTask(payload = {}, options = {}) {
       });
       if (item) {
         persistedNew.push(item);
-        seenScanIdentity(pendingIdentities, raw, true);
+        seenScanIdentity(knownIdentities, raw, true);
+      }
+    }
+
+    // Reconcile idle obsolete / duplicate-alias pending rows so they never pile up or confuse /queue.
+    const byId = new Map([...pending, ...persistedNew].map(item => [item.id, item]));
+    const eligible = uniquePendingScans([...byId.values()], govCtx, todayKey);
+    const eligibleIds = new Set(eligible.map(item => item.id));
+    let reconciledObsolete = 0;
+    if (typeof store.skipScanIfIdle === 'function') {
+      for (const row of byId.values()) {
+        if (eligibleIds.has(row.id)) continue;
+        if (row.meta?.scan_delivery_attempt || row.meta?.executing_lock) continue;
+        const reason = scanHoldReason(row, govCtx, todayKey) || 'DUPLICATE_SCAN_ALIAS';
+        const skipped = await store.skipScanIfIdle(row, 'AUTO_RECONCILED_OBSOLETE_SCAN', reason).catch(() => null);
+        if (skipped) reconciledObsolete++;
       }
     }
 
@@ -2807,14 +2904,13 @@ async function handleCronTask(payload = {}, options = {}) {
         received: incoming.length,
         persisted: persistedNew.length,
         skipped_owner_locked: skippedOwnerLocked,
+        reconciled_obsolete: reconciledObsolete,
         sent: 0,
         items: []
       };
     }
 
     // Phase 2: Telegram Delivery (newly persisted + retry previously unsent pending candidates, bounded to 5)
-    const byId = new Map([...pending, ...persistedNew].map(item => [item.id, item]));
-    const eligible = uniquePendingScans([...byId.values()], govCtx, todayKey);
     const toDeliver = eligible
       .filter(item => !item.telegram_message_id && !item.meta?.scan_delivery_attempt)
       .sort((a, b) => text(a.created_at).localeCompare(text(b.created_at)))
@@ -2849,6 +2945,7 @@ async function handleCronTask(payload = {}, options = {}) {
       received: incoming.length,
       persisted: persistedNew.length,
       skipped_owner_locked: skippedOwnerLocked,
+      reconciled_obsolete: reconciledObsolete,
       sent: sentItems.length,
       delivery_errors: deliveryErrors.length,
       items: sentItems

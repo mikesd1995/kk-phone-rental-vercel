@@ -2106,3 +2106,122 @@ test('only the canonical delivered alias can approve the same show round', async
   assert.equal(r.action, 's:duplicate_alias_card');
   assert.equal(older.status, 'pending');
 });
+
+test('TTM scanner ignores Pre-sale / Public Sale dates, preserves <...> titles, and expands Thai multi-day lists', () => {
+  const html = [
+    '<div class="event-item"><a class="box-img" href="/concert/minami.html"><img src="https://www.thaiticketmajor.com/img/minami.jpg"></a>',
+    '<a class="title" href="/concert/minami.html">Minami &#39;&#39;Timesick Traveler 2027&#39;&#39; Asia Tour in Bangkok</a>',
+    '<span class="datetime"><span class="txt-label ">Public Sale</span><span>20 ธ.ค. 2569, 11:00 น.</span></span>',
+    '<span class="datetime"><span class="txt-label">วันแสดง</span><span>7 มี.ค. 2570</span></span>',
+    '<a class="venue">SiamPic Hall</a></div>',
+
+    '<div class="event-item"><a class="box-img" href="/concert/saleonly.html"><img src="https://www.thaiticketmajor.com/img/sale.jpg"></a>',
+    '<a class="title" href="/concert/saleonly.html">Sale Date Only Event</a>',
+    '<span class="datetime"><span class="txt-label txt-bg-red">Pre-sale</span><span>21 ธ.ค. 2569, 10:00 น.</span></span>',
+    '<a class="venue">IMPACT Arena</a></div>',
+
+    '<div class="event-item"><a class="box-img" href="https://ticketmaster.co.th/activity/detail/27th_skz"><img src="https://www.thaiticketmajor.com/img/skz.jpg"></a>',
+    '<a class="title" href="https://ticketmaster.co.th/activity/detail/27th_skz">STRAY KIDS WORLD TOUR &lt;RUN IT BANGKOK&gt;</a>',
+    '<span class="datetime"><span>16 ม.ค. 2570 - 17 ม.ค. 2570</span></span>',
+    '<a class="venue">IMPACT Arena</a></div>',
+
+    '<div class="event-item"><a class="box-img" href="/concert/jasper.html"><img src="https://www.thaiticketmajor.com/img/jasper.jpg"></a>',
+    '<a class="title" href="/concert/jasper.html">JASP.ER TEMPTATION CONCERT</a>',
+    '<span class="datetime"><span>วันศุกร์ที่ 18 วันเสาร์ที่ 19 และ วันอาทิตย์ที่ 20 ธันวาคม 2569</span></span>',
+    '<a class="venue">IMPACT Arena</a></div>'
+  ].join('\n');
+
+  const rows = EventScanner.parseThaiTicketMajorHtml(html, 'ThaiTicketMajor Concert', new Date('2026-12-18T05:00:00Z'));
+  // Minami must emit ONLY 2027-03-07 (never 2026-12-20 Public Sale)
+  const minamiDates = rows.filter(r => /minami/i.test(r.event_name)).map(r => r.event_date);
+  assert.deepEqual(minamiDates, ['2027-03-07']);
+  // Sale-date-only card must be skipped completely
+  assert.equal(rows.some(r => /sale date only/i.test(r.event_name)), false);
+  // Entity-encoded <RUN IT BANGKOK> must be preserved intact
+  const skz = rows.filter(r => /stray kids/i.test(r.event_name));
+  assert.deepEqual(skz.map(r => r.event_date), ['2027-01-16', '2027-01-17']);
+  assert.equal(skz[0].event_name, 'STRAY KIDS WORLD TOUR <RUN IT BANGKOK>');
+  // Thai multi-day list must expand all 3 days
+  const jasperDates = rows.filter(r => /jasp\.er/i.test(r.event_name)).map(r => r.event_date);
+  assert.deepEqual(jasperDates, ['2026-12-18', '2026-12-19', '2026-12-20']);
+});
+
+test('scan_events blocks same-date storefront duplicates across sponsor prefixes, lineup suffixes, and subtitles without collapsing distinct sub-events', async () => {
+  const store = makeMemoryStore(), tg = makeFakeTg();
+  const header = ['event_id', 'event_name', 'event_date', 'venue', 'poster_image_url', 'event_status', 'active_on_web', 'event_note', 'data_health'];
+  const liveRows = [
+    header,
+    ['EVT-BODY-1', 'BODYSLAMFEST รักครึ่งนึง อดทนครึ่งนึง Live in ราชมังคลากีฬาสถาน', '13/02/2027', 'ราชมังคลากีฬาสถาน', '', 'open', 'TRUE', '', 'OK'],
+    ['EVT-MAT-1', 'matsuri ’27: Japanese Music Experience BANGKOK — AiNA THE END × LiSA × milet', '13/02/2027', 'UOB LIVE', '', 'open', 'TRUE', '', 'OK'],
+    ['EVT-SKZ-1', 'STRAY KIDS WORLD TOUR <RUN IT BANGKOK>', '16/01/2027', 'IMPACT Arena', '', 'open', 'TRUE', '', 'OK'],
+    ['EVT-SUB-1', 'BeOnCloud Party 2026 — MAIN EVENT', '26/12/2026', 'IMPACT Arena', '', 'open', 'TRUE', '', 'OK']
+  ];
+  const candidates = [
+    { event_name: 'Chang Music Connection presents BODYSLAMFEST รักครึ่งนึง อดทนครึ่งนึง Live in ราชมังคลากีฬาสถาน', event_date: '2027-02-13', venue: 'ราชมังคลากีฬาสถาน' },
+    { event_name: "matsuri'27: Japanese Music Experience BANGKOK", event_date: '2027-02-13', venue: 'UOB LIVE' },
+    { event_name: 'STRAY KIDS WORLD TOUR', event_date: '2027-01-16', venue: 'IMPACT Arena' },
+    // Distinct sub-event on same date with explicit different subtitle MUST NOT be falsely suppressed
+    { event_name: 'BeOnCloud Party 2026 — BENEFIT DAY', event_date: '2026-12-26', venue: 'IMPACT Arena' }
+  ];
+  const r = await GrowthBot.handleCronTask({ task: 'scan_events', candidates }, {
+    env: { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, store, tg, now: NOW_BKK,
+    readValuesBatchFn: async () => [liveRows, [['booking_id', 'booking_status', 'event_id']]],
+    loadPosterBufferFn: async () => null
+  });
+  assert.equal(r.persisted, 1);
+  assert.deepEqual(r.items.map(x => x.event_name), ['BeOnCloud Party 2026 — BENEFIT DAY']);
+});
+
+test('scan_events dedupes same-date title aliases across skipped/published history, reconciles obsolete pending rows, and /queue hides catalogued scans', async () => {
+  const store = makeMemoryStore(), tg = makeFakeTg();
+  store.skipScanIfIdle = async (item, _ev, reason) => {
+    if (item.status !== 'pending' || item.meta?.scan_delivery_attempt || item.meta?.executing_lock) return null;
+    item.status = 'skipped';
+    item.error_message = reason || null;
+    return item;
+  };
+  // Previously skipped by owner under slightly different title (no shared URL)
+  await store.upsertItem({
+    kind: 'scan_event', status: 'skipped', dedup_key: 'scan:prev-skip',
+    event_name: 'FUJII KAZE PREMA WORLD TOUR', event_date: '2026-12-26',
+    meta: { source_url: 'https://www.impact.co.th/en/visitors/event-calendar/concert/fujii-kaze' }
+  });
+  // Obsolete pending row that is now already on 01_Events
+  const stalePending = await store.upsertItem({
+    kind: 'scan_event', status: 'pending', dedup_key: 'scan:stale-live',
+    event_name: 'BODYSLAMFEST รักครึ่งนึง อดทนครึ่งนึง Live in ราชมังคลากีฬาสถาน', event_date: '2027-02-13'
+  });
+  // Two same-date aliases with different titles & different sources -> must send ONLY 1 card
+  const candidates = [
+    { event_name: 'Sponsor Presents FUJII KAZE PREMA WORLD TOUR in Bangkok', event_date: '2026-12-26', source_url: 'https://www.thaiticketmajor.com/concert/fujii.html' },
+    { event_name: 'BRAND NEW ARTIST WORLD TOUR', event_date: '2027-01-20', source_url: 'https://www.impact.co.th/en/visitors/event-calendar/concert/brand-new' },
+    { event_name: 'Sponsor Presents BRAND NEW ARTIST WORLD TOUR in Bangkok', event_date: '2027-01-20', source_url: 'https://www.thaiticketmajor.com/concert/brand-new.html' }
+  ];
+  const liveRows = [
+    ['event_id', 'event_name', 'event_date', 'active_on_web'],
+    ['EVT-BODY-1', 'BODYSLAMFEST รักครึ่งนึง อดทนครึ่งนึง Live in ราชมังคลากีฬาสถาน', '13/02/2027', 'TRUE']
+  ];
+  const r = await GrowthBot.handleCronTask({ task: 'scan_events', candidates }, {
+    env: { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, store, tg, now: NOW_BKK,
+    readValuesBatchFn: async () => [liveRows, [['booking_id', 'booking_status', 'event_id']]],
+    loadPosterBufferFn: async () => null
+  });
+  // Previously skipped Fujii Kaze variant must NOT re-queue; only 1 of the 2 Brand New aliases persists & sends
+  assert.equal(r.persisted, 1);
+  assert.equal(r.sent, 1);
+  assert.equal(r.reconciled_obsolete, 1);
+  assert.equal(stalePending.status, 'skipped');
+
+  // Verify /queue also filters against live catalog
+  await store.upsertItem({
+    kind: 'scan_event', status: 'pending', dedup_key: 'scan:already-live-2',
+    event_name: 'Chang Music Connection presents BODYSLAMFEST รักครึ่งนึง อดทนครึ่งนึง Live in ราชมังคลากีฬาสถาน',
+    event_date: '2027-02-13'
+  });
+  tg.log.length = 0;
+  await GrowthBot.handleTelegramUpdate({ message: { chat: { id: OWNER_CHAT }, text: '/queue' } }, {
+    env: { KK_OWNER_TELEGRAM_CHAT_ID: OWNER_CHAT }, store, tg, now: NOW_BKK,
+    readValuesBatchFn: async () => [liveRows, [['booking_id', 'booking_status', 'event_id']]]
+  });
+  assert.match(tg.log[0].text, /งานใหม่รออนุมัติขึ้นเว็บ: 1 งาน/);
+});

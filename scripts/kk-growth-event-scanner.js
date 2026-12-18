@@ -93,13 +93,14 @@ function text(v) {
 
 function decodeHtml(s) {
   return text(s)
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/?[a-z][a-z0-9]*(?:\s+[^>]*)?\/?>/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+    .replace(/&#39;|&apos;/gi, "'")
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&nbsp;/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -229,6 +230,26 @@ function parseSingleThaiOrEnDate(str) {
 function parseEventDates(datetimeRaw) {
   const clean = decodeHtml(datetimeRaw);
   if (!clean) return [];
+  // Never treat ticket on-sale / pre-sale dates as concert show dates.
+  if (/^(?:pre[\s-]*sale|public\s*sale|on[\s-]*sale|live\s+nation\s+tero\s+presale|membership\s*\([^)]*\)\s*pre[\s-]*sale|เปิดจำหน่าย|จำหน่ายบัตร)\b/i.test(clean)) {
+    return [];
+  }
+
+  // Thai multi-day list in same month: "วันศุกร์ที่ 18 วันเสาร์ที่ 19 และ วันอาทิตย์ที่ 20 ธันวาคม 2569"
+  const thaiTailMatch = clean.match(/(\d{1,2})\s+([\u0E00-\u0E7F.]+)\s+(\d{4})\s*$/u);
+  if (thaiTailMatch && !/[-–]/.test(clean)) {
+    const tailMonth = THAI_MONTHS[thaiTailMatch[2].trim()];
+    let tailYear = Number(thaiTailMatch[3]);
+    if (tailYear > 2400) tailYear -= 543;
+    if (tailMonth) {
+      const prefix = clean.slice(0, clean.length - thaiTailMatch[0].length);
+      const dayMatches = [...prefix.matchAll(/(?:ที่|,|และ|\s|^)(\d{1,2})(?=\s|$|,)/g)].map(m => Number(m[1]));
+      const allDays = [...new Set([...dayMatches, Number(thaiTailMatch[1])])].filter(d => isValidGregorianDate(tailYear, tailMonth, d)).sort((a, b) => a - b);
+      if (allDays.length >= 2 && allDays.length <= 4) {
+        return allDays.map(d => `${String(tailYear).padStart(4, '0')}-${String(tailMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+      }
+    }
+  }
 
   // Compact same-month day range: "18-20 December 2026" or "07-08 พฤศจิกายน 2569"
   const sameMonthMatch = clean.match(/^(\d{1,2})\s*[-–]\s*(\d{1,2})\s+([A-Za-z\u0E00-\u0E7F.]+)\s+(\d{4})$/u);
@@ -271,6 +292,68 @@ function parseEventDates(datetimeRaw) {
   return [start];
 }
 
+// Walk balanced <span>...</span> blocks for every <span class="datetime"> inside a TTM card
+// so Coming Soon cards with [Pre-sale / Public Sale] + [วันแสดง] never leak sale dates as show dates.
+function extractBalancedDatetimeSpans(block) {
+  const src = String(block || '');
+  const results = [];
+  const openRe = /<span\b[^>]*class="[^"]*\bdatetime\b[^"]*"[^>]*>/gi;
+  let m;
+  while ((m = openRe.exec(src)) !== null) {
+    const contentStart = m.index + m[0].length;
+    const tagRe = /<\/?span\b[^>]*>/gi;
+    tagRe.lastIndex = contentStart;
+    let depth = 1;
+    let tm;
+    let endIdx = -1;
+    while ((tm = tagRe.exec(src)) !== null) {
+      if (tm[0].startsWith('</')) {
+        depth -= 1;
+        if (depth === 0) {
+          endIdx = tm.index;
+          break;
+        }
+      } else {
+        depth += 1;
+      }
+    }
+    if (endIdx >= contentStart) {
+      results.push(src.slice(contentStart, endIdx));
+      openRe.lastIndex = endIdx + 7;
+    }
+  }
+  return results;
+}
+
+function extractTtmShowDates(block) {
+  const spans = extractBalancedDatetimeSpans(block);
+  const showDates = [];
+  const unlabeledDates = [];
+  let sawSaleBlock = false;
+  for (const inner of spans) {
+    const labelMatch = inner.match(/<span\b[^>]*class="[^"]*\btxt-label\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
+    if (labelMatch) {
+      const label = decodeHtml(labelMatch[1]).toLowerCase();
+      const restHtml = inner.replace(labelMatch[0], ' ');
+      if (/วันแสดง|show\s*date|event\s*date|performance\s*date/i.test(label)) {
+        showDates.push(...parseEventDates(restHtml));
+      } else if (/pre[\s-]*sale|public\s*sale|on[\s-]*sale|sale|เปิดจำหน่าย|จำหน่ายบัตร|early\s*bird/i.test(label)) {
+        sawSaleBlock = true;
+      }
+      continue;
+    }
+    const decoded = decodeHtml(inner);
+    if (/(?:pre[\s-]*sale|public\s*sale|on[\s-]*sale|เปิดจำหน่าย|จำหน่ายบัตร)\s*[:：]?/i.test(decoded)) {
+      sawSaleBlock = true;
+      continue;
+    }
+    unlabeledDates.push(...parseEventDates(inner));
+  }
+  if (showDates.length) return [...new Set(showDates)];
+  if (sawSaleBlock) return [];
+  return [...new Set(unlabeledDates)];
+}
+
 function parseThaiTicketMajorHtml(html, sourceName = 'ThaiTicketMajor', now = new Date()) {
   const today = bangkokDateKey(now, 0);
   const maxDate = bangkokDateKey(now, 210);
@@ -278,7 +361,7 @@ function parseThaiTicketMajorHtml(html, sourceName = 'ThaiTicketMajor', now = ne
   const out = [];
 
   for (const chunk of chunks) {
-    const block = chunk.slice(0, 2600);
+    const block = chunk.slice(0, 3200);
     const titleMatch = block.match(/<a\s+class="title"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
     if (!titleMatch) continue;
     const sourceUrl = safeHttps(titleMatch[1], TTM_ORIGIN);
@@ -288,9 +371,7 @@ function parseThaiTicketMajorHtml(html, sourceName = 'ThaiTicketMajor', now = ne
     const imgMatch = block.match(/<a\s+class="box-img"[\s\S]*?<img[^>]+(?:data-src|src)="([^"]+)"/i);
     const posterUrl = imgMatch ? safeHttps(imgMatch[1], TTM_ORIGIN) : '';
 
-    const dtMatch = block.match(/<span\s+class="datetime"[^>]*>([\s\S]*?)<\/span>\s*<\/span>/i) ||
-      block.match(/<span\s+class="datetime"[^>]*>([\s\S]*?)<\/span>/i);
-    const dates = dtMatch ? parseEventDates(dtMatch[1]) : [];
+    const dates = extractTtmShowDates(block);
     if (!dates.length) continue;
 
     const venueMatch = block.match(/<a\s+class="venue"[^>]*>([\s\S]*?)<\/a>/i);
@@ -491,6 +572,40 @@ async function scanImpactConcertMarkdown({ fetchImpl = fetch, now = new Date(), 
   return all;
 }
 
+function normalizeScannerTitle(name) {
+  return text(name).normalize('NFKC').toLowerCase()
+    .replace(/[’‘`´]/g, "'")
+    .replace(/''/g, '"')
+    .replace(/^.{2,70}?\bpresents?\s*[:\-–—]?\s*/iu, '')
+    .replace(/\s+presented\s+by\s+.+$/iu, '')
+    .replace(/\s+[—–-]\s+day\s+\d+\s*$/iu, '')
+    .replace(/\s+(?:live\s+)?in\s+bangkok\s*$/iu, '')
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
+}
+
+function canonicalScannerUrl(value) {
+  try {
+    const u = new URL(text(value));
+    if (u.protocol !== 'https:') return '';
+    return `${u.hostname.toLowerCase().replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}`;
+  } catch (_) {
+    return '';
+  }
+}
+
+function sameScannerCandidate(a, b) {
+  if (!a || !b || a.event_date !== b.event_date) return false;
+  const ua = canonicalScannerUrl(a.source_url);
+  const ub = canonicalScannerUrl(b.source_url);
+  if (ua && ub && ua === ub) return true;
+  const ta = normalizeScannerTitle(a.event_name);
+  const tb = normalizeScannerTitle(b.event_name);
+  if (!ta || !tb) return false;
+  if (ta === tb) return true;
+  const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+  return short.length >= 16 && long.includes(short);
+}
+
 async function scanWithManifest({ fetchImpl = fetch, now = new Date() } = {}) {
   const sourceStats = [];
   const [ttm, impact, liveNation] = await Promise.all([
@@ -498,12 +613,15 @@ async function scanWithManifest({ fetchImpl = fetch, now = new Date() } = {}) {
     scanImpactConcertMarkdown({ fetchImpl, now, sourceStats }),
     scanLiveNationBangkok({ fetchImpl, now, sourceStats })
   ]);
-  const seen = new Set();
   const deduped = [];
   for (const item of [...ttm, ...impact, ...liveNation]) {
-    const key = `${item.event_date}|${item.event_name.toLowerCase().replace(/[^a-z0-9\u0E00-\u0E7F]+/g, '')}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const existingIdx = deduped.findIndex(prev => sameScannerCandidate(prev, item));
+    if (existingIdx >= 0) {
+      const prev = deduped[existingIdx];
+      // Prefer candidate that carries a poster_url if the previous one lacked one.
+      if (!prev.poster_url && item.poster_url) deduped[existingIdx] = item;
+      continue;
+    }
     deduped.push(item);
   }
   deduped.sort((a, b) => a.event_date.localeCompare(b.event_date) || a.event_name.localeCompare(b.event_name));
@@ -588,6 +706,7 @@ module.exports = {
   recommendPackagePricing,
   parseSingleThaiOrEnDate,
   parseEventDates,
+  extractTtmShowDates,
   parseThaiTicketMajorHtml,
   parseImpactConcertMarkdown,
   scanThaiTicketMajor,
