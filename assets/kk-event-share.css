@@ -1,38 +1,42 @@
 :root{
   color-scheme:light dark;
-  --bg:#f4f6f9;
+  --bg:#f6f5f1;
   --surface:#ffffff;
-  --ink:#0f172a;
-  --muted:#475569;
-  --line:#dbe4f0;
-  --accent:#1d4ed8;
+  --ink:#0d0f14;
+  --muted:#525866;
+  --line:rgba(13,15,20,.095);
+  --accent:#7c5e2a;
+  --cta-bg:#0d0f14;
+  --cta-ink:#ffffff;
   --cta:#047835;
   --cta-hover:#03632b;
-  --ok-bg:#dcfce7;
-  --ok-ink:#14532d;
-  --warn-bg:#fef3c7;
-  --warn-ink:#92400e;
-  --pill-bg:#eef4ff;
-  --pill-ink:#1e3a8a;
-  --shadow:0 20px 44px -18px rgba(15,23,42,.16);
+  --ok-bg:rgba(4,120,53,.11);
+  --ok-ink:#046c30;
+  --warn-bg:rgba(180,120,20,.12);
+  --warn-ink:#7c5412;
+  --pill-bg:rgba(124,94,42,.10);
+  --pill-ink:#6b4e1e;
+  --shadow:0 24px 60px -26px rgba(13,15,20,.16);
 }
 @media(prefers-color-scheme:dark){
   :root{
-    --bg:#071426;
-    --surface:#0f2138;
-    --ink:#f1f5f9;
-    --muted:#94a3b8;
-    --line:#243b5a;
-    --accent:#60a5fa;
+    --bg:#07080a;
+    --surface:#101217;
+    --ink:#f5f5f3;
+    --muted:#a0a7b5;
+    --line:rgba(255,255,255,.095);
+    --accent:#dec392;
+    --cta-bg:#f5f5f3;
+    --cta-ink:#080a0d;
     --cta:#047835;
     --cta-hover:#03632b;
-    --ok-bg:rgba(16,185,129,.2);
-    --ok-ink:#86efac;
-    --warn-bg:rgba(245,158,11,.2);
-    --warn-ink:#fde68a;
-    --pill-bg:rgba(59,130,246,.18);
-    --pill-ink:#bfdbfe;
-    --shadow:0 24px 52px -18px rgba(2,6,23,.65);
+    --ok-bg:rgba(94,232,154,.13);
+    --ok-ink:#5ee89a;
+    --warn-bg:rgba(222,195,146,.16);
+    --warn-ink:#f2d8a7;
+    --pill-bg:rgba(222,195,146,.13);
+    --pill-ink:#e6cd9d;
+    --shadow:0 28px 72px -28px rgba(0,0,0,.86);
   }
 }
 *{box-sizing:border-box}
@@ -74,8 +78,8 @@ body{
   width:30px;
   height:30px;
   border-radius:9px;
-  background:var(--accent);
-  color:#ffffff;
+  background:var(--cta-bg);
+  color:var(--cta-ink);
   display:grid;
   place-items:center;
   font-size:12.5px;
@@ -145,7 +149,7 @@ body{
   justify-content:center;
   min-height:48px;
   padding:12px 18px;
-  border-radius:14px;
+  border-radius:999px;
   background:var(--cta);
   color:#ffffff;
   font-size:15.5px;

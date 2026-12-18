@@ -1,40 +1,44 @@
 :root {
-  --p-bg: #f4f6f8;
+  --p-bg: #f6f5f1;
   --p-surface: #ffffff;
-  --p-soft: #eef3f9;
-  --p-ink: #0f172a;
-  --p-muted: #475569;
-  --p-line: #d6e0ec;
-  --p-accent: #1d4ed8;
-  --p-accent-soft: #dbeafe;
+  --p-soft: #ecebe6;
+  --p-ink: #0d0f14;
+  --p-muted: #525866;
+  --p-line: rgba(13, 15, 20, 0.095);
+  --p-accent: #7c5e2a;
+  --p-accent-soft: rgba(124, 94, 42, 0.11);
+  --p-cta-bg: #0d0f14;
+  --p-cta-ink: #ffffff;
   --p-line-green: #047835;
   --p-line-green-hover: #03632b;
-  --p-ok-bg: #dcfce7;
-  --p-ok-ink: #166534;
-  --p-warn-bg: #fef3c7;
-  --p-warn-ink: #92400e;
-  --p-err-bg: #fee2e2;
+  --p-ok-bg: rgba(4, 120, 53, 0.11);
+  --p-ok-ink: #046c30;
+  --p-warn-bg: rgba(180, 120, 20, 0.12);
+  --p-warn-ink: #7c5412;
+  --p-err-bg: rgba(185, 28, 28, 0.1);
   --p-err-ink: #991b1b;
-  --p-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
+  --p-shadow: 0 18px 44px -26px rgba(13, 15, 20, 0.14);
   color-scheme: light;
 }
 
 html[data-theme="dark"] {
-  --p-bg: #071426;
-  --p-surface: #0f2138;
-  --p-soft: #152b47;
-  --p-ink: #f1f5f9;
-  --p-muted: #b6c6da;
-  --p-line: #243e61;
-  --p-accent: #60a5fa;
-  --p-accent-soft: #173052;
-  --p-ok-bg: #113122;
-  --p-ok-ink: #86efac;
-  --p-warn-bg: #33260c;
-  --p-warn-ink: #fde68a;
-  --p-err-bg: #3a161a;
+  --p-bg: #07080a;
+  --p-surface: #101217;
+  --p-soft: #161922;
+  --p-ink: #f5f5f3;
+  --p-muted: #a0a7b5;
+  --p-line: rgba(255, 255, 255, 0.09);
+  --p-accent: #dec392;
+  --p-accent-soft: rgba(222, 195, 146, 0.13);
+  --p-cta-bg: #f5f5f3;
+  --p-cta-ink: #080a0d;
+  --p-ok-bg: rgba(94, 232, 154, 0.13);
+  --p-ok-ink: #5ee89a;
+  --p-warn-bg: rgba(222, 195, 146, 0.16);
+  --p-warn-ink: #f2d8a7;
+  --p-err-bg: rgba(248, 113, 113, 0.14);
   --p-err-ink: #fca5a5;
-  --p-shadow: 0 12px 32px rgba(2, 6, 23, 0.35);
+  --p-shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.8);
   color-scheme: dark;
 }
 
@@ -835,4 +839,77 @@ html[data-theme="dark"] .portal-btn.danger-ghost {
   .portal-kpis { grid-template-columns: 1fr; }
   .portal-benefits-grid { grid-template-columns: 1fr; }
   .portal-actions .portal-btn { width: 100%; }
+}
+
+/* ==========================================================================
+   Wave 6 — Unified Nocturne Obsidian & Gallery Alabaster Portal Polish
+   Matches storefront typography (Plus Jakarta Sans + IBM Plex Sans Thai),
+   champagne-titanium accents, porcelain/obsidian CTAs & hairline cards.
+   ========================================================================== */
+body {
+  font-family: "IBM Plex Sans Thai", "Plus Jakarta Sans", "Noto Sans Thai", -apple-system, BlinkMacSystemFont, sans-serif;
+  background-image: radial-gradient(900px 420px at 80% -8%, rgba(196, 174, 132, 0.13), transparent 62%);
+  background-repeat: no-repeat;
+}
+html[data-theme="dark"] body {
+  background-image: radial-gradient(900px 440px at 78% -10%, rgba(222, 195, 146, 0.075), transparent 60%);
+}
+.portal-brand-mark {
+  background: var(--p-cta-bg);
+  color: var(--p-cta-ink);
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-weight: 800;
+  border-radius: 10px;
+}
+.portal-brand-copy strong,
+.portal-hero h1,
+.portal-card h2,
+.portal-kpi strong {
+  font-family: "Plus Jakarta Sans", "IBM Plex Sans Thai", "Noto Sans Thai", sans-serif;
+  letter-spacing: -0.025em;
+}
+.portal-kpi strong,
+.booking-id-text,
+.portal-callout code {
+  font-variant-numeric: tabular-nums;
+}
+.portal-eyebrow {
+  color: var(--p-accent);
+  letter-spacing: 0.12em;
+}
+.portal-card {
+  border-radius: 22px;
+  border: 1px solid var(--p-line);
+}
+.portal-ghost-btn,
+.portal-icon-btn,
+.portal-lang-switch,
+.portal-tab {
+  border-radius: 999px;
+}
+.portal-lang-btn.active,
+.portal-tab.active,
+.portal-btn.primary {
+  background: var(--p-cta-bg);
+  color: var(--p-cta-ink);
+  border-color: var(--p-cta-bg);
+}
+.portal-btn {
+  border-radius: 999px;
+}
+.portal-btn.line {
+  background: var(--p-line-green);
+  color: #ffffff;
+}
+.portal-btn.line:hover {
+  background: var(--p-line-green-hover);
+}
+.portal-input:focus,
+.portal-ghost-btn:focus-visible,
+.portal-icon-btn:focus-visible,
+.portal-lang-btn:focus-visible,
+.portal-btn:focus-visible,
+.portal-tab:focus-visible {
+  outline: 2px solid var(--p-accent);
+  outline-offset: 2px;
 }

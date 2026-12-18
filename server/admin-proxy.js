@@ -362,6 +362,35 @@ module.exports = async function handler(req, res) {
       return json(res, health.ok ? 200 : 200, health);
     }
 
+    if (req.method === "POST" && payload.action === "mirrorExternalPoster") {
+      const eventId = String(payload.event_id || "").trim();
+      const rawPosterUrl = String(payload.poster_url || "").trim();
+      if (!eventId || !/^https:\/\//i.test(rawPosterUrl)) {
+        return json(res, 400, { ok: false, error: "event_id และ poster_url (https://) จำเป็นสำหรับการย้ายโปสเตอร์เข้า Drive" });
+      }
+      const TelegramGrowthBot = require("./kk-telegram-growth-bot.js");
+      const mirrored = await TelegramGrowthBot.mirrorPosterToDriveViaGas({
+        posterUrl: rawPosterUrl,
+        eventName: String(payload.event_name || eventId).trim(),
+        eventDate: String(payload.event_date || "").trim()
+      }, { env: process.env, fetchImpl: global.fetch });
+      if (!mirrored || !mirrored.ok || !mirrored.poster_url) {
+        return json(res, 502, {
+          ok: false,
+          error: "ไม่สามารถดูดรูปและอัปโหลดเข้า Google Drive ได้: " + String(mirrored && mirrored.reason || "MIRROR_FAILED"),
+          error_code: "POSTER_MIRROR_FAILED",
+          skipped: Boolean(mirrored && mirrored.skipped),
+          reason: String(mirrored && mirrored.reason || "MIRROR_FAILED")
+        });
+      }
+      payload = {
+        action: "updateEvent",
+        event_id: eventId,
+        poster_url: mirrored.poster_url,
+        request_id: String(payload.request_id || "")
+      };
+    }
+
     if (req.method === "POST" && DirectWriterPhase1.SUPPORTED_ACTIONS.includes(String(payload.action || ""))) {
       let directResult;
       try {

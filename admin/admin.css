@@ -687,3 +687,15 @@ tr.bulk-row-selected td{background:#f8fbff}
 :root[data-admin-theme="dark"] .bulk-stage-check.is-pending{background:#122a4d!important;border-color:#3b82f6!important;color:#93c5fd!important}
 :root[data-admin-theme="dark"] tr.bulk-row-pending td{background:rgba(37,99,235,.18)!important}
 :root[data-admin-theme="dark"] tr.bulk-row-selected td{background:rgba(59,130,246,.08)}
+
+/* Wave 6: Batch Drive Poster Mirror Card inside Events tab */
+.poster-mirror-card{
+  margin-top:16px;
+}
+.poster-mirror-bar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:12px;
+  margin-top:10px;
+}

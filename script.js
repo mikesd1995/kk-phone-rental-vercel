@@ -164,6 +164,12 @@ var I18N = {
     lens_guide_li2:"+เลนส์ 200mm: โซนกลาง / อัฒจันทร์ชั้น 1–2 (Impact, Thunder Dome)",
     lens_guide_li3:"+เลนส์ 400mm: บัตรดอย / สนามกีฬาใหญ่ (ราชมังฯ) ซูมหน้าเมนชัด",
     lens_guide_link:"ดูรีวิวและภาพซูมจริงที่ @KK_PhoneRental (#รีวิวkkphone) ↗",
+    lens_tile1_title:"เฉพาะเครื่อง",
+    lens_tile1_sub:"หลุม / แถวหน้า / Fanmeet",
+    lens_tile2_title:"+เลนส์ 200mm",
+    lens_tile2_sub:"ชั้น 1–2 · Impact / UOB LIVE",
+    lens_tile3_title:"+เลนส์ 400mm",
+    lens_tile3_sub:"บัตรดอย · ราชมังฯ / อารีน่า",
     modal_note_strong:"เลือกแพ็กเกจที่ต้องการ:",
     modal_note_body:"ถ้างานยังว่างให้กด “จองเลย” ถ้างานเต็มให้จองคิวหลุดผ่าน LINE ได้เลย",
     close:"ปิด",
@@ -333,6 +339,12 @@ var I18N = {
     lens_guide_li2:"+200mm lens: Mid-zone / 1st–2nd tier stands (IMPACT, Thunder Dome)",
     lens_guide_li3:"+400mm lens: Upper stands / big stadiums (Rajamangala) crisp close-ups",
     lens_guide_link:"View real concert zoom reviews on @KK_PhoneRental (#รีวิวkkphone) ↗",
+    lens_tile1_title:"Phone only",
+    lens_tile1_sub:"Pit / Front row / Fanmeet",
+    lens_tile2_title:"+200mm lens",
+    lens_tile2_sub:"Tier 1–2 · IMPACT / UOB LIVE",
+    lens_tile3_title:"+400mm lens",
+    lens_tile3_sub:"Upper stands · Rajamangala",
     modal_note_strong:"Choose a package:",
     modal_note_body:"If slots are open, tap “Book now”. If full, join the waitlist via LINE.",
     close:"Close",
@@ -581,6 +593,12 @@ function applyStaticLanguage(){
   setText("#kk-lens-guide-li2","lens_guide_li2");
   setText("#kk-lens-guide-li3","lens_guide_li3");
   setText("#kk-lens-guide-link","lens_guide_link");
+  setText("#kk-lens-tile1-title","lens_tile1_title");
+  setText("#kk-lens-tile1-sub","lens_tile1_sub");
+  setText("#kk-lens-tile2-title","lens_tile2_title");
+  setText("#kk-lens-tile2-sub","lens_tile2_sub");
+  setText("#kk-lens-tile3-title","lens_tile3_title");
+  setText("#kk-lens-tile3-sub","lens_tile3_sub");
   setText("#modal-share-btn","share_event");
   setText("#modal-cal-btn","add_to_calendar");
   setText("#modal-close","close");
@@ -1467,7 +1485,7 @@ function updateVenueQuickChips(list){
     b.type="button";
     b.className="kk-venue-chip"+(activeQ===v.key?" active":"");
     b.setAttribute("aria-pressed",activeQ===v.key?"true":"false");
-    b.textContent="📍 "+v.label+" ("+v.count+")";
+    b.textContent=v.label+" ("+v.count+")";
     b.addEventListener("click",function(){
       var next=(normalizeSearchText(currentSearch)===v.key)?"":v.key;
       currentSearch=next;
@@ -1490,7 +1508,7 @@ function updateSoonQuickFilter(concerts){
   btn.hidden=(soonCount===0 && !soonOnly);
   btn.classList.toggle("active",!!soonOnly);
   btn.setAttribute("aria-pressed",soonOnly?"true":"false");
-  btn.textContent="⚡ "+(soonCount>0?tr("filter_soon_count",{count:soonCount}):tr("filter_soon"));
+  btn.textContent=(soonCount>0?tr("filter_soon_count",{count:soonCount}):tr("filter_soon"));
 }
 function updateBrowseChrome(count){
   var countEl=document.getElementById("event-search-count");
