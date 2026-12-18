@@ -212,8 +212,39 @@ async function reconcileRuntimeDatasets({coreSheetId,crmSheetId,env}){
   return crmReconciliation.combine(results);
 }
 
+function basicHealthProbeRequested(req){
+  const q=req&&req.query&&typeof req.query==='object'?req.query:null;
+  if(q && String(q.probe||'').trim().toLowerCase()==='health') return true;
+  try{
+    const u=new URL(String((req&&req.url)||'/'),'https://kk-phone-rental.local');
+    return String(u.searchParams.get('probe')||'').trim().toLowerCase()==='health';
+  }catch(_){return false;}
+}
+
 module.exports=async function handler(req,res){
   if(req.method==='OPTIONS') return json(res,204,{});
+  if(basicHealthProbeRequested(req)){
+    if(req.method!=='GET' && req.method!=='HEAD'){
+      res.setHeader('Allow','GET, HEAD');
+      return json(res,405,{ok:false,error:'Method Not Allowed'});
+    }
+    res.setHeader('Cache-Control','no-store');
+    if(req.method==='HEAD'){
+      res.statusCode=200;
+      return res.end();
+    }
+    return json(res,200,{
+      ok:true,
+      service:'kk-phone-rental',
+      timestamp:new Date().toISOString(),
+      node:process.version,
+      checks:{
+        supabaseConfigured:Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY),
+        privateSheetReaderConfigured:Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_PRIVATE_KEY),
+        telegramConfigured:Boolean(process.env.TELEGRAM_BOT_TOKEN)
+      }
+    });
+  }
   if(req.method==='POST' && OpenAiStagingProbe.requested(req)) return OpenAiStagingProbe.handle(req,res,{json});
   if(req.method==='GET' && timingProbeRequested(req)){
     const now=Date.now();
@@ -328,6 +359,6 @@ module.exports._test={
   reconcileRuntimeDatasets,RUNTIME_DATASETS,EXPECTED_APPS_SCRIPT_VERSION,APPS_SCRIPT_TIMING_CACHE_TTL_MS,APPS_SCRIPT_TIMING_FAILURE_CACHE_TTL_MS,timingCacheTtl,
   canonicalAppsScriptExecUrl,naiveLocalTimestampMs,inferOffsetMinutes,offsetLabel,
   safeTimingPayload,appsScriptTimingReadback,timingProbeRequested,
-  projectMemoryProbeRequested,projectMemoryRuntimeReadback,
+  projectMemoryProbeRequested,projectMemoryRuntimeReadback,basicHealthProbeRequested,
   resetTimingCache(){appsScriptTimingCache={expiresAt:0,payload:null};}
 };
