@@ -1,0 +1,351 @@
+{
+  "invocation": {
+    "invocation_id": "agi_a380ca3fc709f6340beaeae79ebb9408fa280354",
+    "task_type": "storefront_ux_review",
+    "source_commit_sha": "a7414cf366bbe75d36d1f3b66f7c602a485c985b",
+    "viewport": {
+      "width": 1363,
+      "height": 936
+    },
+    "production_writes": 0,
+    "input_sha256": "b905fed44534c9d559e1d6cab3a389514c7f5ef81bc53225a992dad7f2dd6a44"
+  },
+  "ledger": {
+    "ok": true,
+    "persistent": true,
+    "readback_verified": true,
+    "mode": "LOCAL_ARTIFACT",
+    "source_commit_sha": "a7414cf366bbe75d36d1f3b66f7c602a485c985b",
+    "invocation_id": "agi_a380ca3fc709f6340beaeae79ebb9408fa280354",
+    "sha256": "29c65a5a6b08352705ebc2ea9dc331cd53516764b4e909e69c88a11a0c5cfbae"
+  },
+  "registry_check": {
+    "registry_version": "KK_AGENT_REGISTRY_V29",
+    "applicable": true,
+    "pass": true,
+    "route_id": "STOREFRONT_UX_REVIEW",
+    "runtime_available": true,
+    "required_agents": [
+      "kk-storefront-ux-reviewer"
+    ],
+    "downstream_agents": [],
+    "invoked_agents": [
+      "kk-storefront-ux-reviewer"
+    ],
+    "missing_agents": [],
+    "owner_review_required": true,
+    "persistent_invocation_evidence_required": true,
+    "agent_versions": {
+      "kk-storefront-ux-reviewer": "KK_STOREFRONT_UX_REVIEWER_V1"
+    }
+  },
+  "packet": {
+    "platform": "chromium-live-desktop",
+    "viewport": {
+      "width": 1363,
+      "height": 936
+    },
+    "metrics": {
+      "document_scroll_width_px": 1348,
+      "content_width_px": 1180,
+      "filter_rows": 2,
+      "sticky_controls_height_px": 125,
+      "card_columns": 2,
+      "card_min_width_px": 572,
+      "backdrop_blur_px": 16,
+      "tap_targets": [
+        {
+          "id": "venue-chip-impact",
+          "width": 117,
+          "height": 36
+        },
+        {
+          "id": "venue-chip-raj",
+          "width": 103,
+          "height": 36
+        },
+        {
+          "id": "venue-chip-uob",
+          "width": 120,
+          "height": 36
+        }
+      ]
+    },
+    "screenshot_observations": [
+      {
+        "code": "LEGAL_THAI_WEBFONT_NOT_REQUESTED",
+        "severity": "P1",
+        "evidence": "Live terms/privacy rendered Thai on desktop; exact production source declares Noto Sans Thai/Kanit in kk-legal.css but no @font-face/import and neither legal HTML loads a font stylesheet. Devices lacking Thai fallback remain at risk.",
+        "recommended_action": "Use the existing storefront font stylesheet or locally hosted font; verify loaded font on both legal pages.",
+        "acceptance": "Thai glyphs visible without relying on OS-local Thai fonts."
+      },
+      {
+        "code": "STICKY_FILTER_OBSCURES_SECTION_TITLE",
+        "severity": "P1",
+        "evidence": "After clearing full filter at #booking-journey viewport y=0–66 covers heading and first section title; sticky remains at footer.",
+        "recommended_action": "Scope sticky filter to event-list region; use target scroll margin and deterministic scroll restoration.",
+        "acceptance": "No section heading obscured; no sticky filter in help/footer."
+      },
+      {
+        "code": "DARK_ACTIVE_FILTER_TEXT_FILL_CONFLICT",
+        "severity": "P1",
+        "evidence": "Dark selected All button renders dark lettering on saturated blue; v5 CSS sets -webkit-text-fill-color:#071426!important while polish overrides color/background to white/blue only.",
+        "recommended_action": "Override text-fill-color to match the foreground and verify contrast in dark mode.",
+        "acceptance": "Normal active label contrast >=4.5:1 with correct text-fill."
+      },
+      {
+        "code": "FIRST_ENTRY_CONSENT_FRICTION",
+        "severity": "P2",
+        "evidence": "Fresh anonymous landing at 1363x936 shows blocking agreement before any inventory; terms owner policy explicitly requires preselection confirmation.",
+        "recommended_action": "Preserve existing gate unless owner changes policy; consider deferring until event selection or a clear browse-only option, with corresponding legal policy update.",
+        "acceptance": "Owner-approved consent timing; no booking bypass."
+      },
+      {
+        "code": "SHARE_INLINE_FEEDBACK_LAYOUT_SHIFT",
+        "severity": "P2",
+        "evidence": "4EVE share action changes button label to คัดลอกสรุปและลิงก์งานแล้ว ✓, enlarging it from about 211px to 272px and compressing calendar/close; no live toast.",
+        "recommended_action": "Keep buttons stable; announce copy success via polite status toast only after clipboard success.",
+        "acceptance": "No layout shift and accessible feedback."
+      },
+      {
+        "code": "CARD_DENSITY_AND_TRUNCATION",
+        "severity": "P2",
+        "evidence": "118 matching events, 24 initial cards; 1363px viewport has two 572x~337 cards per row, long names/venues ellipsized, large whitespace, and duplicate multi-day event artwork repeated.",
+        "recommended_action": "Reduce card vertical whitespace without hiding date/location/price, preserve complete name via detail or accessible labels; consider grouping only if owner approves.",
+        "acceptance": "Easy scanning at desktop/mobile; correct date/availability unaffected."
+      },
+      {
+        "code": "QUICK_CHIP_COUNTS_AMBIGUOUS",
+        "severity": "P2",
+        "evidence": "Search 4EVE yielded 2 events; chips still showed 56 upcoming, IMPACT 11, Rajamangala 5, UOB 4, reflecting global counts not scoped matches.",
+        "recommended_action": "Clearly label global counts or compute counts on current filters.",
+        "acceptance": "Counts correspond to filter scope or are clearly labeled."
+      },
+      {
+        "code": "POSTER_LOADING_BLANK_SURFACE",
+        "severity": "P2",
+        "evidence": "Visible card artwork sometimes blank pale-blue during scroll (ASIA POP GIRL FEST later rendered). No confirmed permanent image failure in this observation.",
+        "recommended_action": "Keep reliable placeholder/skeleton and avoid blank visual on lazy-load; distinguish delayed and permanently failed images.",
+        "acceptance": "Visible poster area renders placeholder immediately, eventually verified image or fallback."
+      },
+      {
+        "code": "BOOKING_MODAL_INTENT_CLARITY",
+        "severity": "P2",
+        "evidence": "4EVE modal uses จองเลย beside model, but actual href prepares draft LINE request; pickup time not collected here (blank in draft).",
+        "recommended_action": "Clarify CTA opens LINE enquiry, add clear optional pickup-time input only if compatible with existing flow.",
+        "acceptance": "Customer understands request is not confirmed until shop replies; no semantic changes to booking."
+      }
+    ]
+  },
+  "review": {
+    "schema_version": "KK_STOREFRONT_UX_REVIEWER_V1",
+    "agent": "kk-storefront-ux-reviewer",
+    "mode": "READ_ONLY_DESIGN_ADVISOR",
+    "status": "NEEDS_REFINEMENT",
+    "professional_readiness_score": 10,
+    "viewport": {
+      "width": 1363,
+      "height": 936,
+      "class": "desktop",
+      "platform": "chromium-live-desktop"
+    },
+    "finding_counts": {
+      "P0": 0,
+      "P1": 5,
+      "P2": 6,
+      "P3": 0
+    },
+    "findings": [
+      {
+        "code": "DARK_ACTIVE_FILTER_TEXT_FILL_CONFLICT",
+        "severity": "P1",
+        "evidence": "Dark selected All button renders dark lettering on saturated blue; v5 CSS sets -webkit-text-fill-color:#071426!important while polish overrides color/background to white/blue only.",
+        "recommended_action": "Override text-fill-color to match the foreground and verify contrast in dark mode.",
+        "acceptance": "Normal active label contrast >=4.5:1 with correct text-fill."
+      },
+      {
+        "code": "FILTER_TOOLBAR_WRAPS",
+        "severity": "P1",
+        "evidence": "filter toolbar uses 2 rows",
+        "recommended_action": "Keep status filters on one row; use horizontal overflow only for very narrow viewports.",
+        "acceptance": "Month/status filters remain a single row at mobile acceptance widths."
+      },
+      {
+        "code": "LEGAL_THAI_WEBFONT_NOT_REQUESTED",
+        "severity": "P1",
+        "evidence": "Live terms/privacy rendered Thai on desktop; exact production source declares Noto Sans Thai/Kanit in kk-legal.css but no @font-face/import and neither legal HTML loads a font stylesheet. Devices lacking Thai fallback remain at risk.",
+        "recommended_action": "Use the existing storefront font stylesheet or locally hosted font; verify loaded font on both legal pages.",
+        "acceptance": "Thai glyphs visible without relying on OS-local Thai fonts."
+      },
+      {
+        "code": "STICKY_FILTER_OBSCURES_SECTION_TITLE",
+        "severity": "P1",
+        "evidence": "After clearing full filter at #booking-journey viewport y=0–66 covers heading and first section title; sticky remains at footer.",
+        "recommended_action": "Scope sticky filter to event-list region; use target scroll margin and deterministic scroll restoration.",
+        "acceptance": "No section heading obscured; no sticky filter in help/footer."
+      },
+      {
+        "code": "TAP_TARGET_TOO_SMALL",
+        "severity": "P1",
+        "evidence": "3 supplied tap target(s) fall below 40px: venue-chip-impact, venue-chip-raj, venue-chip-uob",
+        "recommended_action": "Increase interactive target boxes without necessarily increasing visual chrome.",
+        "acceptance": "All primary mobile controls expose at least 40x40px hit areas."
+      },
+      {
+        "code": "BOOKING_MODAL_INTENT_CLARITY",
+        "severity": "P2",
+        "evidence": "4EVE modal uses จองเลย beside model, but actual href prepares draft LINE request; pickup time not collected here (blank in draft).",
+        "recommended_action": "Clarify CTA opens LINE enquiry, add clear optional pickup-time input only if compatible with existing flow.",
+        "acceptance": "Customer understands request is not confirmed until shop replies; no semantic changes to booking."
+      },
+      {
+        "code": "CARD_DENSITY_AND_TRUNCATION",
+        "severity": "P2",
+        "evidence": "118 matching events, 24 initial cards; 1363px viewport has two 572x~337 cards per row, long names/venues ellipsized, large whitespace, and duplicate multi-day event artwork repeated.",
+        "recommended_action": "Reduce card vertical whitespace without hiding date/location/price, preserve complete name via detail or accessible labels; consider grouping only if owner approves.",
+        "acceptance": "Easy scanning at desktop/mobile; correct date/availability unaffected."
+      },
+      {
+        "code": "FIRST_ENTRY_CONSENT_FRICTION",
+        "severity": "P2",
+        "evidence": "Fresh anonymous landing at 1363x936 shows blocking agreement before any inventory; terms owner policy explicitly requires preselection confirmation.",
+        "recommended_action": "Preserve existing gate unless owner changes policy; consider deferring until event selection or a clear browse-only option, with corresponding legal policy update.",
+        "acceptance": "Owner-approved consent timing; no booking bypass."
+      },
+      {
+        "code": "POSTER_LOADING_BLANK_SURFACE",
+        "severity": "P2",
+        "evidence": "Visible card artwork sometimes blank pale-blue during scroll (ASIA POP GIRL FEST later rendered). No confirmed permanent image failure in this observation.",
+        "recommended_action": "Keep reliable placeholder/skeleton and avoid blank visual on lazy-load; distinguish delayed and permanently failed images.",
+        "acceptance": "Visible poster area renders placeholder immediately, eventually verified image or fallback."
+      },
+      {
+        "code": "QUICK_CHIP_COUNTS_AMBIGUOUS",
+        "severity": "P2",
+        "evidence": "Search 4EVE yielded 2 events; chips still showed 56 upcoming, IMPACT 11, Rajamangala 5, UOB 4, reflecting global counts not scoped matches.",
+        "recommended_action": "Clearly label global counts or compute counts on current filters.",
+        "acceptance": "Counts correspond to filter scope or are clearly labeled."
+      },
+      {
+        "code": "SHARE_INLINE_FEEDBACK_LAYOUT_SHIFT",
+        "severity": "P2",
+        "evidence": "4EVE share action changes button label to คัดลอกสรุปและลิงก์งานแล้ว ✓, enlarging it from about 211px to 272px and compressing calendar/close; no live toast.",
+        "recommended_action": "Keep buttons stable; announce copy success via polite status toast only after clipboard success.",
+        "acceptance": "No layout shift and accessible feedback."
+      }
+    ],
+    "recommendations": [
+      {
+        "priority": "P1",
+        "code": "DARK_ACTIVE_FILTER_TEXT_FILL_CONFLICT",
+        "action": "Override text-fill-color to match the foreground and verify contrast in dark mode.",
+        "acceptance": "Normal active label contrast >=4.5:1 with correct text-fill."
+      },
+      {
+        "priority": "P1",
+        "code": "FILTER_TOOLBAR_WRAPS",
+        "action": "Keep status filters on one row; use horizontal overflow only for very narrow viewports.",
+        "acceptance": "Month/status filters remain a single row at mobile acceptance widths."
+      },
+      {
+        "priority": "P1",
+        "code": "LEGAL_THAI_WEBFONT_NOT_REQUESTED",
+        "action": "Use the existing storefront font stylesheet or locally hosted font; verify loaded font on both legal pages.",
+        "acceptance": "Thai glyphs visible without relying on OS-local Thai fonts."
+      },
+      {
+        "priority": "P1",
+        "code": "STICKY_FILTER_OBSCURES_SECTION_TITLE",
+        "action": "Scope sticky filter to event-list region; use target scroll margin and deterministic scroll restoration.",
+        "acceptance": "No section heading obscured; no sticky filter in help/footer."
+      },
+      {
+        "priority": "P1",
+        "code": "TAP_TARGET_TOO_SMALL",
+        "action": "Increase interactive target boxes without necessarily increasing visual chrome.",
+        "acceptance": "All primary mobile controls expose at least 40x40px hit areas."
+      },
+      {
+        "priority": "P2",
+        "code": "BOOKING_MODAL_INTENT_CLARITY",
+        "action": "Clarify CTA opens LINE enquiry, add clear optional pickup-time input only if compatible with existing flow.",
+        "acceptance": "Customer understands request is not confirmed until shop replies; no semantic changes to booking."
+      },
+      {
+        "priority": "P2",
+        "code": "CARD_DENSITY_AND_TRUNCATION",
+        "action": "Reduce card vertical whitespace without hiding date/location/price, preserve complete name via detail or accessible labels; consider grouping only if owner approves.",
+        "acceptance": "Easy scanning at desktop/mobile; correct date/availability unaffected."
+      },
+      {
+        "priority": "P2",
+        "code": "FIRST_ENTRY_CONSENT_FRICTION",
+        "action": "Preserve existing gate unless owner changes policy; consider deferring until event selection or a clear browse-only option, with corresponding legal policy update.",
+        "acceptance": "Owner-approved consent timing; no booking bypass."
+      },
+      {
+        "priority": "P2",
+        "code": "POSTER_LOADING_BLANK_SURFACE",
+        "action": "Keep reliable placeholder/skeleton and avoid blank visual on lazy-load; distinguish delayed and permanently failed images.",
+        "acceptance": "Visible poster area renders placeholder immediately, eventually verified image or fallback."
+      },
+      {
+        "priority": "P2",
+        "code": "QUICK_CHIP_COUNTS_AMBIGUOUS",
+        "action": "Clearly label global counts or compute counts on current filters.",
+        "acceptance": "Counts correspond to filter scope or are clearly labeled."
+      },
+      {
+        "priority": "P2",
+        "code": "SHARE_INLINE_FEEDBACK_LAYOUT_SHIFT",
+        "action": "Keep buttons stable; announce copy success via polite status toast only after clipboard success.",
+        "acceptance": "No layout shift and accessible feedback."
+      }
+    ],
+    "acceptance_matrix": {
+      "widths": [
+        320,
+        375,
+        390,
+        430,
+        480,
+        768,
+        1024,
+        1440
+      ],
+      "required_checks": [
+        "no_horizontal_overflow",
+        "ios_form_controls_at_least_16px",
+        "sticky_controls_within_budget",
+        "bottom_cta_within_budget",
+        "tap_targets_within_budget",
+        "filter_toolbar_not_wrapped_on_mobile",
+        "event_cards_not_obscured",
+        "safe_area_respected",
+        "reduced_motion_respected"
+      ],
+      "owner_visual_review_required": true
+    },
+    "design_constraints": {
+      "sticky_search_allowed": true,
+      "mobile_filter_rows": 1,
+      "min_tap_target_px": 40,
+      "ios_form_font_min_px": 16,
+      "max_sticky_height_px": 220,
+      "max_sticky_viewport_ratio": 0.18,
+      "max_bottom_cta_height_px": 72,
+      "no_horizontal_overflow": true,
+      "preserve_event_truth_and_booking_logic": true
+    },
+    "safety": {
+      "production_writes": 0,
+      "auto_merge": false,
+      "auto_deploy": false,
+      "pricing_mutation": false,
+      "booking_mutation": false,
+      "inventory_mutation": false,
+      "machine_sot_mutation": false,
+      "owner_review_required": true
+    }
+  }
+}
