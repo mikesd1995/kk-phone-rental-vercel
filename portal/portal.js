@@ -258,7 +258,7 @@
       picked_up: { label: en ? 'Picked up (in use)' : 'รับอุปกรณ์แล้ว', cls: 'info' },
       returned: { label: en ? 'Returned (uploading files)' : 'คืนเครื่องแล้ว (รอส่งไฟล์)', cls: 'warn' },
       uploaded: { label: en ? 'Files uploaded' : 'อัปโหลดไฟล์แล้ว', cls: 'ok' },
-      completed: { label: en ? 'Completed' : 'เสร็จสิ้นแล้ว', cls: 'ok' },
+      completed: { label: en ? '✓ Completed' : '✓ เสร็จสิ้นแล้ว', cls: 'ok' },
       cancelled: { label: en ? 'Cancelled' : 'ยกเลิกแล้ว', cls: 'err' },
       no_show: { label: en ? 'No show' : 'ไม่มารับตามนัด', cls: 'err' }
     };
@@ -613,9 +613,13 @@
     const ol = document.createElement('ol');
     ol.className = 'booking-timeline';
     ol.setAttribute('aria-label', t('timelineAria'));
+    const isDoneAll = s === 'completed';
     TIMELINE_ORDER.forEach((stepKey, i) => {
       const li = document.createElement('li');
-      li.className = 'booking-timeline-step' + (i < idx ? ' done' : (i === idx ? ' current' : ''));
+      const stepCls = isDoneAll
+        ? (i === idx ? ' done current is-completed' : ' done')
+        : (i < idx ? ' done' : (i === idx ? ' current' : ''));
+      li.className = 'booking-timeline-step' + stepCls;
       if (i === idx) li.setAttribute('aria-current', 'step');
       const dot = document.createElement('span');
       dot.className = 'booking-timeline-dot';
@@ -815,6 +819,14 @@
         past_bookings: Array.isArray(data.past_bookings) ? data.past_bookings : [],
         summary: data.summary || { active_count: 0, completed_count: 0, files_ready_count: 0, total_count: 0 }
       };
+      if (!state.userPickedTab && state.tab === 'active' && state.bookings.active_bookings.length === 0 && state.bookings.past_bookings.length > 0) {
+        state.tab = 'past';
+        document.querySelectorAll('.portal-tab').forEach(tb => {
+          const isMatch = tb.getAttribute('data-tab') === 'past';
+          tb.classList.toggle('active', isMatch);
+          tb.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+        });
+      }
       setView('dashboard');
       renderBookings();
     } catch (_) {
@@ -1003,6 +1015,7 @@
 
     document.querySelectorAll('.portal-tab').forEach(btn => {
       btn.addEventListener('click', () => {
+        state.userPickedTab = true;
         state.tab = btn.getAttribute('data-tab') || 'active';
         document.querySelectorAll('.portal-tab').forEach(b => {
           const active = b === btn;

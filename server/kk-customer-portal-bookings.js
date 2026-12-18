@@ -15,7 +15,33 @@ const ACTIVE_STATUSES = new Set(['pending', 'confirmed', 'prepared', 'picked_up'
 const BLOCKED_FILE_STATUSES = new Set(['cancelled', 'no_show']);
 const FILE_READY_BOOKING_STATUSES = new Set(['uploaded', 'completed']);
 const FILE_READY_TRANSFER_RE = /^(?:uploaded|ready|sent|delivered|completed|done|shared)$/i;
+const RETURN_COMPLETE_RE = /^(?:complete|completed|returned|done|ok|checked|checked_ok|verified|คืนแล้ว|คืนครบ)$/i;
+const TIMELINE_RANK = Object.freeze({
+  pending: 0,
+  confirmed: 1,
+  prepared: 2,
+  picked_up: 3,
+  returned: 4,
+  uploaded: 5,
+  completed: 6
+});
 const MAX_PAST_BOOKINGS = 50;
+
+function deriveEffectiveBookingStatus(rawStatus, returnStatus = '', fileStatus = '', driveCleanedAt = '') {
+  let status = clean(rawStatus, 40).toLowerCase();
+  if (!status) return '';
+  if (status === 'done' || status === 'finished' || status === 'เสร็จสิ้น' || status === 'จบงาน') status = 'completed';
+  if (BLOCKED_FILE_STATUSES.has(status)) return status;
+
+  const isReturned = RETURN_COMPLETE_RE.test(clean(returnStatus, 40));
+  const isFileReady = FILE_READY_TRANSFER_RE.test(clean(fileStatus, 40)) || Boolean(clean(driveCleanedAt, 40));
+  const curRank = Object.prototype.hasOwnProperty.call(TIMELINE_RANK, status) ? TIMELINE_RANK[status] : -1;
+
+  if (isReturned && isFileReady) return 'completed';
+  if (isFileReady && curRank >= 0 && curRank < TIMELINE_RANK.uploaded) return 'uploaded';
+  if (isReturned && curRank >= 0 && curRank < TIMELINE_RANK.returned) return 'returned';
+  return status;
+}
 
 function clean(v, max = 200) {
   return String(v === undefined || v === null ? '' : v).trim().slice(0, max);
@@ -160,6 +186,7 @@ function extractOwnedBookings(values, lineUserId, source = 'master') {
     pickup_time: col('pickup_time'),
     return_time: col('return_time'),
     payment_status: col('payment_status'),
+    return_status: col('return_status'),
     file_transfer_status: col('file_transfer_status'),
     drive_link: col('drive_link'),
     staff_note: col('staff_note') >= 0 ? col('staff_note') : col('booking_note'),
@@ -176,11 +203,13 @@ function extractOwnedBookings(values, lineUserId, source = 'master') {
     if (contact !== lineUserId) continue;
 
     const bookingId = clean(r[idx.booking_id], 60);
-    const status = clean(r[idx.booking_status], 40).toLowerCase();
-    if (!bookingId || !status) continue;
+    const rawStatus = clean(r[idx.booking_status], 40).toLowerCase();
+    if (!bookingId || !rawStatus) continue;
 
+    const returnStatus = idx.return_status >= 0 ? clean(r[idx.return_status], 40).toLowerCase() : '';
     const fileStatus = idx.file_transfer_status >= 0 ? clean(r[idx.file_transfer_status], 40).toLowerCase() : '';
     const driveCleanedAt = idx.staff_note >= 0 ? extractDriveCleanedAt(r[idx.staff_note]) : '';
+    const status = deriveEffectiveBookingStatus(rawStatus, returnStatus, fileStatus, driveCleanedAt);
     const fileReady = !BLOCKED_FILE_STATUSES.has(status) && !driveCleanedAt && (FILE_READY_BOOKING_STATUSES.has(status) || FILE_READY_TRANSFER_RE.test(fileStatus));
     const driveUrl = fileReady && idx.drive_link >= 0 ? safeDriveUrl(r[idx.drive_link]) : '';
     const driveUploadedAt = driveUrl && idx.staff_note >= 0 ? extractDriveUploadedAt(r[idx.staff_note]) : '';
@@ -191,6 +220,7 @@ function extractOwnedBookings(values, lineUserId, source = 'master') {
       event_name: idx.event_name >= 0 ? clean(r[idx.event_name], 180) : '',
       event_date: idx.event_date >= 0 ? normalizeEventDate(r[idx.event_date]) : '',
       booking_status: status,
+      return_status: returnStatus,
       package_type: idx.package_type >= 0 ? clean(r[idx.package_type], 60).toLowerCase() : '',
       package_price: idx.package_price >= 0 ? positivePrice(r[idx.package_price]) : null,
       payment_status: idx.payment_status >= 0 ? clean(r[idx.payment_status], 40).toLowerCase() : '',
@@ -277,6 +307,7 @@ module.exports = {
   isValidIsoDate,
   extractDriveUploadedAt,
   extractDriveCleanedAt,
+  deriveEffectiveBookingStatus,
   parseCsv,
   positivePrice,
   extractOwnedBookings,

@@ -913,3 +913,16 @@ html[data-theme="dark"] body {
   outline: 2px solid var(--p-accent);
   outline-offset: 2px;
 }
+
+/* Completed final timeline milestone glows vibrant emerald so finished rentals are unmistakable */
+.booking-timeline-step.is-completed {
+  color: var(--p-ok-ink);
+  font-weight: 700;
+}
+.booking-timeline-step.is-completed .booking-timeline-dot {
+  background: #10b981;
+  box-shadow: 0 0 0 4px var(--p-ok-bg);
+}
+.booking-status.ok {
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
