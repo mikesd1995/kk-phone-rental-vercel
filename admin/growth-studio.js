@@ -7,6 +7,13 @@
 const VERSION = 'KK_ADMIN_GROWTH_STUDIO_UI_V1';
 const API_URL = '/api/kk-telegram-growth?mode=admin';
 const X_LIMIT = 1024;
+const X_WEEKLY_LIMIT = 280;
+
+function limitForItem(item){
+  const explicit = Number(item && item.x_char_limit);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  return item && item.card_type === 'weekly_calendar' ? X_WEEKLY_LIMIT : X_LIMIT;
+}
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, m => ({
@@ -327,10 +334,11 @@ function updateCharCounter(){
   const item = selectedItem();
   if (!box || !counter) return;
 
+  const limit = limitForItem(item);
   const weighted = estimateXWeightedLength(box.value);
-  const over = weighted > X_LIMIT;
-  const warn = !over && weighted >= 900;
-  counter.textContent = `${weighted} / ${X_LIMIT} weighted chars`;
+  const over = weighted > limit;
+  const warn = !over && weighted >= Math.floor(limit * 0.88);
+  counter.textContent = `${weighted} / ${limit} weighted chars`;
   counter.dataset.state = over ? 'over' : (warn ? 'warn' : 'ok');
 
   const tagWrap = $('#growthHashtagPreview');
@@ -623,9 +631,10 @@ async function handleSaveCaption({ regenerate = false } = {}){
   const templateStyle = $('#growthEditTemplate')?.value || item.template_style || 'canva';
 
   if (!regenerate) {
+    const limit = limitForItem(item);
     const w = estimateXWeightedLength(captionText.trim());
     if (!captionText.trim()) { setFeedback('แคปชันห้ามว่างเปล่า', 'warn'); return; }
-    if (w > X_LIMIT) { setFeedback(`แคปชันยาวเกิน ${X_LIMIT} weighted chars (${w}/${X_LIMIT})`, 'bad'); return; }
+    if (w > limit) { setFeedback(`แคปชันยาวเกิน ${limit} weighted chars (${w}/${limit})`, 'bad'); return; }
   }
 
   state.busy = true;
@@ -681,13 +690,14 @@ function openApproveDialog(){
     return;
   }
   const caption = $('#growthCaptionInput')?.value.trim() || item.caption_text || '';
+  const limit = limitForItem(item);
   const w = estimateXWeightedLength(caption);
-  if (w > X_LIMIT || !caption) {
-    setFeedback(`แคปชันไม่ผ่านเกณฑ์ความยาว (${w}/${X_LIMIT})`, 'bad');
+  if (w > limit || !caption) {
+    setFeedback(`แคปชันไม่ผ่านเกณฑ์ความยาว (${w}/${limit})`, 'bad');
     return;
   }
   $('#growthDialogEventName').textContent = `${item.event_name} (${item.event_date_display || item.event_date || '—'})`;
-  $('#growthDialogMeta').textContent = `ภาษา: ${String(item.lang || 'th').toUpperCase()} · เทมเพลต: ${item.template_style || 'canva'} · ความยาว: ${w}/${X_LIMIT} weighted chars`;
+  $('#growthDialogMeta').textContent = `ภาษา: ${String(item.lang || 'th').toUpperCase()} · เทมเพลต: ${item.template_style || 'canva'} · ความยาว: ${w}/${limit} weighted chars`;
   $('#growthDialogCaption').textContent = caption;
   if (typeof dlg.showModal === 'function') dlg.showModal();
   else dlg.setAttribute('open', 'open');

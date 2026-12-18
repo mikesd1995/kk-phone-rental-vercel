@@ -2394,10 +2394,12 @@ async function handleTelegramUpdate(update, options = {}) {
           lifecycle_state: 'PENDING_APPROVAL'
         })
       });
+      const isCalendar = Boolean(target.meta && target.meta.card_type === 'weekly_calendar');
+      const capLimit = isCalendar ? 280 : 1024;
       await tg.sendMessage(
         chatId,
-        `✏️ อัปเดตแคปชันให้แล้วครับ (ความยาว X ~${XPublisher.estimateXWeightedLength(rawText)}/1024):\n\n${rawText}\n\nกดยืนยันโพสต์ด้านล่างได้เลย:`,
-        promoKeyboard(target.id, 1, { isCalendar: Boolean(target.meta && target.meta.card_type === 'weekly_calendar') })
+        `✏️ อัปเดตแคปชันให้แล้วครับ (ความยาว X ~${XPublisher.estimateXWeightedLength(rawText)}/${capLimit}):\n\n${rawText}\n\nกดยืนยันโพสต์ด้านล่างได้เลย:`,
+        promoKeyboard(target.id, 1, { isCalendar })
       );
       return { ok: true, action: 'reply_caption_updated', item_id: target.id };
     }

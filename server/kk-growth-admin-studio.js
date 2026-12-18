@@ -18,6 +18,12 @@ const { bangkokDateKey, formatDateDisplay } = require('./kk-bangkok-date-utils')
 
 const CONTRACT_VERSION = 'KK_ADMIN_GROWTH_STUDIO_V1';
 const X_WEIGHTED_CHAR_LIMIT = 1024;
+const X_WEEKLY_CALENDAR_CHAR_LIMIT = 280;
+
+function captionLimitForItem(item) {
+  const cardType = text((item && item.meta && item.meta.card_type) || (item && item.card_type));
+  return cardType === 'weekly_calendar' ? X_WEEKLY_CALENDAR_CHAR_LIMIT : X_WEIGHTED_CHAR_LIMIT;
+}
 const ALLOWED_KINDS = new Set(['promo_x', 'scan_event']);
 const ALLOWED_STATUSES = new Set(['pending', 'scheduled', 'published', 'skipped', 'failed']);
 const ALLOWED_TEMPLATES = new Set(['canva', 'editorial']);
@@ -121,7 +127,7 @@ function sanitizeQueueItem(row, nowMs = Date.now()) {
     variant_index: safeVariant(row.variant_index),
     caption_text: caption,
     weighted_length: weightedLength,
-    x_char_limit: X_WEIGHTED_CHAR_LIMIT,
+    x_char_limit: captionLimitForItem(row),
     scheduled_for: text(row.scheduled_for) || null,
     x_post_id: text(row.x_post_id) || null,
     x_post_url: safeXPostUrl(row.x_post_url),
@@ -514,12 +520,13 @@ async function handleAdminAction(payload = {}, options = {}) {
         return errResult(400, 'CAPTION_REQUIRED', 'แคปชันห้ามว่างเปล่า');
       }
       const weighted = XPublisher.estimateXWeightedLength(cleanCaption);
-      if (weighted > X_WEIGHTED_CHAR_LIMIT) {
+      const charLimit = captionLimitForItem(existing);
+      if (weighted > charLimit) {
         return errResult(
           400,
           'CAPTION_EXCEEDS_X_LIMIT',
-          `แคปชันยาวเกินขีดจำกัด X (${weighted} / ${X_WEIGHTED_CHAR_LIMIT} weighted chars)`,
-          { weighted_length: weighted, x_char_limit: X_WEIGHTED_CHAR_LIMIT }
+          `แคปชันยาวเกินขีดจำกัด X (${weighted} / ${charLimit} weighted chars)`,
+          { weighted_length: weighted, x_char_limit: charLimit }
         );
       }
       nextCaption = cleanCaption;
@@ -562,12 +569,13 @@ async function handleAdminAction(payload = {}, options = {}) {
       return errResult(400, 'CAPTION_REQUIRED', 'กรุณามีแคปชันก่อนตั้งเวลาโพสต์');
     }
     const weighted = XPublisher.estimateXWeightedLength(caption);
-    if (weighted > X_WEIGHTED_CHAR_LIMIT) {
+    const charLimit = captionLimitForItem(existing);
+    if (weighted > charLimit) {
       return errResult(
         400,
         'CAPTION_EXCEEDS_X_LIMIT',
-        `แคปชันยาวเกินขีดจำกัด X (${weighted} / ${X_WEIGHTED_CHAR_LIMIT} weighted chars)`,
-        { weighted_length: weighted, x_char_limit: X_WEIGHTED_CHAR_LIMIT }
+        `แคปชันยาวเกินขีดจำกัด X (${weighted} / ${charLimit} weighted chars)`,
+        { weighted_length: weighted, x_char_limit: charLimit }
       );
     }
 
@@ -643,12 +651,13 @@ async function handleAdminAction(payload = {}, options = {}) {
       return errResult(400, 'CAPTION_REQUIRED', 'แคปชันว่างเปล่า ไม่สามารถโพสต์ได้');
     }
     const weighted = XPublisher.estimateXWeightedLength(captionToCheck);
-    if (weighted > X_WEIGHTED_CHAR_LIMIT) {
+    const charLimit = captionLimitForItem(existing);
+    if (weighted > charLimit) {
       return errResult(
         400,
         'CAPTION_EXCEEDS_X_LIMIT',
-        `แคปชันยาวเกินขีดจำกัด X (${weighted} / ${X_WEIGHTED_CHAR_LIMIT} weighted chars)`,
-        { weighted_length: weighted, x_char_limit: X_WEIGHTED_CHAR_LIMIT }
+        `แคปชันยาวเกินขีดจำกัด X (${weighted} / ${charLimit} weighted chars)`,
+        { weighted_length: weighted, x_char_limit: charLimit }
       );
     }
 
@@ -861,6 +870,8 @@ async function handleAdminAction(payload = {}, options = {}) {
 module.exports = {
   CONTRACT_VERSION,
   X_WEIGHTED_CHAR_LIMIT,
+  X_WEEKLY_CALENDAR_CHAR_LIMIT,
+  captionLimitForItem,
   handleAdminAction,
   sanitizeQueueItem,
   summarizeCounts,
