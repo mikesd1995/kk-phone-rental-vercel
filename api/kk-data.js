@@ -953,7 +953,8 @@ module.exports = async function handler(req, res) {
   if (sheet === '09_Web_Packages') {
     res.setHeader('X-KK-Package-Price-Source', '09_Web_Packages-direct-no-proxy-override');
   }
-  res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
+  const bypassEdgeCache = ['1', 'true', 'yes'].includes(String(requestQueryValue(req, 'fresh') || requestQueryValue(req, 'nocache') || '').trim().toLowerCase());
+  res.setHeader('Cache-Control', bypassEdgeCache ? 'no-store, max-age=0, must-revalidate' : 'public, max-age=0, s-maxage=30, stale-while-revalidate=300');
   return send(res, 200, text, 'text/csv; charset=utf-8');
 };
 
