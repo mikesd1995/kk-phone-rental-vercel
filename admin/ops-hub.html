@@ -9,8 +9,8 @@
   <script src="/admin/admin-theme.js?v=20261215-3"></script>
   <title>KK Phone Rental | Ops Sites · ศูนย์กลางจัดการงานหลังบ้าน</title>
   <link rel="icon" type="image/png" href="/favicon.png">
-  <link rel="stylesheet" href="/admin/ops-hub.css?v=20261218-v1">
-  <script src="/admin/ops-hub.js?v=20261218-v1" defer></script>
+  <link rel="stylesheet" href="/admin/ops-hub.css?v=20261218-v2">
+  <script src="/admin/ops-hub.js?v=20261218-v2" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -38,6 +38,29 @@
         <button id="refreshBtn" class="btn primary" type="button">รีเฟรชสถานะจริง</button>
       </div>
     </header>
+
+    <section class="panel compact-panel ultra-deep-bar" aria-label="สั่งรัน Ultra Deep Scan แบบ Read-Only">
+      <div class="paneltop">
+        <div>
+          <h2>⚡ Ultra Deep Scan (สแกนอีเวนต์ใหม่ &amp; ราคาคู่แข่ง · Read-Only)</h2>
+          <small>รันสแกนแบบอ่านอย่างเดียว (<code>production_writes = 0</code>) ไม่เขียน Google Sheet หรือแก้หน้าร้านอัตโนมัติ</small>
+        </div>
+        <div class="ultra-deep-controls">
+          <label class="inline-field">เดือน
+            <input id="ultraDeepMonth" type="month" aria-label="เดือนที่ต้องการสแกน Ultra Deep">
+          </label>
+          <label class="inline-field">โหมด
+            <select id="ultraDeepMode" aria-label="โหมดการสแกน Ultra Deep">
+              <option value="ultra_deep">Ultra Deep (เต็มรูปแบบ)</option>
+              <option value="smart_operational">Smart Operational (เร็ว)</option>
+            </select>
+          </label>
+          <button id="runUltraDeepBtn" class="btn primary" type="button">⚡ รัน Ultra Deep Scan</button>
+        </div>
+      </div>
+      <div id="ultraDeepStatus" class="tiny" role="status" aria-live="polite"></div>
+      <div id="ultraDeepResultPanel" class="ultra-deep-result" hidden></div>
+    </section>
 
     <section class="safety-banner" aria-label="นโยบายความปลอดภัยและขอบเขตระบบ">
       <div class="safety-title">

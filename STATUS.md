@@ -6,7 +6,6 @@ Read before starting; overwrite stale lines at end of every task (keep `< 50` li
 
 | Task | Owner | Branch/PR | Status | Weighted % | Next Step |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| Central Ops Sites (`/admin/ops-hub.html` Read-Only Control Plane) | Antigravity | `feat/admin-ops-hub-sites-20261218` | `READY_FOR_REVIEW` | 95% | Verify 4/4 CI Release Gates on PR, then Owner approves merge/deploy |
 | Custom Domain Cutover (Vercel + DNS + `KK_SITE_ORIGIN` + LINE/GSC/Make) | Owner + Agents | Production | `DEFERRED_BY_OWNER` | 40% | Execute last when ready; see `config/env-contract.md` |
 | Persistent Admin PIN Rate Store (`kv` or `supabase` RPC `kk_admin_pin_attempt_v1`) | Owner + Agents | Production | `OPTIONAL_UPGRADE` | 50% | Provision `KK_ADMIN_PIN_RATE_STORE` (`kv`/`supabase`) to persist locks across cold starts |
 | Growth Queue Fencing (`CDX-08` Postgres fencing SQL + runtime) | Owner + Agents | `codex/CDX-08-growth-fence-907` | `WAITING_FOR_OWNER` | 70% | Review & approve `supabase/kk_growth_fencing_v1.sql` before PR/merge |
@@ -15,6 +14,7 @@ Read before starting; overwrite stale lines at end of every task (keep `< 50` li
 | Repo Hygiene: Stale Remote Branches & Legacy Worktrees | Owner + Agents | Repo-wide | `BACKLOG` | 10% | Audit merged/owned branches before any bulk pruning (Governance §07) |
 
 ## Recently Completed on `main` (2026-12-18)
+- **Central Ops Sites + Ultra Deep Scan Trigger + Bulk Customer Checklist (`PR #914` + follow-up):** Launched PIN-protected `/admin/ops-hub.html` read-only control plane (6 workstreams, 4 statuses, Owner Locks/Bookings fail-closed gate, 6-platform tracking, competitor pricing, audit log), added 1-click Read-Only Ultra Deep Scan (`POST /api/kk-admin?action=opsHubUltraDeepScan`, `production_writes=0`) on Ops Sites & Admin Overview, and added multi-row Bulk Customer Handover/Upload Checklist table in `/admin/app` (`#tab-customers`).
 - **Portal Header Logout & PR `#905` Safety Closure:** Added prominent authenticated Logout button in `/portal/` header + upgraded toolbar logout contrast; reconciled PR `#905` (LINE quota reserve + opt-in Telegram digest transport following `KK_SITE_ORIGIN`, self-hosted Thai fonts on legal pages, removed `noindex` on public `/event/:id` share pages, gated legacy public GViz CI probe).
 - **Phase 1B (`fe0116f`, PR `#912`):** Centralized backend `KK_SITE_ORIGIN` + `KK_EXTRA_ALLOWED_HOSTS`, hardened Admin PIN 5-attempt lockout + pluggable store contract, pinned Node `24`, added `config/env-contract.md`.
 - **Phase 1A / 2A / 2B (`dba8871`..`3d479b6`, PRs `#909`–`#911`):** Edge exposure lock (`404` on internal paths), storefront HSTS/CSP, GA4 privacy sync, 1:1 poster backdrop fix, mobile hero overlap & `>=44px` touch targets, bilingual modal labels, and live `01_Events` (`E306`, `E309`) official portrait posters (`0` visible `thum.io` rows).

@@ -351,6 +351,16 @@ tbody tr:hover td { background: #f5f9ff; }
 
 footer { padding: 16px; color: #63748c; font-size: 12px; text-align: center; }
 
+/* Ultra Deep Scan Bar */
+.ultra-deep-bar { border-left: 4px solid #2558be; }
+.ultra-deep-controls { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.inline-field { display: inline-flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #4c5e78; }
+.inline-field input, .inline-field select { min-height: 44px; border: 1px solid #c9d5e6; border-radius: 9px; padding: 6px 10px; background: #ffffff; color: #162238; font-size: 14px; }
+.ultra-deep-result { margin-top: 10px; padding-top: 10px; border-top: 1px solid #e1e9f3; }
+:root[data-admin-theme="dark"] .inline-field { color: #94a3b8; }
+:root[data-admin-theme="dark"] .inline-field input, :root[data-admin-theme="dark"] .inline-field select { background: #09182c; border-color: #26456d; color: #f1f5f9; }
+:root[data-admin-theme="dark"] .ultra-deep-result { border-top-color: #1e3a5f; }
+
 /* Focus & Accessibility */
 .btn:focus-visible, .tab:focus-visible, .mini-btn:focus-visible, .kpi-card:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
   outline: 3px solid #3b82f6;

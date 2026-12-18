@@ -11,6 +11,7 @@
   const AUTH_URL = '/api/kk-admin-auth';
   const HUB_SNAPSHOT_URL = '/api/kk-admin?action=opsHubSnapshot';
   const HUB_RECORD_URL = '/api/kk-admin?action=opsHubRecord';
+  const HUB_ULTRADEEP_URL = '/api/kk-admin?action=opsHubUltraDeepScan';
   const OPS_SNAPSHOT_URL = '/api/kk-admin?action=operationsSnapshot';
   const LOCAL_STORAGE_KEY = 'kk_ops_hub_local_drafts_v1';
   const MAX_SNAPSHOT_AGE_MS = 180000;
@@ -1084,6 +1085,92 @@
     }
 
     // Bind UI controls
+    if ($('ultraDeepMonth') && !$('ultraDeepMonth').value) {
+      $('ultraDeepMonth').value = bangkokToday().slice(0, 7);
+    }
+
+    function renderUltraDeepResult(res) {
+      const panel = $('ultraDeepResultPanel');
+      if (!panel) return;
+      panel.textContent = '';
+      panel.hidden = false;
+      const s = res.summary || {};
+      const statsRow = el(doc, 'div', 'pulse-grid');
+      const items = [
+        [String(res.scan_status || 'DONE'), 'สถานะ Scan'],
+        [String(s.candidate_count || 0), 'พบ Candidate'],
+        [String(s.verified_count || 0), 'ยืนยันแล้ว (Verified)'],
+        [String(s.hold_count || 0), 'ติด HOLD'],
+        [String(s.competitor_evidence_count || 0), 'หลักฐานราคาคู่แข่ง'],
+        [String(s.planned_mutations_count || 0), 'แผนอัปเดต (Read-Only)']
+      ];
+      for (const [val, label] of items) {
+        const box = el(doc, 'div', 'pulse-box');
+        box.append(el(doc, 'strong', '', val), el(doc, 'span', '', label));
+        statsRow.append(box);
+      }
+      panel.append(statsRow);
+
+      if (Array.isArray(res.blockers) && res.blockers.length) {
+        panel.append(el(doc, 'p', 'tiny', `Blockers: ${res.blockers.join(' · ')}`));
+      }
+
+      if (Array.isArray(res.planned_events) && res.planned_events.length) {
+        const ul = el(doc, 'ul', 'gate-list');
+        for (const ev of res.planned_events.slice(0, 12)) {
+          ul.append(el(doc, 'li', '', `[${ev.action}] ${ev.title || ev.event_key} · ${ev.event_date || '—'} · ${ev.venue || '—'}`));
+        }
+        panel.append(ul);
+      }
+
+      const actions = el(doc, 'div', 'form-actions');
+      const saveBtn = el(doc, 'button', 'mini-btn', 'บันทึกผล Ultra Deep Scan เข้า Audit Log');
+      saveBtn.type = 'button';
+      saveBtn.addEventListener('click', () => {
+        submitRecord({
+          record_type: 'work_item_update',
+          work_item_id: 'OPS-SCANNER-DISCOVERY',
+          category: 'event_scanner',
+          status: res.scan_status === 'V2_READ_ONLY_READY' ? 'passed' : 'checking',
+          platforms: ['vercel', 'github'],
+          summary: `Ultra Deep Scan (${res.month}, ${res.scan_mode}): ${res.scan_status} · candidates=${s.candidate_count || 0}, verified=${s.verified_count || 0}, competitor_evidence=${s.competitor_evidence_count || 0}, production_writes=0`,
+          next_action: res.blockers && res.blockers.length ? `ตรวจ blockers: ${res.blockers[0]}` : 'ตรวจรายการงานใหม่ก่อนเพิ่มใน /admin/app'
+        }, $('ultraDeepStatus'));
+      });
+      actions.append(saveBtn);
+      panel.append(actions);
+    }
+
+    if ($('runUltraDeepBtn')) {
+      $('runUltraDeepBtn').addEventListener('click', async () => {
+        const btn = $('runUltraDeepBtn');
+        const st = $('ultraDeepStatus');
+        const month = ($('ultraDeepMonth') && $('ultraDeepMonth').value) || bangkokToday().slice(0, 7);
+        const scanMode = ($('ultraDeepMode') && $('ultraDeepMode').value) || 'ultra_deep';
+        btn.disabled = true;
+        if (st) st.textContent = `กำลังรัน Ultra Deep Scan (Read-Only) เดือน ${month} ... อาจใช้เวลา 10–30 วินาที (production_writes = 0)`;
+        try {
+          const resp = await win.fetch(HUB_ULTRADEEP_URL, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ month, scan_mode: scanMode })
+          });
+          const body = await resp.json().catch(() => ({}));
+          if (!resp.ok || !body.ok) {
+            if (st) st.textContent = `Ultra Deep Scan ไม่สำเร็จ (${body.error_code || resp.status}): ${body.message || 'ตรวจสอบสถานะเครือข่าย/ปลายทาง'}`;
+          } else {
+            if (st) st.textContent = `สแกนเสร็จสิ้น (${bangkokClock(body.ran_at)}) · ${body.scan_status} · production_writes = 0`;
+            renderUltraDeepResult(body);
+          }
+        } catch (_) {
+          if (st) st.textContent = 'เชื่อมต่อ Ultra Deep Scan ไม่สำเร็จ กรุณาลองใหม่';
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+
     if ($('refreshBtn')) $('refreshBtn').addEventListener('click', loadAll);
     if ($('closeDetailBtn')) $('closeDetailBtn').addEventListener('click', () => { if ($('detailDrawer')) $('detailDrawer').hidden = true; });
 

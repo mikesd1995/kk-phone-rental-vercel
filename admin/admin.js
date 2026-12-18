@@ -38,6 +38,7 @@
     eventControlMonth:safeSessionGet("kk_admin_event_control_month") || "", eventControlSort:"date_asc",
     eventControlSelectedOnly:false, eventControlSelected:new Set(), lastUndo:null, mutationAction:"",
     todayMode:"today", accessories:[], accessoriesLoaded:false, accessoriesLoading:false, accessoriesError:"",
+    bulkSelectedBookingKeys:new Set(), bulkPendingStatusByKey:new Map(), bulkEventFilter:"", bulkStatusFilter:"active", bulkSearch:"",
     dirtyTabs:new Set(), selectsSnapshotRef:null, customerArchiveTimer:null, customerArchiveRequestedFor:null
   };
   function debounceUi(fn, waitMs=120){
@@ -2898,7 +2899,210 @@
     fillAssetList("#lensAssetOptions","lens");
   }
 
+  const BULK_STAGES=[
+    {key:"prepared",label:"เตรียม"},
+    {key:"picked_up",label:"รับเครื่อง"},
+    {key:"returned",label:"คืนเครื่อง"},
+    {key:"uploaded",label:"อัพไฟล์แล้ว"},
+    {key:"completed",label:"ปิดงาน"}
+  ];
+  const BULK_STAGE_RANK={pending:0,confirmed:0,prepared:1,picked_up:2,returned:3,uploaded:4,completed:5,cancelled:-1,no_show:-1};
+  const BULK_RANK_TO_STATUS={0:"confirmed",1:"prepared",2:"picked_up",3:"returned",4:"uploaded",5:"completed"};
+
+  function bulkBookingKey(b){
+    const id=String(b&&b.booking_id||"").trim();
+    if(id) return id;
+    const row=String(b&&b.row_number||"").trim();
+    return row ? "row:"+row : "";
+  }
+  function findBookingByBulkKey(key){
+    const target=String(key||"").trim();
+    if(!target) return null;
+    return (((state.data||{}).bookings)||[]).find(b=>bulkBookingKey(b)===target) || null;
+  }
+  function bulkChecklistBookings(){
+    const all=(((state.data||{}).bookings)||[]).filter(b=>bulkBookingKey(b));
+    const q=String(state.bulkSearch||"").trim().toLowerCase();
+    const evFilter=String(state.bulkEventFilter||"").trim();
+    const stFilter=String(state.bulkStatusFilter||"active").trim();
+    return all.filter(b=>{
+      const st=normalizeBookingStatus(b.booking_status);
+      if(stFilter==="active" && ["completed","cancelled","no_show"].includes(st)) return false;
+      if(stFilter==="awaiting_pickup" && !["pending","confirmed","prepared"].includes(st)) return false;
+      if(stFilter==="picked_up" && st!=="picked_up") return false;
+      if(stFilter==="returned" && st!=="returned") return false;
+      if(stFilter==="uploaded" && st!=="uploaded") return false;
+      if(evFilter && String(b.event_id||b.event_name||"").trim()!==evFilter) return false;
+      if(q){
+        const hay=[b.customer_name,b.customer_phone,b.customer_contact,b.event_name,b.booking_id,b.phone_model_name,b.package_name].join(" ").toLowerCase();
+        if(!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a,b)=>{
+      const da=String(a.event_date||"9999-99-99").localeCompare(String(b.event_date||"9999-99-99"));
+      if(da!==0) return da;
+      return String(a.customer_name||"").localeCompare(String(b.customer_name||""),"th");
+    });
+  }
+  function updateBulkToolbarUi(visibleRows){
+    const selCount=state.bulkSelectedBookingKeys.size;
+    const pendingCount=state.bulkPendingStatusByKey.size;
+    if($("#bulkSelectedCount")) $("#bulkSelectedCount").textContent=`เลือกแล้ว ${selCount} รายการ`;
+    if($("#bulkCustomerSummaryBadge")) $("#bulkCustomerSummaryBadge").textContent=`${visibleRows.length} รายการ`;
+    const pendingWrap=$("#bulkPendingActions");
+    if(pendingWrap){
+      pendingWrap.hidden=pendingCount===0;
+      if($("#bulkPendingBadge")) $("#bulkPendingBadge").textContent=`รอการบันทึก ${pendingCount} แถว`;
+      if($("#bulkSavePendingBtn")) $("#bulkSavePendingBtn").textContent=`บันทึกที่ติ๊กทั้งหมด (${pendingCount})`;
+    }
+    const allCb=$("#bulkSelectAllCb");
+    if(allCb){
+      const visKeys=visibleRows.map(bulkBookingKey);
+      const checkedInVis=visKeys.filter(k=>state.bulkSelectedBookingKeys.has(k)).length;
+      allCb.checked=visKeys.length>0 && checkedInVis===visKeys.length;
+      allCb.indeterminate=checkedInVis>0 && checkedInVis<visKeys.length;
+    }
+  }
+  function renderBulkCustomerChecklist(){
+    const tableEl=$("#customerBulkChecklistTable");
+    if(!tableEl) return;
+    const allBookings=((state.data||{}).bookings)||[];
+    const eventSelect=$("#bulkCustomerEventFilter");
+    if(eventSelect){
+      const currentVal=state.bulkEventFilter || eventSelect.value || "";
+      const seenEvents=new Map();
+      allBookings.forEach(b=>{
+        const key=String(b.event_id||b.event_name||"").trim();
+        if(!key || seenEvents.has(key)) return;
+        const label=`${b.event_name||key}${b.event_date ? " ("+fmtDate(b.event_date)+")" : ""}`;
+        seenEvents.set(key,label);
+      });
+      const opts=['<option value="">ทุกงาน</option>'];
+      Array.from(seenEvents.entries()).sort((a,b)=>a[1].localeCompare(b[1],"th")).forEach(([k,label])=>{
+        opts.push(`<option value="${esc(k)}"${k===currentVal?" selected":""}>${esc(label)}</option>`);
+      });
+      eventSelect.innerHTML=opts.join("");
+      eventSelect.value=currentVal;
+    }
+
+    const rows=bulkChecklistBookings();
+    const visible=rows.slice(0,150);
+    if(!visible.length){
+      tableEl.innerHTML='<thead><tr><th>เช็กลิสต์ลูกค้า</th></tr></thead><tbody><tr><td class="empty-note">ไม่พบรายการลูกค้าที่ตรงกับตัวกรอง</td></tr></tbody>';
+      updateBulkToolbarUi([]);
+      return;
+    }
+    const head=`<thead><tr>
+      <th style="width:38px"><input type="checkbox" id="bulkSelectAllCb" class="bulk-select-cb" aria-label="เลือกทั้งหมดที่แสดง" /></th>
+      <th>ลูกค้า / ติดต่อ</th>
+      <th>งาน / วันงาน / รุ่น</th>
+      <th>สถานะ</th>
+      <th>ติ๊กสถานะ (เรียงตามขั้น)</th>
+    </tr></thead>`;
+    const bodyRows=visible.map(b=>{
+      const key=bulkBookingKey(b);
+      const currentSt=normalizeBookingStatus(b.booking_status);
+      const pendingSt=state.bulkPendingStatusByKey.get(key) || "";
+      const effectiveSt=pendingSt || currentSt;
+      const currentRank=BULK_STAGE_RANK[currentSt] ?? 0;
+      const effectiveRank=BULK_STAGE_RANK[effectiveSt] ?? 0;
+      const isSelected=state.bulkSelectedBookingKeys.has(key);
+      const customerKey=b.customer_key || b.customer_phone || b.customer_contact || b.customer_name || "";
+      const unpaidBadge=isUnpaidPayment(b.payment_status) ? ' <span class="pill warn">ยังไม่จ่าย</span>' : '';
+      const statusCls=['cancelled','no_show'].includes(effectiveSt)?'bad':(['returned','uploaded','completed'].includes(effectiveSt)?'ok':'warn');
+      const pendingArrow=pendingSt && pendingSt!==currentSt ? `<div class="muted" style="font-size:11px;margin-top:3px">เดิม: ${esc(bookingLifecycleLabel(currentSt))} → <strong>${esc(bookingLifecycleLabel(pendingSt))}</strong></div>` : '';
+      const stageChecks=BULK_STAGES.map(st=>{
+        const stageRank=BULK_STAGE_RANK[st.key];
+        const checked=effectiveRank>=stageRank && effectiveRank>0;
+        const isPendingStage=Boolean(pendingSt && pendingSt!==currentSt && checked && currentRank<stageRank) || (pendingSt===st.key);
+        const cls="bulk-stage-check"+(isPendingStage?" is-pending":(checked?" is-done":""));
+        return `<label class="${cls}"><input type="checkbox" data-bulk-stage-key="${esc(key)}" data-bulk-stage-status="${esc(st.key)}"${checked?" checked":""} /><span>${esc(st.label)}</span></label>`;
+      }).join("");
+      const rowCls=[pendingSt&&pendingSt!==currentSt?"bulk-row-pending":"", isSelected?"bulk-row-selected":""].filter(Boolean).join(" ");
+      return `<tr class="${rowCls}" data-bulk-row-key="${esc(key)}">
+        <td><input type="checkbox" class="bulk-select-cb" data-bulk-select-row="${esc(key)}"${isSelected?" checked":""} aria-label="เลือก ${esc(b.customer_name||key)}" /></td>
+        <td>
+          <div><strong>${esc(b.customer_name||"-")}</strong></div>
+          <div class="muted" style="font-size:12px">${esc([b.customer_phone,b.customer_contact].filter(Boolean).join(" / ")||"-")}</div>
+          ${customerKey?`<button class="mini-btn" type="button" data-customer-key="${esc(customerKey)}" style="margin-top:4px">ดู CRM</button>`:""}
+        </td>
+        <td>
+          <div><strong>${esc(b.event_name||b.event_id||"-")}</strong></div>
+          <div class="muted" style="font-size:12px">${esc(fmtDate(b.event_date))} · ${esc(b.phone_model_name||b.package_name||"-")}${unpaidBadge}</div>
+        </td>
+        <td>
+          <span class="pill ${statusCls}">${esc(bookingLifecycleLabel(effectiveSt))}</span>
+          ${pendingArrow}
+        </td>
+        <td><div class="bulk-stage-group">${stageChecks}</div></td>
+      </tr>`;
+    }).join("");
+    tableEl.innerHTML=head+"<tbody>"+bodyRows+"</tbody>";
+    updateBulkToolbarUi(visible);
+  }
+  async function confirmBulkBookingPreview({actionLabel,updates,skipped}){
+    const unpaidCount=updates.filter(u=>['picked_up','returned','uploaded','completed'].includes(u.targetStatus) && isUnpaidPayment(u.booking.payment_status)).length;
+    const warnLine=unpaidCount ? `⚠️ มี ${unpaidCount} รายการที่สถานะชำระเงินยังเป็น unpaid — ตรวจยอดรับเงินจริงด้วย` : "ระบบจะอัปเดตทีละรายการอย่างปลอดภัยด้วย booking_id และรีเฟรชหลังเสร็จ 1 ครั้ง";
+    const dialog=$("#batchPreviewDialog");
+    if(!dialog || typeof dialog.showModal!=="function"){
+      const names=updates.slice(0,10).map(u=>`- ${u.booking.customer_name||u.key} → ${bookingLifecycleLabel(u.targetStatus)}`).join("\n");
+      return confirm(`${actionLabel} (${updates.length} รายการ)\n${warnLine}\n\n${names}${updates.length>10?"\n...":""}`);
+    }
+    $("#batchPreviewTitle").textContent=`${actionLabel} · ${updates.length} รายการ`;
+    $("#batchPreviewImpact").textContent=warnLine;
+    $("#batchPreviewSkipped").textContent=skipped ? `ข้าม ${skipped} รายการที่อยู่สถานะเป้าหมายแล้ว` : "ไม่มีรายการซ้ำที่ต้องข้าม";
+    $("#batchPreviewList").innerHTML=updates.map(u=>`<div class="batch-preview-item"><strong>${esc(u.booking.customer_name||u.key)}</strong><span>${esc(u.booking.event_name||"")} · ${esc(bookingLifecycleLabel(u.booking.booking_status))} → <b>${esc(bookingLifecycleLabel(u.targetStatus))}</b></span></div>`).join("");
+    $("#batchPreviewConfirm").textContent=`ยืนยันอัปเดต ${updates.length} รายการ`;
+    return new Promise(resolve=>{
+      const yes=$("#batchPreviewConfirm"), no=$("#batchPreviewCancel");
+      const finish=value=>{yes.onclick=null;no.onclick=null;try{dialog.close();}catch(_){}resolve(value);};
+      yes.onclick=()=>finish(true); no.onclick=()=>finish(false);
+      dialog.oncancel=ev=>{ev.preventDefault();finish(false);};
+      dialog.showModal();
+    });
+  }
+  async function executeBulkBookingUpdates(rawUpdates,actionLabel){
+    const validUpdates=[];
+    let skipped=0;
+    for(const u of rawUpdates){
+      if(!u || !u.booking || !u.targetStatus) continue;
+      const cur=normalizeBookingStatus(u.booking.booking_status);
+      if(cur===u.targetStatus){ skipped+=1; continue; }
+      validUpdates.push(u);
+    }
+    if(!validUpdates.length){
+      return showNotice(skipped ? `ทุกรายการ (${skipped}) อยู่ในสถานะเป้าหมายแล้ว` : "ไม่มีรายการที่ต้องอัปเดต","warn");
+    }
+    const ok=await confirmBulkBookingPreview({actionLabel,updates:validUpdates,skipped});
+    if(!ok) return;
+    const prog=$("#bulkProgressBar");
+    if(prog){ prog.classList.remove("hidden"); prog.textContent=`กำลังอัปเดต 0/${validUpdates.length} รายการ...`; }
+    let successCount=0;
+    const failed=[];
+    for(let i=0;i<validUpdates.length;i++){
+      const u=validUpdates[i];
+      if(prog) prog.textContent=`กำลังอัปเดต ${i+1}/${validUpdates.length}: ${u.booking.customer_name||u.key} → ${bookingLifecycleLabel(u.targetStatus)}...`;
+      try{
+        const payload=Object.assign(bookingMutationIdentity(u.booking,u.booking.row_number),{booking_status:u.targetStatus});
+        await api("updateBooking",payload);
+        successCount+=1;
+        state.bulkPendingStatusByKey.delete(u.key);
+        state.bulkSelectedBookingKeys.delete(u.key);
+      }catch(err){
+        failed.push(`${u.booking.customer_name||u.key}: ${err&&err.message||"error"}`);
+      }
+    }
+    if(prog){ prog.textContent=""; prog.classList.add("hidden"); }
+    await refresh();
+    if(failed.length){
+      showNotice(`อัปเดตสำเร็จ ${successCount}/${validUpdates.length} รายการ · ไม่สำเร็จ ${failed.length}: ${failed.slice(0,2).join(" | ")}`,"warn");
+    }else{
+      showNotice(`อัปเดตสถานะสำเร็จทั้งหมด ${successCount} รายการ (${actionLabel})`,"ok");
+    }
+  }
+
   function renderCustomerPanels(customerHistory){
+    renderBulkCustomerChecklist();
     if($("#customerStatsCount")) $("#customerStatsCount").textContent=customerHistory.length+" รายการ";
     table($("#customerStatsTable"),[
       {label:"ลูกค้า",key:"customer_name"},
@@ -3699,6 +3903,132 @@
     const customerSearch=$("#customerSearch");
     const debouncedCustomerRender=debounceUi(()=>render({tab:"customers"}),120);
     if(customerSearch) customerSearch.addEventListener("input",debouncedCustomerRender);
+
+    // Bulk Customer Handover & Upload Checklist Listeners
+    const bulkSearchInput=$("#bulkCustomerSearch");
+    const debouncedBulkRender=debounceUi(()=>renderBulkCustomerChecklist(),100);
+    if(bulkSearchInput) bulkSearchInput.addEventListener("input",()=>{ state.bulkSearch=bulkSearchInput.value; debouncedBulkRender(); });
+    const bulkEventSelect=$("#bulkCustomerEventFilter");
+    if(bulkEventSelect) bulkEventSelect.addEventListener("change",()=>{ state.bulkEventFilter=bulkEventSelect.value; renderBulkCustomerChecklist(); });
+    const bulkStatusSelect=$("#bulkCustomerStatusFilter");
+    if(bulkStatusSelect) bulkStatusSelect.addEventListener("change",()=>{ state.bulkStatusFilter=bulkStatusSelect.value; renderBulkCustomerChecklist(); });
+    const bulkSelectVisibleBtn=$("#bulkSelectVisibleBtn");
+    if(bulkSelectVisibleBtn) bulkSelectVisibleBtn.addEventListener("click",()=>{
+      bulkChecklistBookings().slice(0,150).forEach(b=>state.bulkSelectedBookingKeys.add(bulkBookingKey(b)));
+      renderBulkCustomerChecklist();
+    });
+    const bulkClearSelectionBtn=$("#bulkClearSelectionBtn");
+    if(bulkClearSelectionBtn) bulkClearSelectionBtn.addEventListener("click",()=>{
+      state.bulkSelectedBookingKeys.clear();
+      renderBulkCustomerChecklist();
+    });
+    const bulkClearPendingBtn=$("#bulkClearPendingBtn");
+    if(bulkClearPendingBtn) bulkClearPendingBtn.addEventListener("click",()=>{
+      state.bulkPendingStatusByKey.clear();
+      renderBulkCustomerChecklist();
+    });
+    const bulkSavePendingBtn=$("#bulkSavePendingBtn");
+    if(bulkSavePendingBtn) bulkSavePendingBtn.addEventListener("click",()=>{
+      const updates=[];
+      state.bulkPendingStatusByKey.forEach((targetStatus,key)=>{
+        const booking=findBookingByBulkKey(key);
+        if(booking) updates.push({booking,key,targetStatus});
+      });
+      executeBulkBookingUpdates(updates,"บันทึกสถานะที่ติ๊กทั้งหมด");
+    });
+    document.addEventListener("change",ev=>{
+      if(ev.target && ev.target.id==="bulkSelectAllCb"){
+        const checked=ev.target.checked;
+        bulkChecklistBookings().slice(0,150).forEach(b=>{
+          const k=bulkBookingKey(b);
+          if(checked) state.bulkSelectedBookingKeys.add(k);
+          else state.bulkSelectedBookingKeys.delete(k);
+        });
+        renderBulkCustomerChecklist();
+        return;
+      }
+      const rowCb=ev.target && ev.target.closest && ev.target.closest("[data-bulk-select-row]");
+      if(rowCb){
+        const k=rowCb.getAttribute("data-bulk-select-row")||"";
+        if(rowCb.checked) state.bulkSelectedBookingKeys.add(k);
+        else state.bulkSelectedBookingKeys.delete(k);
+        renderBulkCustomerChecklist();
+        return;
+      }
+      const stageCb=ev.target && ev.target.closest && ev.target.closest("[data-bulk-stage-key]");
+      if(stageCb){
+        const key=stageCb.getAttribute("data-bulk-stage-key")||"";
+        const clickedStatus=stageCb.getAttribute("data-bulk-stage-status")||"";
+        const booking=findBookingByBulkKey(key);
+        if(!booking || !clickedStatus) return;
+        const currentSt=normalizeBookingStatus(booking.booking_status);
+        const clickedRank=BULK_STAGE_RANK[clickedStatus] ?? 0;
+        let nextStatus=clickedStatus;
+        if(!stageCb.checked){
+          nextStatus=BULK_RANK_TO_STATUS[Math.max(0,clickedRank-1)] || "confirmed";
+        }
+        if(nextStatus===currentSt) state.bulkPendingStatusByKey.delete(key);
+        else state.bulkPendingStatusByKey.set(key,nextStatus);
+        renderBulkCustomerChecklist();
+      }
+    });
+    document.addEventListener("click",ev=>{
+      const bulkStatusBtn=ev.target && ev.target.closest && ev.target.closest("[data-bulk-booking-status]");
+      if(!bulkStatusBtn) return;
+      ev.preventDefault();
+      const targetStatus=bulkStatusBtn.getAttribute("data-bulk-booking-status")||"";
+      if(!state.bulkSelectedBookingKeys.size){
+        return showNotice("กรุณาติ๊กเลือกรายชื่อลูกค้าด้านซ้ายก่อนกดเปลี่ยนสถานะกลุ่ม (หรือติ๊กช่องสถานะรายแถวแล้วกดบันทึกทั้งหมด)","warn");
+      }
+      const updates=[];
+      state.bulkSelectedBookingKeys.forEach(key=>{
+        const booking=findBookingByBulkKey(key);
+        if(booking) updates.push({booking,key,targetStatus});
+      });
+      executeBulkBookingUpdates(updates,`เปลี่ยนสถานะเป็น ${bookingLifecycleLabel(targetStatus)}`);
+    });
+
+    // Overview Ultra Deep Scan (Read-Only) Button
+    const ovMonth=$("#overviewUltraDeepMonth");
+    if(ovMonth && !ovMonth.value){
+      const dNow=new Date();
+      ovMonth.value=`${dNow.getFullYear()}-${String(dNow.getMonth()+1).padStart(2,"0")}`;
+    }
+    const ovUltraBtn=$("#overviewUltraDeepBtn");
+    if(ovUltraBtn) ovUltraBtn.addEventListener("click",async()=>{
+      const st=$("#overviewUltraDeepStatus");
+      const box=$("#overviewUltraDeepResult");
+      const month=(ovMonth&&ovMonth.value) || `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,"0")}`;
+      setBusy(ovUltraBtn,true);
+      if(st) st.textContent=`กำลังรัน Ultra Deep Scan (Read-Only) เดือน ${month}...`;
+      try{
+        const resp=await fetch("/api/kk-admin?action=opsHubUltraDeepScan",{
+          method:"POST",
+          credentials:"same-origin",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({month,scan_mode:"ultra_deep"})
+        });
+        const body=await resp.json().catch(()=>({}));
+        if(!resp.ok || !body.ok){
+          if(st) st.textContent=`Scan ไม่สำเร็จ (${body.error_code||resp.status}): ${body.message||"ตรวจสอบการเชื่อมต่อ"}`;
+          showNotice("Ultra Deep Scan ไม่สำเร็จ: "+(body.error_code||resp.status),"warn");
+        }else{
+          const s=body.summary||{};
+          if(st) st.textContent=`เสร็จสิ้น (${body.scan_status}) · production_writes = 0`;
+          if(box){
+            box.classList.remove("hidden");
+            const blockers=Array.isArray(body.blockers)&&body.blockers.length ? ` · Blockers: ${esc(body.blockers.join(", "))}` : "";
+            box.innerHTML=`<strong>ผล Ultra Deep Scan (${esc(body.month)} · Read-Only)</strong>: พบ <b>${esc(s.candidate_count||0)}</b> งาน · ยืนยัน <b>${esc(s.verified_count||0)}</b> · HOLD <b>${esc(s.hold_count||0)}</b> · หลักฐานราคาคู่แข่ง <b>${esc(s.competitor_evidence_count||0)}</b> · แผนอัปเดต <b>${esc(s.planned_mutations_count||0)}</b>${blockers} · <a href="/admin/ops-hub.html">ดูรายละเอียดใน Ops Sites →</a>`;
+          }
+          showNotice(`Ultra Deep Scan เสร็จสิ้น (${body.scan_status}, production_writes=0)`,"ok");
+        }
+      }catch(_){
+        if(st) st.textContent="เชื่อมต่อ Ultra Deep Scan ไม่สำเร็จ";
+        showNotice("เชื่อมต่อ Ultra Deep Scan ไม่สำเร็จ","bad");
+      }finally{
+        setBusy(ovUltraBtn,false);
+      }
+    });
     document.addEventListener("click",ev=>{
       const btn=ev.target.closest("[data-customer-key]");
       if(!btn) return;
