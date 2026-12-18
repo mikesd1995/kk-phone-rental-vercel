@@ -14,6 +14,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --check api/health.js
+      - run: node --check api/kk-intelligence-health.js
       - run: node --check server/kk-fleet-sunset-guard.js
-      - run: node --test tests/kk-audit-hardening-20261219.test.js tests/kk-telegram-growth-studio.test.js
+      - run: node --test tests/kk-audit-hardening-20261219.test.js tests/kk-admin-pin-rate-limit-sql.test.js tests/kk-telegram-growth-studio.test.js
