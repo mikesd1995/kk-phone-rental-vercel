@@ -10,6 +10,9 @@
 // - Adds month dropdown selector and removes soon-only filter button
 
 var APP       = window.KK_CONFIG || {};
+var SITE_ORIGIN = String(APP.siteOrigin || APP.siteUrl || "https://kk-phone-rental.vercel.app").replace(/\/+$/, "");
+var SITE_URL  = SITE_ORIGIN + "/";
+var SITE_HOST = SITE_ORIGIN.replace(/^https?:\/\//i, "").split("/")[0] || "kk-phone-rental.vercel.app";
 var KK_APP_VERSION = APP.appVersion || "v16.7.0_CRM_PRO_PHASE3_9_5_4_BOOKING_STOCK_RESERVATION_FIX";
 var DEFAULT_TITLE = "KK Phone Rental | เช่ามือถือคอนเสิร์ต แฟนมีท และอีเวนต์";
 var DEFAULT_DESCRIPTION = "KK Phone Rental บริการเช่ามือถือสำหรับคอนเสิร์ต แฟนมีต และอีเวนต์ เลือกงาน เช็กคิวว่าง และจองผ่าน LINE OA";
@@ -844,8 +847,9 @@ function storefrontPosterOverride(row){
 }
 // This exact first-party asset is an approved temporary placeholder, never official event artwork.
 function isKKTemporaryBrandArtwork(url){
-  return String(url||"").trim().split(/[?#]/)[0]===
-    "https://kk-phone-rental.vercel.app/assets/kk-brand-hero-final-20260920.png";
+  var cfg=(typeof APP!=="undefined"&&APP)||(typeof window!=="undefined"&&window.KK_CONFIG)||{};
+  var origin=String(cfg.siteOrigin||cfg.siteUrl||"https://kk-phone-rental.vercel.app").replace(/\/+$/,"");
+  return String(url||"").trim().split(/[?#]/)[0]===origin+"/assets/kk-brand-hero-final-20260920.png";
 }
 function eventArtworkAlt(name,isTemporary,lang){
   var n=String(name||"").trim();
@@ -1503,8 +1507,8 @@ function emptyMsg(){
 // ─── DOM ──────────────────────────────────────────────────────────────────
 function applyConfig(){
   DEFAULT_OG_IMAGE = APP.headerImage || DEFAULT_OG_IMAGE;
-  if(APP.siteUrl){
-    var canonical=document.querySelector('link[rel="canonical"]'); if(canonical)canonical.href=APP.siteUrl;
+  if(SITE_URL){
+    var canonical=document.querySelector('link[rel="canonical"]'); if(canonical)canonical.href=SITE_URL;
   }
   if(APP.headerImage){var h=document.querySelector(".brand-header-img");if(h)h.src=APP.headerImage;}
   resetMeta();
@@ -2416,7 +2420,7 @@ document.addEventListener("DOMContentLoaded",function(){
       ? "Concert phone rental booking & availability: "+shareUrl+"\nLINE OA: @827blnmo (Zero upfront deposit, on-site handover)"
       : "เช็กคิวว่างและจองมือถือไปคอน: "+shareUrl+"\nLINE OA: @827blnmo (ไม่เก็บมัดจำล่วงหน้า รับ-คืนที่หน้างาน)");
     var stamp=new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z");
-    var uid=String(c.id||"kk-event").replace(/[^A-Za-z0-9._-]/g,"")+"@kk-phone-rental.vercel.app";
+    var uid=String(c.id||"kk-event").replace(/[^A-Za-z0-9._-]/g,"")+"@"+SITE_HOST;
     return [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",

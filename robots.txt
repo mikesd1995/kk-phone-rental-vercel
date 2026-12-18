@@ -3,4 +3,5 @@ Allow: /
 Disallow: /admin/
 Disallow: /api/
 
+# Domain-prep: sync Sitemap origin with KK_SITE_ORIGIN in config.js
 Sitemap: https://kk-phone-rental.vercel.app/sitemap.xml
