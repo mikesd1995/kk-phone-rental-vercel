@@ -384,6 +384,28 @@ function requestQueryValue(req, key) {
   return '';
 }
 
+function parseThaiSlashDateIso(raw) {
+  const m = String(raw || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return '';
+  let y = Number(m[3]);
+  if (y > 2400) y -= 543;
+  const mo = Number(m[2]);
+  const d = Number(m[1]);
+  if (y < 2024 || y > 2035 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return '';
+  return `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function safeJsonLd(obj) {
+  return JSON.stringify(obj)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 function renderEventSharePage(eventId, text, lang) {
   const isEn = String(lang || '').trim().toLowerCase() === 'en';
   const rows = parseCsvRows(text);
@@ -400,6 +422,7 @@ function renderEventSharePage(eventId, text, lang) {
   const site = getSiteOrigin();
   const target = site + '/?event=' + encodeURIComponent(eventId) + (isEn ? '&lang=en' : '');
   const shareUrl = site + '/event/' + encodeURIComponent(eventId) + (isEn ? '?lang=en' : '');
+  const eventName = event && String(event.event_name || '').trim() ? String(event.event_name).trim() : 'KK Phone Rental';
   const title = event && event.event_name ? event.event_name + ' | KK Phone Rental' : 'KK Phone Rental';
   const desc = event
     ? (isEn
@@ -408,14 +431,51 @@ function renderEventSharePage(eventId, text, lang) {
     : (isEn
       ? 'Phone & telephoto lens rental for concerts and fan meets in Thailand. Check live slots and book via LINE OA.'
       : 'เช่ามือถือสำหรับคอนเสิร์ต แฟนมีท และอีเวนต์ ดูคิวว่างและจองผ่าน LINE OA');
-  const image = event && String(event.poster_image_url || '').trim()
-    ? String(event.poster_image_url).trim()
-    : site + '/assets/kk-brand-hero-final-20260920.png';
+  const rawImg = event && String(event.poster_image_url || '').trim();
+  let safePoster = '';
+  if (rawImg) {
+    try {
+      const u = new URL(rawImg);
+      if (u.protocol === 'https:' && !u.username && !u.password) safePoster = u.toString();
+    } catch (_) {}
+  }
+  const image = safePoster || (site + '/assets/kk-brand-hero-final-20260920.png');
+  const availPhones = Number(event && event.available_phone_count) || 0;
+  const isOpen = availPhones > 0;
+  const statusLabel = event
+    ? (isOpen
+      ? (isEn ? `${availPhones} phone${availPhones === 1 ? '' : 's'} available` : `ว่าง ${availPhones} เครื่อง`)
+      : (isEn ? 'Waitlist open' : 'รอคิวหลุด'))
+    : (isEn ? 'Live Schedule' : 'ตารางงานล่าสุด');
+  const startDateIso = event ? parseThaiSlashDateIso(event.event_date_text) : '';
+  const ldJson = event ? safeJsonLd({
+    '@context': 'https://schema.org',
+    '@type': 'Event',
+    name: eventName,
+    ...(startDateIso ? { startDate: startDateIso } : {}),
+    eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+    eventStatus: 'https://schema.org/EventScheduled',
+    ...(event.venue ? { location: { '@type': 'Place', name: String(event.venue).trim() } } : {}),
+    image: [image],
+    description: desc,
+    url: shareUrl,
+    organizer: { '@type': 'Organization', name: 'KK Phone Rental', url: site },
+    offers: {
+      '@type': 'Offer',
+      url: target,
+      priceCurrency: 'THB',
+      availability: isOpen ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut'
+    }
+  }) : '';
+  const dateText = event && event.event_date_text ? String(event.event_date_text).trim() : '';
+  const venueText = event && event.venue ? String(event.venue).trim() : '';
   return '<!doctype html><html lang="' + (isEn ? 'en' : 'th') + '"><head>' +
     '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<title>' + escapeHtml(title) + '</title>' +
     '<meta name="description" content="' + escapeHtml(desc) + '">' +
     '<link rel="canonical" href="' + escapeHtml(target) + '">' +
+    '<link rel="icon" type="image/png" href="/favicon.png">' +
+    '<link rel="stylesheet" href="/assets/kk-event-share.css?v=20261218-w4">' +
     '<meta http-equiv="refresh" content="0;url=' + escapeHtml(target) + '">' +
     '<meta property="og:type" content="website">' +
     '<meta property="og:site_name" content="KK Phone Rental">' +
@@ -428,7 +488,20 @@ function renderEventSharePage(eventId, text, lang) {
     '<meta name="twitter:title" content="' + escapeHtml(title) + '">' +
     '<meta name="twitter:description" content="' + escapeHtml(desc) + '">' +
     '<meta name="twitter:image" content="' + escapeHtml(image) + '">' +
-    '</head><body><p>' + (isEn ? 'Opening event details… ' : 'กำลังเปิดรายละเอียดงาน… ') + '<a href="' + escapeHtml(target) + '">' + (isEn ? 'Open KK Phone Rental' : 'เปิด KK Phone Rental') + '</a></p></body></html>';
+    (ldJson ? '<script type="application/ld+json">' + ldJson + '</script>' : '') +
+    '</head><body><main class="ev-card">' +
+    '<header class="ev-top"><a class="ev-brand" href="' + escapeHtml(site + '/') + '"><span class="ev-mark" aria-hidden="true">KK</span><span>KK Phone Rental</span></a>' +
+    '<span class="ev-status ' + (isOpen ? 'is-open' : 'is-full') + '">' + escapeHtml(statusLabel) + '</span></header>' +
+    '<section class="ev-hero">' +
+    '<img class="ev-poster" src="' + escapeHtml(image) + '" alt="' + escapeHtml(eventName) + '" width="120" height="150">' +
+    '<div class="ev-info"><h1 class="ev-title">' + escapeHtml(eventName) + '</h1>' +
+    (dateText ? '<p class="ev-meta">📅 ' + escapeHtml(dateText) + '</p>' : '') +
+    (venueText ? '<p class="ev-meta">📍 ' + escapeHtml(venueText) + '</p>' : '') +
+    '<div class="ev-pills"><span class="ev-pill">' + (isEn ? 'Zero deposit' : 'ไม่เก็บมัดจำล่วงหน้า') + '</span>' +
+    '<span class="ev-pill">' + (isEn ? 'Venue pickup & return' : 'รับ–คืนหน้างาน') + '</span></div></div></section>' +
+    '<div class="ev-actions"><a class="ev-cta" href="' + escapeHtml(target) + '">' + (isEn ? 'View packages &amp; book →' : 'เปิดดูแพ็กเกจและจองเลย →') + '</a>' +
+    '<p class="ev-note">' + (isEn ? 'Opening live event packages on KK Phone Rental…' : 'กำลังเปิดหน้ารายละเอียดงานและคิวว่างล่าสุด…') + '</p></div>' +
+    '</main></body></html>';
 }
 
 function renderSitemapXml(text) {
@@ -615,8 +688,8 @@ module.exports = async function handler(req, res) {
     : '';
   const cacheKey = cacheKeyFor(sheet, range);
 
-  const storeProjectedInCache = (key, projected) => {
-    if (!cacheEnv || !key) return;
+  const storeProjectedInCache = (key, projected, guard) => {
+    if (!cacheEnv || !key || (guard && guard.expired)) return;
     if (cacheEnv.store.size >= FEED_CACHE_MAX_ENTRIES && !cacheEnv.store.has(key)) {
       const oldestKey = cacheEnv.store.keys().next().value;
       if (oldestKey !== undefined) cacheEnv.store.delete(oldestKey);
@@ -645,13 +718,33 @@ module.exports = async function handler(req, res) {
     ? ['dual-batch', sheetId, privateState.authMode, coreState.transport].join('|')
     : '';
 
-  const runDualBatchPrefetch = async () => {
+  const withDeadline = (promise, ms, code, guard) => {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        if (guard) guard.expired = true;
+        reject(Object.assign(new Error(code), { code }));
+      }, ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  };
+  const totalBudgetMs = Math.max(300, Number(process.env.KK_DATA_TOTAL_BUDGET_MS) || 18000);
+  const batchDeadlineMs = Math.min(totalBudgetMs, Math.max(200, Number(process.env.KK_DATA_BATCH_DEADLINE_MS) || 12000));
+
+  const runDualBatchPrefetch = async (deadlineMs = batchDeadlineMs) => {
     const batchItems = [
       { sheet: '08_Web_Ready', range: 'A4:K' },
       { sheet: '09_Web_Packages', range: 'A4:N' }
     ];
+    const guard = { expired: false };
     const upstreamStarted = Date.now();
-    const csvList = await CorePrivacy.readCsvBatch({ sheetId, items: batchItems });
+    const csvList = await withDeadline(
+      CorePrivacy.readCsvBatch({ sheetId, items: batchItems }),
+      deadlineMs,
+      'UPSTREAM_BATCH_TIMEOUT',
+      guard
+    );
+    if (guard.expired) throw Object.assign(new Error('UPSTREAM_BATCH_TIMEOUT'), { code: 'UPSTREAM_BATCH_TIMEOUT' });
     const upstreamMs = Date.now() - upstreamStarted;
     if (!Array.isArray(csvList) || csvList.length !== 2 || !csvList[0] || !csvList[1]) {
       throw new Error('BATCH_EMPTY');
@@ -676,13 +769,13 @@ module.exports = async function handler(req, res) {
         projectMs,
         ts: Date.now()
       };
-      storeProjectedInCache(cacheKeyFor(item.sheet, item.range), projected);
+      storeProjectedInCache(cacheKeyFor(item.sheet, item.range), projected, guard);
       outBySheet[item.sheet] = projected;
     }
     return outBySheet;
   };
 
-  const fetchAndProject = async () => {
+  const fetchAndProject = async (guard = null) => {
     const upstreamStarted = Date.now();
     let rawText = '';
     let readSource = '';
@@ -741,42 +834,69 @@ module.exports = async function handler(req, res) {
       projectMs,
       ts: Date.now()
     };
-    if (cacheEnv && cacheKey) {
-      if (cacheEnv.store.size >= FEED_CACHE_MAX_ENTRIES && !cacheEnv.store.has(cacheKey)) {
-        const oldestKey = cacheEnv.store.keys().next().value;
-        if (oldestKey !== undefined) cacheEnv.store.delete(oldestKey);
-      }
-      cacheEnv.store.set(cacheKey, projected);
-    }
+    storeProjectedInCache(cacheKey, projected, guard);
     return projected;
   };
 
-  const runSingleFlight = () => {
+  const timeoutFailure = () => ({
+    ok: false,
+    status: 503,
+    source: 'upstream-timeout',
+    message: 'Public data upstream timed out.'
+  });
+
+  const runSingleFlight = (deadlineMs) => {
+    const remainingMs = Number.isFinite(deadlineMs)
+      ? deadlineMs
+      : (totalBudgetMs - (Date.now() - requestStarted));
+    if (remainingMs <= 80) return Promise.resolve(timeoutFailure());
     let pending = cacheEnv.inflight.get(cacheKey);
     if (!pending) {
-      pending = fetchAndProject().finally(() => {
-        if (cacheEnv.inflight.get(cacheKey) === pending) cacheEnv.inflight.delete(cacheKey);
-      });
+      const guard = { expired: false };
+      pending = withDeadline(fetchAndProject(guard), remainingMs, 'UPSTREAM_TOTAL_TIMEOUT', guard)
+        .catch(err => {
+          if (err && err.code === 'UPSTREAM_TOTAL_TIMEOUT') return timeoutFailure();
+          throw err;
+        })
+        .finally(() => {
+          if (cacheEnv.inflight.get(cacheKey) === pending) cacheEnv.inflight.delete(cacheKey);
+        });
       cacheEnv.inflight.set(cacheKey, pending);
     }
-    return pending;
+    return withDeadline(pending, remainingMs, 'UPSTREAM_TOTAL_TIMEOUT')
+      .catch(err => (err && err.code === 'UPSTREAM_TOTAL_TIMEOUT') ? timeoutFailure() : Promise.reject(err));
   };
 
   const runCoalesced = () => {
-    if (!cacheEnv || !cacheKey) return fetchAndProject();
+    if (!cacheEnv || !cacheKey) {
+      const remainingMs = totalBudgetMs - (Date.now() - requestStarted);
+      if (remainingMs <= 80) return Promise.resolve(timeoutFailure());
+      const guard = { expired: false };
+      return withDeadline(fetchAndProject(guard), remainingMs, 'UPSTREAM_TOTAL_TIMEOUT', guard)
+        .catch(err => (err && err.code === 'UPSTREAM_TOTAL_TIMEOUT') ? timeoutFailure() : Promise.reject(err));
+    }
     if (canDualBatch && dualBatchInflightKey) {
+      const remainingMs = totalBudgetMs - (Date.now() - requestStarted);
+      if (remainingMs <= 80) return Promise.resolve(timeoutFailure());
+      const effectiveBatchMs = Math.min(batchDeadlineMs, remainingMs);
       let batchPending = cacheEnv.inflight.get(dualBatchInflightKey);
       if (!batchPending) {
-        batchPending = runDualBatchPrefetch().finally(() => {
+        batchPending = runDualBatchPrefetch(effectiveBatchMs).finally(() => {
           if (cacheEnv.inflight.get(dualBatchInflightKey) === batchPending) {
             cacheEnv.inflight.delete(dualBatchInflightKey);
           }
         });
         cacheEnv.inflight.set(dualBatchInflightKey, batchPending);
       }
-      return batchPending
+      return withDeadline(batchPending, remainingMs, 'UPSTREAM_BATCH_TIMEOUT')
         .then(bySheet => (bySheet && bySheet[sheet]) ? bySheet[sheet] : runSingleFlight())
-        .catch(() => runSingleFlight());
+        .catch(err => {
+          const elapsed = Date.now() - requestStarted;
+          if ((err && err.code === 'UPSTREAM_BATCH_TIMEOUT') || elapsed >= Math.floor(totalBudgetMs * 0.6)) {
+            return timeoutFailure();
+          }
+          return runSingleFlight();
+        });
     }
     return runSingleFlight();
   };

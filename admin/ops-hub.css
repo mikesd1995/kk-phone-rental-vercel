@@ -297,7 +297,7 @@ h3.subhead { font-size: 15px; margin: 18px 0 10px; color: #253b61; }
 }
 
 /* Tables */
-.tablewrap { overflow: auto; }
+.tablewrap { overflow: auto; border-radius: 10px; }
 table { border-collapse: collapse; width: 100%; min-width: 820px; }
 th, td {
   text-align: left;
@@ -307,6 +307,9 @@ th, td {
   font-size: 13px;
 }
 th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   color: #556782;
   font-size: 12px;
   background: #f7faff;
