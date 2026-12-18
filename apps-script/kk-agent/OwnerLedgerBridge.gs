@@ -28,11 +28,31 @@ var KKOwnerTelegramBridge={send:function(candidate,claim,properties) {
   return {deferred:true};
 }};
 
+// Apps Script cannot import Node modules. Mirror KK_SITE_ORIGIN in Script
+// Properties at cutover. Until then pin only the exact helper default by
+// SHA-256. A public alias must never receive privileged producer requests.
+function ownerLedgerSiteOrigin_(properties,endpoint) {
+  var configured=String(properties.KK_SITE_ORIGIN||'').trim();
+  if(configured){
+    var matched=/^https:\/\/([a-z0-9.-]+)(?::443)?\/*$/i.exec(configured);
+    var host=matched&&matched[1].toLowerCase();
+    var labels=host&&host.split('.');
+    if(!host||host.length>253||labels.length<2||!/^[a-z]/.test(labels[labels.length-1])||
+       labels.some(function(label){return !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label);}))
+      throw new Error('OWNER_LEDGER_ENDPOINT_INVALID');
+    return 'https://'+host;
+  }
+  var origin=typeof endpoint==='string'&&/^https:\/\/[a-z0-9.-]+(?=\/)/.exec(endpoint);
+  return origin&&ownerLedgerHash_(origin[0])==='28a46406ac21699e7928b1c5254cea32ef47a8578032dfafefb183c24943ab89'
+    ? origin[0] : null;
+}
+
 function ownerLedgerBridgeConfig_(properties) {
   if (ScriptApp.getScriptId()!=='1NYvGpqhx8QJR6onHX07_8gWxSwIAvhblMDDpMWfYLEKK02sK352J0_WF') throw new Error('OWNER_LEDGER_SCRIPT_SCOPE_INVALID');
   var endpoint=properties.KK_OWNER_LEDGER_PRODUCER_ENDPOINT,secret=properties.KK_OWNER_LEDGER_PRODUCER_SECRET;
-  var canonical='https://kk-phone-rental.vercel.app/api/kk-make-owner-notify';
-  if (typeof endpoint!=='string' || (endpoint!==canonical && endpoint!==canonical+'?owner_transport=v1' &&
+  var origin=ownerLedgerSiteOrigin_(properties,endpoint);
+  var canonical=origin && origin+'/api/kk-make-owner-notify';
+  if (typeof endpoint!=='string' || ((!canonical || (endpoint!==canonical && endpoint!==canonical+'?owner_transport=v1')) &&
     !/^https:\/\/kk-phone-rental-vercel-[a-z0-9]+-mikesd1995s-projects\.vercel\.app\/api\/kk-make-owner-notify\?owner_transport=v1$/.test(endpoint))) throw new Error('OWNER_LEDGER_ENDPOINT_INVALID');
   if (typeof secret!=='string' || secret.length<32 || secret===properties.KK_MAKE_OWNER_TRANSPORT_SIGNING_SECRET) throw new Error('OWNER_LEDGER_PRODUCER_SECRET_UNBOUND');
   return {endpoint:endpoint,secret:secret};

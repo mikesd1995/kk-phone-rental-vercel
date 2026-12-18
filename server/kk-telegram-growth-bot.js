@@ -29,8 +29,7 @@ const {
   clip
 } = require('./kk-bangkok-date-utils');
 
-const SITE_ORIGIN = 'https://kk-phone-rental.vercel.app';
-const ADMIN_OVERVIEW_URL = `${SITE_ORIGIN}/admin/app#overview`;
+const { getSiteOrigin } = require('./site-origin');
 const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
 const TG_API_BASE = 'https://api.telegram.org';
 
@@ -1254,7 +1253,7 @@ async function sendOwnerBookingsSummary({ chatId, dateQuery = '', tg, env, now, 
         lines.push(`   📱 ${m.package_type} (${assets})${pickupPart}${pricePart} · สถานะ: ${m.booking_status} (${m.payment_status})`);
       });
     }
-    lines.push(`\n🔗 แก้ไข / จัดการคิว: ${SITE_ORIGIN}/admin/app#bookings`);
+    lines.push(`\n🔗 แก้ไข / จัดการคิว: ${getSiteOrigin()}/admin/app#bookings`);
     await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
     return { ok: true, action: 'bookings_by_date', date: dateQuery, count: matched.length };
   }
@@ -1269,7 +1268,7 @@ async function sendOwnerBookingsSummary({ chatId, dateQuery = '', tg, env, now, 
       lines.push(`${idx + 1}. [${r.booking_id || 'NO-ID'}] ${clip(r.event_name, 34)} (${dateStr}) · สถานะ: ${r.booking_status}`);
       lines.push(`   ⚠️ ${r.flags.join(', ')}`);
     });
-    lines.push(`\n🔒 ซ่อนข้อมูลติดต่อลูกค้าตามนโยบาย PII — ดูรายละเอียดเต็มที่: ${ADMIN_OVERVIEW_URL}`);
+    lines.push(`\n🔒 ซ่อนข้อมูลติดต่อลูกค้าตามนโยบาย PII — ดูรายละเอียดเต็มที่: ${getSiteOrigin()}/admin/app#overview`);
   }
   await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
   return { ok: true, action: 'bookings', risk_count: risks.length };
@@ -1292,7 +1291,7 @@ async function sendOwnerInventoryAndDriveSummary({ chatId, tg, env, now, readVal
   const expiredCount = driveItems.filter(d => d.expired).length;
   lines.push(`\n☁️ โฟลเดอร์ Drive ใกล้ครบ/เกิน 30 วัน: ${driveItems.length} รายการ (เกิน 30 วัน: ${expiredCount})`);
   if (driveItems.length) {
-    lines.push(`จัดการได้ที่ Admin: ${ADMIN_OVERVIEW_URL}`);
+    lines.push(`จัดการได้ที่ Admin: ${getSiteOrigin()}/admin/app#overview`);
   }
   await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
   return { ok: true, action: 'inventory', open_events: openEvents.length, drive_expiry: driveItems.length };
@@ -1658,7 +1657,7 @@ async function sendOwnerRevenueAndProfitReport({ chatId, tg, env = process.env, 
     `• คิวรับ-คืนวันนี้: ${digest.today_items.length} คิว | พรุ่งนี้: ${digest.tomorrow_items.length} คิว`,
     `• คิวเสี่ยงต้องตรวจ: ${digest.risk_bookings.length} รายการ | Drive ≥23 วัน: ${digest.drive_expiry.length} โฟลเดอร์`,
     '',
-    `🔒 รายงานแบบ Aggregate (ปิดบัง PII ลูกค้า) — ดูบัญชีละเอียดที่: ${ADMIN_OVERVIEW_URL}`
+    `🔒 รายงานแบบ Aggregate (ปิดบัง PII ลูกค้า) — ดูบัญชีละเอียดที่: ${getSiteOrigin()}/admin/app#overview`
   ].filter(Boolean);
 
   await tg.sendMessage(chatId, lines.join('\n'), menuKeyboard());
@@ -2054,7 +2053,7 @@ async function handleTelegramUpdate(update, options = {}) {
       const item = await store.getById(itemId);
       if (!item) return { ok: true, action: 'scan_not_found' };
       if (item.status === 'published' && item.published_event_id) {
-        await tg.sendMessage(chatId, `✅ งานนี้ขึ้นหน้าเว็บไปแล้วครับ:\n${SITE_ORIGIN}/event/${encodeURIComponent(item.published_event_id)}`);
+        await tg.sendMessage(chatId, `✅ งานนี้ขึ้นหน้าเว็บไปแล้วครับ:\n${getSiteOrigin()}/event/${encodeURIComponent(item.published_event_id)}`);
         return { ok: true, action: 's:already_published', event_id: item.published_event_id };
       }
 
@@ -2174,7 +2173,7 @@ async function handleTelegramUpdate(update, options = {}) {
           }, mirrorPatch))
         });
         if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
-        const link = newEventId ? `${SITE_ORIGIN}/event/${encodeURIComponent(newEventId)}` : `${SITE_ORIGIN}/`;
+        const link = newEventId ? `${getSiteOrigin()}/event/${encodeURIComponent(newEventId)}` : `${getSiteOrigin()}/`;
         const kb = newEventId
           ? { inline_keyboard: [[{ text: '🎨 ทำรูปโพสต์งานนี้ลง X เลย', callback_data: `p:event:${newEventId}` }]] }
           : menuKeyboard();

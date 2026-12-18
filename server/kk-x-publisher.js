@@ -8,7 +8,7 @@ const BufferPublisher = require('./kk-buffer-publisher');
 const XTokenStore = require('./kk-x-token-store');
 const { formatShortDayMonth, normalizeDateKey } = require('./kk-bangkok-date-utils');
 
-const SITE_ORIGIN = 'https://kk-phone-rental.vercel.app';
+const { getSiteOrigin, getSiteHost } = require('./site-origin');
 const X_TWEETS_URL = 'https://api.x.com/2/tweets';
 const X_MEDIA_UPLOAD_URL = 'https://api.x.com/2/media/upload';
 const X_USERS_ME_URL = 'https://api.x.com/2/users/me';
@@ -338,8 +338,6 @@ function formatOpenPackagePriceLines(event = {}, normDate = '') {
 
 const THAI_SHORT_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
-const SITE_DISPLAY = SITE_ORIGIN.replace(/^https?:\/\//, '');
-
 function formatThaiShortDate(normDate = '') {
   const m = String(normDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return '';
@@ -438,7 +436,7 @@ function buildPromoCaption(event = {}, { lang = 'th', variantIndex = 0 } = {}) {
   const venueClean = text(event.venue);
   const venueShortTh = formatVenueShortTh(venueClean);
   const minPrice = Number(event.min_price) || 0;
-  const siteLink = en ? `${SITE_DISPLAY}/?lang=en` : SITE_DISPLAY;
+  const siteLink = getSiteHost() + (en ? '/?lang=en' : '');
   const idx = ((Number(variantIndex) || 0) % 3 + 3) % 3;
 
   const pkgLines = formatOpenPackagePriceLines(event, normDate);
@@ -552,7 +550,7 @@ function buildWeeklyCalendarCaption(candidates = [], { lang = 'th', variantIndex
         return `• ${d}: ${clipText(c.event_name, maxName)}`;
       }),
       'Zero deposit · Venue handover · 30-day Drive',
-      `👉 Book: ${SITE_ORIGIN}/?lang=en`,
+      `👉 Book: ${getSiteOrigin()}/?lang=en`,
       '#ConcertBangkok #VivoX500ProMax'
     ].join('\n');
     for (const rLim of [allRows.length, 3, 2, 1].filter((n, i, a) => n > 0 && a.indexOf(n) === i)) {
@@ -561,7 +559,7 @@ function buildWeeklyCalendarCaption(candidates = [], { lang = 'th', variantIndex
         if (estimateXWeightedLength(out) <= 280) return out;
       }
     }
-    return [enHeaders[vIdx], 'Zero deposit · Venue handover', `${SITE_ORIGIN}/?lang=en`].join('\n');
+    return [enHeaders[vIdx], 'Zero deposit · Venue handover', `${getSiteOrigin()}/?lang=en`].join('\n');
   }
   const thHeaders = [
     '📱 KK Phone Rental | อัปเดตคิวว่าง #เช่ามือถือ',
@@ -576,7 +574,7 @@ function buildWeeklyCalendarCaption(candidates = [], { lang = 'th', variantIndex
     }),
     '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน·Drive30วัน',
     '🎁 ใหม่ลด40 / เก่ามีรีวิวลด100',
-    `👉 จอง: ${SITE_ORIGIN}/`
+    `👉 จอง: ${getSiteOrigin()}/`
   ].join('\n');
   for (const rLim of [allRows.length, 3, 2, 1].filter((n, i, a) => n > 0 && a.indexOf(n) === i)) {
     for (const m of [28, 20, 14, 10, 6]) {
@@ -584,7 +582,7 @@ function buildWeeklyCalendarCaption(candidates = [], { lang = 'th', variantIndex
       if (estimateXWeightedLength(out) <= 280) return out;
     }
   }
-  return [thHeaders[0], '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน', `👉 ${SITE_ORIGIN}/`].join('\n');
+  return [thHeaders[0], '💙 ฟอลXฟรีประกัน·ไม่มีมัดจำ·รับคืนหน้างาน', `👉 ${getSiteOrigin()}/`].join('\n');
 }
 
 function buildDailyPostingPlan(candidates = [], { recentEventIds = new Set(), slots } = {}) {

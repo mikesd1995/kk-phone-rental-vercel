@@ -1,5 +1,7 @@
 // KK Phone Rental Admin CRM — Snapshot Resilience 1
 (function(){
+  // The protected HTML response carries the canonical origin from server/site-origin.js.
+  const siteOrigin = document.querySelector?.('meta[name="kk-site-origin"]')?.content || globalThis.location?.origin || '';
   const KK_ADMIN_UI_VERSION = KKSnapshotHealth.VERSION;
   const EXPECTED_BACKEND_VERSION = KKSnapshotHealth.BACKEND;
   const EXPECTED_PROXY_VERSION = KKSnapshotHealth.VERSION;
@@ -919,10 +921,10 @@
       if(type==='pickup') return `Hello ${name}, confirming equipment handover for ${event} on ${date} at ${pickup}. See you there!`;
       if(type==='return') return `Hello ${name}, after ${event}, please return the device at our meeting point so our staff can inspect the phone/lens before closing your booking.`;
       if(type==='upload') return drive
-        ? `Hello ${name}, your files from ${event} (${date}) are ready on Google Drive:\n${drive}\nYou can also re-open your link anytime via LINE login at https://kk-phone-rental.vercel.app/portal/\nPlease download within 30 days (files are auto-cleaned after 31 days). Thank you for renting with KK Phone Rental!`
+        ? `Hello ${name}, your files from ${event} (${date}) are ready on Google Drive:\n${drive}\nYou can also re-open your link anytime via LINE login at ${siteOrigin}/portal/\nPlease download within 30 days (files are auto-cleaned after 31 days). Thank you for renting with KK Phone Rental!`
         : `Hello ${name}, we are uploading your photos/videos from ${event} (${date}). We will send your Google Drive link as soon as it is ready.`;
       if(type==='close') return drive
-        ? `Hello ${name}, your Google Drive link for ${event} is ready:\n${drive}\nYou can also view your booking & link anytime at https://kk-phone-rental.vercel.app/portal/\nPlease download within 30 days (files are auto-cleaned after 31 days). Thank you so much for renting with KK Phone Rental!`
+        ? `Hello ${name}, your Google Drive link for ${event} is ready:\n${drive}\nYou can also view your booking & link anytime at ${siteOrigin}/portal/\nPlease download within 30 days (files are auto-cleaned after 31 days). Thank you so much for renting with KK Phone Rental!`
         : `Hello ${name}, we have sent the Google Drive file link for ${event}. Thank you so much for renting with KK Phone Rental!`;
       if(type==='prep') return `Hello ${name}, confirming your booking for ${event} on ${date} (pick-up time: ${pickup}).`;
       return `Hello ${name}, booking summary for ${event} on ${date} (pick-up time: ${pickup}).`;
@@ -931,10 +933,10 @@
     if(type==='pickup') return `สวัสดีค่ะ ${name} ยืนยันนัดรับเครื่องสำหรับงาน ${event} วันที่ ${date} เวลา ${pickup} นะคะ`;
     if(type==='return') return `สวัสดีค่ะ ${name} หลังจบงาน ${event} รบกวนคืนเครื่องตามจุดนัดหมาย และรอแอดมินตรวจเครื่อง/เลนส์ก่อนปิดงานนะคะ`;
     if(type==='upload') return drive
-      ? `สวัสดีค่ะ ${name} ไฟล์ภาพ/วิดีโองาน ${event} วันที่ ${date} อัปโหลดเรียบร้อยแล้วนะคะ:\n${drive}\nสามารถเปิดดูลิงก์ย้อนหลังผ่าน LINE ได้ที่ https://kk-phone-rental.vercel.app/portal/\nรบกวนดาวน์โหลดภายใน 30 วันนะคะ (ระบบลบไฟล์อัตโนมัติหลัง 31 วัน) ขอบคุณที่ใช้บริการ KK Phone Rental ค่ะ`
+      ? `สวัสดีค่ะ ${name} ไฟล์ภาพ/วิดีโองาน ${event} วันที่ ${date} อัปโหลดเรียบร้อยแล้วนะคะ:\n${drive}\nสามารถเปิดดูลิงก์ย้อนหลังผ่าน LINE ได้ที่ ${siteOrigin}/portal/\nรบกวนดาวน์โหลดภายใน 30 วันนะคะ (ระบบลบไฟล์อัตโนมัติหลัง 31 วัน) ขอบคุณที่ใช้บริการ KK Phone Rental ค่ะ`
       : `สวัสดีค่ะ ${name} แอดมินกำลังอัปโหลดไฟล์จากงาน ${event} วันที่ ${date} ให้นะคะ หากเสร็จแล้วจะส่งลิงก์ Google Drive ให้ค่ะ`;
     if(type==='close') return drive
-      ? `สวัสดีค่ะ ${name} แอดมินส่งลิงก์ไฟล์งาน ${event} เรียบร้อยแล้วนะคะ:\n${drive}\nสามารถเปิดดูคิวและลิงก์ย้อนหลังผ่าน LINE ได้ที่ https://kk-phone-rental.vercel.app/portal/\nรบกวนดาวน์โหลดภายใน 30 วันนะคะ (ระบบลบไฟล์อัตโนมัติหลัง 31 วัน) ขอบคุณมากค่ะ`
+      ? `สวัสดีค่ะ ${name} แอดมินส่งลิงก์ไฟล์งาน ${event} เรียบร้อยแล้วนะคะ:\n${drive}\nสามารถเปิดดูคิวและลิงก์ย้อนหลังผ่าน LINE ได้ที่ ${siteOrigin}/portal/\nรบกวนดาวน์โหลดภายใน 30 วันนะคะ (ระบบลบไฟล์อัตโนมัติหลัง 31 วัน) ขอบคุณมากค่ะ`
       : `สวัสดีค่ะ ${name} แอดมินส่งลิงก์ไฟล์งาน ${event} เรียบร้อยแล้วค่ะ ขอบคุณมากนะคะ`;
     if(type==='prep') return `สวัสดีค่ะ ${name} แอดมินขอยืนยัน booking งาน ${event} วันที่ ${date} เวลารับ ${pickup} นะคะ`;
     return `สวัสดีค่ะ ${name} ขอสรุป booking งาน ${event} วันที่ ${date} เวลารับ ${pickup} ค่ะ`;
@@ -3607,7 +3609,7 @@
         const id=copyLink.getAttribute("data-copy-event-link")||"";
         const lang=copyLink.getAttribute("data-lang")==="en"?"en":"th";
         if(id){
-          const url=window.location.origin+"/event/"+encodeURIComponent(id)+(lang==="en"?"?lang=en":"");
+          const url=siteOrigin+"/event/"+encodeURIComponent(id)+(lang==="en"?"?lang=en":"");
           try{ await navigator.clipboard.writeText(url); showNotice("คัดลอกลิงก์จอง ("+lang.toUpperCase()+") แล้ว"); }
           catch(_){ showNotice("ลิงก์จอง ("+lang.toUpperCase()+"): "+url,"warn"); }
         }
@@ -3783,7 +3785,7 @@
         const dateText=promoBtn.getAttribute("data-date")||"";
         const venue=promoBtn.getAttribute("data-venue")||"";
         const price=toNum(promoBtn.getAttribute("data-price"));
-        const shareUrl=window.location.origin+"/event/"+encodeURIComponent(eid)+(lang==="en"?"?lang=en":"");
+        const shareUrl=siteOrigin+"/event/"+encodeURIComponent(eid)+(lang==="en"?"?lang=en":"");
         const caption=lang==="en"
           ? `📱 Phone & Telephoto Lens Rental — ${name}\n📅 ${dateText}${venue?" · "+venue:""}\n💰 ${price>0?("From "+money(price)+" THB/day"):"Check live rates"} · Zero Deposit (follow X @KK_PhoneRental)\n✨ 40 THB off for new customers · 100 THB off for returning customers with review\n👉 Check slots & book: ${shareUrl}`
           : `📱 คิวเช่ามือถือถ่ายคอนเสิร์ตยังว่าง! — ${name}\n📅 ${dateText}${venue?" · "+venue:""}\n💰 ${price>0?("เริ่มต้น "+money(price)+"฿/วัน"):"เช็กราคาหน้าเว็บ"} · ฟรีประกัน & ไม่เก็บมัดจำ (เพียงฟอล X @KK_PhoneRental)\n✨ ลูกค้าใหม่ลด 40฿ · ลูกค้าเก่ามีรีวิวลด 100฿\n👉 ดูคิวว่างและจองเลย: ${shareUrl}`;
@@ -4195,7 +4197,7 @@
     if(todayCopyReviewPromptBtn) todayCopyReviewPromptBtn.addEventListener("click", async()=>{
       const reviewMsg=[
         "ขอบคุณที่ใช้บริการ KK Phone Rental นะครับ 💙",
-        "ไฟล์รูป/วิดีโอ 4K ใน Google Drive จะเก็บไว้ให้ 30 วัน แนะนำกดดาวน์โหลดลงเครื่องเก็บไว้ได้เลยครับ (หรือเช็กลิงก์คิวได้ที่ https://kk-phone-rental.vercel.app/portal/)",
+        `ไฟล์รูป/วิดีโอ 4K ใน Google Drive จะเก็บไว้ให้ 30 วัน แนะนำกดดาวน์โหลดลงเครื่องเก็บไว้ได้เลยครับ (หรือเช็กลิงก์คิวได้ที่ ${siteOrigin}/portal/)`,
         "",
         "🎁 พิเศษสำหรับลูกค้าเก่า: เพียงรีวิวพร้อมติดแท็ก #รีวิวkkphone บน X รับส่วนลด 100฿ สำหรับการเช่าคอนเสิร์ตรอบถัดไปทันทีครับ!"
       ].join("\n");

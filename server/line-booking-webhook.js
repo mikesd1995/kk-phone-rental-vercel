@@ -22,7 +22,19 @@ const SmartFaq = require('./line-booking-faq');
 const DailyDigest = require('./line-daily-owner-digest');
 
 const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
-const PUBLIC_DATA_BASE = 'https://kk-phone-rental.vercel.app/api/kk-data';
+const { getSiteOrigin, isAllowedSiteHost } = require('./site-origin');
+
+// Preserve every test-target restriction and keep a newly configured
+// canonical site out of the test admission path.
+function bookingTarget(env){
+  const target=TestTarget.configuration(env);
+  if(!target.enabled) return Object.freeze({...target,origin:getSiteOrigin()});
+  const host=new URL(target.origin).hostname;
+  if(isAllowedSiteHost(host) || (host.startsWith('www.') && isAllowedSiteHost(host.slice(4)))){
+    throw new Error('LINE_BOOKING_TEST_ORIGIN_INVALID');
+  }
+  return target;
+}
 const WEB_READY_QUERY = '?sheet=08_Web_Ready&range=A4%3AK&showPast=1';
 const WEB_PACKAGES_QUERY = '?sheet=09_Web_Packages&range=A4%3AN';
 
@@ -84,9 +96,9 @@ function isBookableWebReadyEvent(row){
   return Number.isInteger(n)&&n>0;
 }
 async function resolvePoster(booking, fetchImpl=fetch,env={}){
-  const target=TestTarget.configuration(env);TestTarget.assertNow(target);
+  const target=bookingTarget(env);TestTarget.assertNow(target);
   fetchImpl=TestTarget.guardFetch(fetchImpl,target);
-  const base=target.enabled?target.origin+'/api/kk-data':PUBLIC_DATA_BASE;
+  const base=target.origin+'/api/kk-data';
   const u=base+WEB_READY_QUERY;
   const rows=await Deadline.fetchWithDeadline(fetchImpl,u,TestTarget.readOptions({headers:{'User-Agent':'KK-Line-Webhook/1.0'}},target),
     async r=>r.ok&&TestTarget.validReadResponse(r,target)?parseCsv(await r.text()):[],Deadline.PUBLIC_FEED_DEADLINE_MS);
@@ -180,9 +192,9 @@ function formatCanonicalPrice(value){
   return Number.isFinite(n)&&n>0 ? n.toLocaleString('en-US')+' บาท' : '';
 }
 async function resolveCanonicalPackage(booking, fetchImpl=fetch,env={}){
-  const target=TestTarget.configuration(env);TestTarget.assertNow(target);
+  const target=bookingTarget(env);TestTarget.assertNow(target);
   fetchImpl=TestTarget.guardFetch(fetchImpl,target);
-  const base=target.enabled?target.origin+'/api/kk-data':PUBLIC_DATA_BASE;
+  const base=target.origin+'/api/kk-data';
   const headers={'User-Agent':'KK-Line-Webhook/1.0'};
   const events=await Deadline.fetchWithDeadline(fetchImpl,base+WEB_READY_QUERY,TestTarget.readOptions({headers},target),
     async r=>r.ok&&TestTarget.validReadResponse(r,target)?parseCsv(await r.text()):[],Deadline.PUBLIC_FEED_DEADLINE_MS);
@@ -297,7 +309,7 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
   const admission=TestAdmission.configuration(env);
   TestAdmission.assertOwnerAllowed(env,admission);
   if(!TestAdmission.isEventAllowed(event,admission)) return {handled:false};
-  const target=TestTarget.configuration(env);
+  const target=bookingTarget(env);
   if(!TestTarget.isEventAllowed(event,target))return {handled:false};
   fetchImpl=TestTarget.guardFetch(fetchImpl,target);
   if(!event || event.type!=='message' || !event.replyToken || !event.message || event.message.type!=='text') return {handled:false};
@@ -337,7 +349,7 @@ async function processEvent(event, env=process.env, fetchImpl=fetch, options={})
   // One event-local WebReady fetch. Do not cache across customer requests.
   // Preserve exact snapshot while poster and canonical price resolve in parallel.
   let webReadySnapshot;
-  const publicDataBase=target.enabled?target.origin+'/api/kk-data':PUBLIC_DATA_BASE;
+  const publicDataBase=target.origin+'/api/kk-data';
   const sharedFetch=async (url, options)=>{
     if(url!==publicDataBase+WEB_READY_QUERY) return fetchImpl(url,options);
     if(!webReadySnapshot) webReadySnapshot=Promise.resolve().then(()=>
@@ -553,7 +565,7 @@ module.exports=async function handler(req,res){
   try{
     admission=TestAdmission.configuration(process.env);
     TestAdmission.assertOwnerAllowed(process.env,admission);
-    target=TestTarget.configuration(process.env);
+    target=bookingTarget(process.env);
     TestTarget.assertHost(req,target);
     TestTarget.assertDurable(process.env,target);
   }catch(_){res.statusCode=503;return res.end('LINE booking test configuration unavailable');}

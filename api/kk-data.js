@@ -1,5 +1,7 @@
 'use strict';
 
+const { getSiteOrigin } = require('../server/site-origin');
+
 // KK Phone Rental public-data proxy.
 // Transitional security model:
 //   1) Prefer authenticated read-only Google Sheets API when service-account credentials exist.
@@ -395,7 +397,7 @@ function renderEventSharePage(eventId, text, lang) {
     String(row.event_id || '').trim() === eventId &&
     String(row.action_for_web || '').trim().toLowerCase() !== 'hide'
   ) || null;
-  const site = 'https://kk-phone-rental.vercel.app';
+  const site = getSiteOrigin();
   const target = site + '/?event=' + encodeURIComponent(eventId) + (isEn ? '&lang=en' : '');
   const shareUrl = site + '/event/' + encodeURIComponent(eventId) + (isEn ? '?lang=en' : '');
   const title = event && event.event_name ? event.event_name + ' | KK Phone Rental' : 'KK Phone Rental';
@@ -431,7 +433,7 @@ function renderEventSharePage(eventId, text, lang) {
 }
 
 function renderSitemapXml(text) {
-  const site = 'https://kk-phone-rental.vercel.app';
+  const site = getSiteOrigin();
   const rows = parseCsvRows(text);
   const header = (rows[0] || []).map(v => String(v || '').trim().toLowerCase());
   const idIdx = header.indexOf('event_id');

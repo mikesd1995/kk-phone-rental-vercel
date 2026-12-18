@@ -1,5 +1,7 @@
 'use strict';
 
+const { getSiteOrigin } = require('./site-origin');
+
 // KK Phone Rental — LINE Self-Service Booking Status Lookup (READ-ONLY, FREE replyToken)
 // Strict security invariants:
 // 1. Only triggers on explicit self-service status queries (never intercepts normal chat or bookings).
@@ -137,11 +139,11 @@ function buildStatusReplyText(bookings, query) {
     if (en) {
       return requestedId
         ? `No booking matching ${requestedId} was found for this LINE account.\nIf you booked under another account or need assistance, please message our staff here.`
-        : 'No active bookings were found for this LINE account.\nBrowse available dates and book anytime at:\nhttps://kk-phone-rental.vercel.app/?lang=en';
+        : `No active bookings were found for this LINE account.\nBrowse available dates and book anytime at:\n${getSiteOrigin()}/?lang=en`;
     }
     return requestedId
       ? `ไม่พบรายการจอง ${requestedId} ที่ผูกกับบัญชี LINE นี้ค่ะ\nหากจองผ่านช่องทางอื่นหรือต้องการให้แอดมินช่วยตรวจสอบ พิมพ์แจ้งชื่อเล่นและวันงานไว้ได้เลยนะคะ`
-      : 'ยังไม่พบคิวจองที่กำลังดำเนินการสำหรับบัญชี LINE นี้ค่ะ\nสามารถดูคิวว่างและจองได้ที่:\nhttps://kk-phone-rental.vercel.app/';
+      : `ยังไม่พบคิวจองที่กำลังดำเนินการสำหรับบัญชี LINE นี้ค่ะ\nสามารถดูคิวว่างและจองได้ที่:\n${getSiteOrigin()}/`;
   }
 
   const header = en

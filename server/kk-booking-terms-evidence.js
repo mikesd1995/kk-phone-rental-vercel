@@ -6,11 +6,12 @@
 // Neither browser cookies nor an unsent LINE draft are identity proof.
 const VERSION='KK-TERMS-2026-11-06';
 const ACK_LINE='✅ ยืนยันยอมรับเงื่อนไขการเช่า KK Phone Rental ('+VERSION+')';
-const PRIVACY_LINE='ℹ️ รับทราบนโยบายความเป็นส่วนตัว: https://kk-phone-rental.vercel.app/privacy/';
+const { getSiteOrigin }=require('./site-origin');
+const privacyLine=()=>'ℹ️ รับทราบนโยบายความเป็นส่วนตัว: '+getSiteOrigin()+'/privacy/';
 
 function extractFromCustomerText(value){
   const lines=String(value||'').split(/\r?\n/).map(line=>line.trim());
-  const accepted=lines.includes(ACK_LINE) && lines.includes(PRIVACY_LINE);
+  const accepted=lines.includes(ACK_LINE) && lines.includes(privacyLine());
   return {
     status:accepted?'CUSTOMER_LINE_MESSAGE_CONFIRMED':'NOT_CONFIRMED',
     version:accepted?VERSION:'',
@@ -19,4 +20,4 @@ function extractFromCustomerText(value){
     matched:accepted
   };
 }
-module.exports={VERSION,ACK_LINE,PRIVACY_LINE,extractFromCustomerText};
+module.exports={VERSION,ACK_LINE,get PRIVACY_LINE(){return privacyLine();},extractFromCustomerText};

@@ -32,7 +32,8 @@ const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
 const LINE_PUSH_URL = 'https://api.line.me/v2/bot/message/push';
 const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
 const ACTIVE_STATUSES = new Set(['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded']);
-const ADMIN_TODAY_URL = 'https://kk-phone-rental.vercel.app/admin/app#today';
+const { getSiteOrigin } = require('./site-origin');
+const adminTodayUrl = () => getSiteOrigin() + '/admin/app#today';
 
 const SEEN_EXECUTION_IDS = new Set();
 const MAX_SEEN_EXECUTIONS = 200;
@@ -408,7 +409,7 @@ function buildMonthDigestFlex({ dataset, includeQuickReply = false }) {
             action: {
               type: 'uri',
               label: 'เปิด Admin · งานเดือนนี้',
-              uri: ADMIN_TODAY_URL
+              uri: adminTodayUrl()
             }
           }
         ]
@@ -602,7 +603,7 @@ function buildDailyDigestFlex({ mode = 'today', dataset, includeQuickReply = fal
             action: {
               type: 'uri',
               label: 'เปิด Admin · งานวันนี้',
-              uri: ADMIN_TODAY_URL
+              uri: adminTodayUrl()
             }
           }
         ]
@@ -810,7 +811,7 @@ async function handleOwnerDigestQuery(event, env = process.env, options = {}) {
       console.warn('[line-owner-alert-hub]', JSON.stringify({ code: String(err && err.code || 'ALERT_HUB_FAILED').slice(0, 60) }));
       await replyFn(event.replyToken, {
         type: 'text',
-        text: 'ไม่สามารถโหลดข้อมูล Alert Hub ได้ชั่วคราว กรุณาลองใหม่อีกครั้งหรือเปิดดูในหน้า Admin ค่ะ\n' + ADMIN_TODAY_URL,
+        text: 'ไม่สามารถโหลดข้อมูล Alert Hub ได้ชั่วคราว กรุณาลองใหม่อีกครั้งหรือเปิดดูในหน้า Admin ค่ะ\n' + adminTodayUrl(),
         quickReply: ownerQuickReplies()
       });
       return { handled: true, status: 'OWNER_ALERT_UNAVAILABLE' };
@@ -843,7 +844,7 @@ async function handleOwnerDigestQuery(event, env = process.env, options = {}) {
     console.warn('[line-owner-digest]', JSON.stringify({ code: String(err && err.code || 'OWNER_DIGEST_FAILED').slice(0, 60) }));
     await replyFn(event.replyToken, {
       type: 'text',
-      text: 'ไม่สามารถโหลดคิวปล่อยเช่าได้ชั่วคราว กรุณาลองใหม่อีกครั้งหรือเปิดดูในหน้า Admin ค่ะ\n' + ADMIN_TODAY_URL,
+      text: 'ไม่สามารถโหลดคิวปล่อยเช่าได้ชั่วคราว กรุณาลองใหม่อีกครั้งหรือเปิดดูในหน้า Admin ค่ะ\n' + adminTodayUrl(),
       quickReply: ownerQuickReplies()
     });
     return { handled: true, status: 'OWNER_DIGEST_UNAVAILABLE' };

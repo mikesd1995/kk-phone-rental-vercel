@@ -4,9 +4,10 @@
 // Uses @resvg/resvg-js (Rust HarfBuzz/rustybuzz) + bundled Noto Sans Thai & Noto Sans TTFs
 // for razor-sharp Thai vowel/tone shaping with zero system font dependency.
 
+const { getSiteHost, isAllowedSiteHost } = require('./site-origin');
 const fs = require('node:fs');
 const path = require('node:path');
-const { Resvg } = require('@resvg/resvg-js');
+// Keep URL validation and SVG generation independent of the native PNG renderer.
 const LinePoster = require('./line-poster');
 
 const ASSETS_DIR = path.resolve(__dirname, '..', 'assets');
@@ -137,7 +138,8 @@ function resolveLocalStorefrontAssetPath(rawUrl) {
   } else {
     try {
       const u = new URL(clean);
-      if (u.protocol === 'https:' && u.hostname.toLowerCase() === 'kk-phone-rental.vercel.app' && u.pathname.startsWith('/assets/')) {
+      if (u.protocol === 'https:' && !u.username && !u.password &&
+          isAllowedSiteHost(u.host) && u.pathname.startsWith('/assets/')) {
         pathname = u.pathname;
       }
     } catch (_) {
@@ -188,7 +190,7 @@ function buildWsrvFallbackUrl(rawUrl) {
       host === 'drive.google.com' ||
       host === 'googleusercontent.com' ||
       host.endsWith('.googleusercontent.com') ||
-      host === 'kk-phone-rental.vercel.app'
+      isAllowedSiteHost(u.host)
     ) {
       return '';
     }
@@ -698,8 +700,8 @@ function buildDarkEditorialPromoCardSvg({
     ? 'Zero Deposit  •  Free Device Insurance  •  Venue Handover  •  30-Day Drive'
     : 'ไม่มีมัดจำ\u00A0 •  ฟรีประกันเครื่อง  •  รับ-คืนหน้างาน  •  เก็บไฟล์ Drive ฟรี 30 วัน';
   const ctaLine = en
-    ? 'Book now at kk-phone-rental.vercel.app  •  LINE @827blnmo  •  X @KK_PhoneRental'
-    : 'จองคิวที่ kk-phone-rental.vercel.app  •  LINE @827blnmo  •  X @KK_PhoneRental';
+    ? `Book now at ${getSiteHost()}  •  LINE @827blnmo  •  X @KK_PhoneRental`
+    : `จองคิวที่ ${getSiteHost()}  •  LINE @827blnmo  •  X @KK_PhoneRental`;
 
   const posterBlock = posterDataUri
     ? `
@@ -800,6 +802,7 @@ async function renderPromoCardPng(options = {}) {
   const svg = buildPromoCardSvg(Object.assign({}, options, { posterDataUri, posterDimensions }));
   // Render square Canva artwork at native 1254px lossless PNG; editorial/weekly layouts retain their aspect ratio.
   const targetWidth = Number(options.width) || (useCanva ? 1254 : 1080);
+  const { Resvg } = require('@resvg/resvg-js');
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: targetWidth },
     font: {
@@ -852,7 +855,7 @@ function buildWeeklyCalendarSvg({ events = [], headerLabel = '', lang = 'th' } =
   const perks = en
     ? 'Zero Deposit  •  Free Device Insurance  •  Venue Handover  •  30-Day Drive'
     : 'ไม่มีมัดจำ\u00A0 •  ฟรีประกันเครื่อง  •  รับ-คืนหน้างาน  •  เก็บไฟล์ Drive ฟรี 30 วัน';
-  const cta = 'kk-phone-rental.vercel.app  •  LINE @827blnmo  •  X @KK_PhoneRental';
+  const cta = `${getSiteHost()}  •  LINE @827blnmo  •  X @KK_PhoneRental`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
@@ -883,6 +886,7 @@ function buildWeeklyCalendarSvg({ events = [], headerLabel = '', lang = 'th' } =
 
 async function renderWeeklyCalendarCardPng(options = {}) {
   const svg = buildWeeklyCalendarSvg(options);
+  const { Resvg } = require('@resvg/resvg-js');
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: Number(options.width || 1080) },
     font: {
