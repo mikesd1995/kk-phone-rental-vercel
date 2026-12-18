@@ -62,6 +62,15 @@
       ]
     },
     {
+      "source": "/api/health",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, max-age=0"
+        }
+      ]
+    },
+    {
       "source": "/api/kk-intelligence-health",
       "headers": [
         {
@@ -511,6 +520,10 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/api/health",
+      "destination": "/api/kk-intelligence-health?probe=health"
+    },
     {
       "source": "/api/kk-make-owner-notify",
       "destination": "/api/kk-scanner-dispatch?owner_transport=v1"

@@ -145,6 +145,10 @@ test('Technical Debt Zero: api/ contains <= 10 real endpoints (2 Hobby slots spa
 
   const mw = fs.readFileSync(path.join(ROOT, 'middleware.ts'), 'utf8');
   assert.match(mw, /runtime:\s*'nodejs'/);
+
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  const healthRewrite = (vercelCfg.rewrites || []).find((r) => r.source === '/api/health');
+  assert.ok(healthRewrite && healthRewrite.destination === '/api/kk-intelligence-health?probe=health', '/api/health must rewrite to kk-intelligence-health?probe=health without consuming an extra serverless slot');
 });
 
 test('Dynamic sitemap.xml renders valid XML with core TH/EN routes and visible events only, plus Admin Drive 30d card contract', () => {
