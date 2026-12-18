@@ -346,6 +346,9 @@
   function applyLanguage(lang) {
     state.lang = lang === 'en' ? 'en' : 'th';
     document.documentElement.lang = state.lang;
+    document.title = state.lang === 'en'
+      ? 'KK Phone Rental | Check Queue & Receive Files (Customer Portal)'
+      : 'KK Phone Rental | เช็กคิวและรับไฟล์ (Customer Portal)';
     document.querySelectorAll('.portal-lang-btn').forEach(btn => {
       const active = btn.getAttribute('data-lang') === state.lang;
       btn.classList.toggle('active', active);

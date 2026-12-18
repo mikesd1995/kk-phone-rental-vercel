@@ -158,6 +158,12 @@ var I18N = {
     modal_phone_label:"เบอร์โทร (ไม่บังคับ)",
     modal_nickname_placeholder:"ชื่อเล่น (แนะนำกรอกเพื่อรับการ์ดจอง)",
     modal_phone_placeholder:"เบอร์โทร (ไม่บังคับ)",
+    venue_chips_aria:"กรองตามสถานที่จัดงาน",
+    lens_guide_summary:"📸 เลือกเลนส์ยังไงให้ตรงโซน? · ดูรีวิวซูมจริง",
+    lens_guide_li1:"เฉพาะเครื่อง: บัตรหลุม / แถวหน้า / งาน Fanmeet ระยะใกล้",
+    lens_guide_li2:"+เลนส์ 200mm: โซนกลาง / อัฒจันทร์ชั้น 1–2 (Impact, Thunder Dome)",
+    lens_guide_li3:"+เลนส์ 400mm: บัตรดอย / สนามกีฬาใหญ่ (ราชมังฯ) ซูมหน้าเมนชัด",
+    lens_guide_link:"ดูรีวิวและภาพซูมจริงที่ @KK_PhoneRental (#รีวิวkkphone) ↗",
     modal_note_strong:"เลือกแพ็กเกจที่ต้องการ:",
     modal_note_body:"ถ้างานยังว่างให้กด “จองเลย” ถ้างานเต็มให้จองคิวหลุดผ่าน LINE ได้เลย",
     close:"ปิด",
@@ -321,6 +327,12 @@ var I18N = {
     modal_phone_label:"Phone (optional)",
     modal_nickname_placeholder:"Nickname (recommended for booking card)",
     modal_phone_placeholder:"Phone number (optional)",
+    venue_chips_aria:"Filter by venue",
+    lens_guide_summary:"📸 Which lens fits your seat? · Real zoom samples",
+    lens_guide_li1:"Phone only: Standing pit / front rows / close fan meets",
+    lens_guide_li2:"+200mm lens: Mid-zone / 1st–2nd tier stands (IMPACT, Thunder Dome)",
+    lens_guide_li3:"+400mm lens: Upper stands / big stadiums (Rajamangala) crisp close-ups",
+    lens_guide_link:"View real concert zoom reviews on @KK_PhoneRental (#รีวิวkkphone) ↗",
     modal_note_strong:"Choose a package:",
     modal_note_body:"If slots are open, tap “Book now”. If full, join the waitlist via LINE.",
     close:"Close",
@@ -563,6 +575,12 @@ function applyStaticLanguage(){
   setAttr("#kk-modal-nickname","aria-label","modal_nickname_placeholder");
   setAttr("#kk-modal-phone","placeholder","modal_phone_placeholder");
   setAttr("#kk-modal-phone","aria-label","modal_phone_placeholder");
+  setAttr("#kk-venue-chips","aria-label","venue_chips_aria");
+  setText("#kk-lens-guide-summary","lens_guide_summary");
+  setText("#kk-lens-guide-li1","lens_guide_li1");
+  setText("#kk-lens-guide-li2","lens_guide_li2");
+  setText("#kk-lens-guide-li3","lens_guide_li3");
+  setText("#kk-lens-guide-link","lens_guide_link");
   setText("#modal-share-btn","share_event");
   setText("#modal-cal-btn","add_to_calendar");
   setText("#modal-close","close");
