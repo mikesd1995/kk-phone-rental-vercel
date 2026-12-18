@@ -2543,23 +2543,46 @@ html .line-btn{
   }
 }
 @media(max-width:480px){
+  html .kk-mock-hero{
+    padding:8px 10px 8px!important;
+    margin-bottom:4px!important;
+  }
+  html .kk-mock-hero .kk-hero-art{
+    max-height:98px!important;
+  }
+  html .kk-benefit-grid{
+    margin:2px 0 4px!important;
+    gap:4px!important;
+  }
+  html .kk-benefit-grid > div{
+    min-height:30px!important;
+    padding:3px 5px!important;
+  }
+  html .browse-controls-shell{
+    margin:0 -6px 4px!important;
+    padding:4px 6px 5px!important;
+    gap:4px!important;
+  }
   html .kk-quick-filter-row{
-    margin:0 0 6px!important;
-    gap:5px!important;
+    margin:0 0 4px!important;
+    gap:4px!important;
+  }
+  html .kk-venue-chips{
+    gap:4px!important;
   }
   html .kk-soon-chip,
   html .kk-venue-chip{
-    padding:6px 10px!important;
-    font-size:11.5px!important;
+    padding:5px 9px!important;
+    font-size:11px!important;
   }
   html .kk-venue-chip:nth-child(n+2){
     display:inline-flex!important;
   }
   html .v3-events-heading{
-    margin:0 0 4px!important;
+    margin:0 0 2px!important;
   }
   html .update-note{
-    margin:0 0 6px!important;
+    margin:0 0 4px!important;
   }
 }
 @media(max-width:360px){
