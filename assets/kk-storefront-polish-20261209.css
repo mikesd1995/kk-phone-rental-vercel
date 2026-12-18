@@ -4236,7 +4236,7 @@ html .browse-controls-shell .filter-clear-row:not(:has(.filter-clear-btn:not([hi
     padding-left:8px!important;
     padding-right:22px!important;
     background-position:right 7px center!important;
-    font-size:12.5px!important;
+    font-size:16px!important;
   }
 }
 
@@ -4434,5 +4434,296 @@ html .kk-vf-badge{
   }
   html .kk-lens-tile span{
     font-size:9.5px!important;
+  }
+}
+
+/* ==========================================================================
+   20. Wave 7 — Crisp Readable Storefront Typography Scale & Cleaner Filters
+   - Hides venue quick-filter chips (IMPACT / ราชมังฯ / UOB LIVE)
+   - Lifts body, hero copy, trust strip, filter bar, heading & card typography
+     across Desktop (>=901px) and Mobile (<=700px) for effortless reading while
+     preserving strict card containment (0 escapes) and above-the-fold framing
+   ========================================================================== */
+html .kk-venue-chips{
+  display:none!important;
+}
+html .v3-brand-copy strong{
+  font-size:16.5px!important;
+}
+html .v3-header .mini-btn,
+html .v3-header .lang-btn{
+  font-size:13.5px!important;
+}
+html .v3-hero.kk-mock-hero .v3-eyebrow,
+html[data-theme="light"] .v3-hero.kk-mock-hero .v3-eyebrow,
+html[data-theme="dark"] .v3-hero.kk-mock-hero .v3-eyebrow{
+  font-size:13px!important;
+  padding:6px 14px 6px 11px!important;
+}
+html .v3-hero.kk-mock-hero .v3-hero-copy>p,
+html[data-theme="light"] .v3-hero.kk-mock-hero .v3-hero-copy>p{
+  font-size:16.5px!important;
+  line-height:1.6!important;
+  color:#3c4250!important;
+}
+html[data-theme="dark"] .v3-hero.kk-mock-hero .v3-hero-copy>p{
+  font-size:16.5px!important;
+  line-height:1.6!important;
+  color:#c8ceda!important;
+}
+html .v3-hero.kk-mock-hero .v3-primary,
+html .v3-hero.kk-mock-hero .v3-secondary{
+  min-height:50px!important;
+  font-size:15.5px!important;
+}
+html .v3-hero.kk-mock-hero .kk-hero-trust-item strong,
+html[data-theme="light"] .v3-hero.kk-mock-hero .kk-hero-trust-item strong,
+html[data-theme="dark"] .v3-hero.kk-mock-hero .kk-hero-trust-item strong{
+  font-size:14px!important;
+  line-height:1.35!important;
+}
+html .v3-hero.kk-mock-hero .kk-hero-trust-item small,
+html[data-theme="light"] .v3-hero.kk-mock-hero .kk-hero-trust-item small{
+  font-size:12.5px!important;
+  color:#525866!important;
+}
+html[data-theme="dark"] .v3-hero.kk-mock-hero .kk-hero-trust-item small{
+  font-size:12.5px!important;
+  color:#9da6b6!important;
+}
+html .browse-controls-shell .event-search{
+  font-size:16px!important;
+}
+html .browse-controls-shell .event-search-count{
+  font-size:13px!important;
+  padding:4px 11px!important;
+}
+html .status-filter-bar .month-select,
+html[data-theme="light"] .status-filter-bar .month-select,
+html[data-theme="dark"] .status-filter-bar .month-select{
+  font-size:16px!important;
+}
+html .status-filter-bar .filter-btn,
+html[data-theme="light"] .status-filter-bar .filter-btn,
+html[data-theme="dark"] .status-filter-bar .filter-btn{
+  font-size:14.5px!important;
+}
+html .kk-soon-chip,
+html[data-theme="light"] .kk-soon-chip,
+html[data-theme="dark"] .kk-soon-chip{
+  font-size:14px!important;
+  padding:0 16px!important;
+}
+html .v3-events-heading>div>span{
+  font-size:12px!important;
+}
+html .v3-events-heading h2,
+html[data-theme="light"] .v3-events-heading h2,
+html[data-theme="dark"] .v3-events-heading h2{
+  font-size:clamp(22px,2.4vw,29px)!important;
+}
+html .update-note,
+html[data-theme="light"] .update-note,
+html[data-theme="dark"] .update-note{
+  font-size:13px!important;
+}
+html .poster-grid .concert-card .status-badge{
+  font-size:12px!important;
+  padding:4px 10px!important;
+}
+@media(min-width:901px){
+  html .poster-grid .concert-card .poster-info{
+    padding:15px 18px 15px!important;
+    gap:5px!important;
+  }
+  html .poster-grid .concert-card .pi-date{
+    font-size:13.5px!important;
+    line-height:1.3!important;
+  }
+  html .poster-grid .concert-card .pi-name{
+    font-size:19px!important;
+    line-height:1.3!important;
+    min-height:0!important;
+    display:-webkit-box!important;
+    -webkit-box-orient:vertical!important;
+    -webkit-line-clamp:2!important;
+    overflow:hidden!important;
+  }
+  html .poster-grid .concert-card .pi-venue{
+    font-size:14px!important;
+    line-height:1.38!important;
+    min-height:0!important;
+    -webkit-line-clamp:2!important;
+  }
+  html .poster-grid .concert-card .pi-price{
+    font-size:18px!important;
+    line-height:1.25!important;
+    padding-top:2px!important;
+  }
+  html .poster-grid .concert-card .pi-avail{
+    font-size:14px!important;
+    line-height:1.35!important;
+    min-height:0!important;
+  }
+  html .poster-grid .concert-card .pi-tap{
+    font-size:14px!important;
+    min-height:44px!important;
+  }
+}
+html .kk-journey-kicker{
+  font-size:12.5px!important;
+}
+html .kk-journey-steps strong{
+  font-size:16.5px!important;
+}
+html .kk-journey-steps span{
+  font-size:14.5px!important;
+}
+html .kk-public-footer{
+  font-size:14px!important;
+}
+html .kk-public-footer h2{
+  font-size:15px!important;
+}
+
+@media(max-width:700px){
+  html .v3-brand-copy strong{
+    font-size:15px!important;
+  }
+  html .v3-header .header-faq-btn,
+  html .v3-header .lang-btn{
+    font-size:13px!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-eyebrow,
+  html[data-theme="light"] .v3-hero.kk-mock-hero .v3-eyebrow,
+  html[data-theme="dark"] .v3-hero.kk-mock-hero .v3-eyebrow{
+    font-size:11.5px!important;
+    padding:4px 11px 4px 9px!important;
+  }
+  html .v3-hero.kk-mock-hero h1,
+  html[data-theme="light"] .v3-hero.kk-mock-hero h1,
+  html[data-theme="dark"] .v3-hero.kk-mock-hero h1{
+    font-size:clamp(24px,6.4vw,29px)!important;
+    line-height:1.15!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-hero-copy>p,
+  html[data-theme="light"] .v3-hero.kk-mock-hero .v3-hero-copy>p{
+    font-size:13px!important;
+    line-height:1.42!important;
+    color:#3f4552!important;
+  }
+  html[data-theme="dark"] .v3-hero.kk-mock-hero .v3-hero-copy>p{
+    font-size:13px!important;
+    line-height:1.42!important;
+    color:#c6cdd8!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-primary{
+    font-size:14.5px!important;
+    min-height:44px!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-line-login,
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-secondary{
+    font-size:12px!important;
+    min-height:44px!important;
+  }
+  html .kk-benefit-grid>div,
+  html[data-theme="light"] .kk-benefit-grid>div{
+    font-size:11.5px!important;
+    line-height:1.32!important;
+    color:#3f4552!important;
+  }
+  html[data-theme="dark"] .kk-benefit-grid>div{
+    font-size:11.5px!important;
+    line-height:1.32!important;
+    color:#c2c9d6!important;
+  }
+  html .status-filter-bar .month-select,
+  html[data-theme="light"] .status-filter-bar .month-select,
+  html[data-theme="dark"] .status-filter-bar .month-select{
+    font-size:16px!important;
+  }
+  html .status-filter-bar .filter-btn,
+  html[data-theme="light"] .status-filter-bar .filter-btn,
+  html[data-theme="dark"] .status-filter-bar .filter-btn{
+    font-size:13px!important;
+  }
+  html .kk-soon-chip,
+  html[data-theme="light"] .kk-soon-chip,
+  html[data-theme="dark"] .kk-soon-chip{
+    font-size:13.5px!important;
+    padding:0 14px!important;
+  }
+  html .v3-events-heading>div>span{
+    font-size:11px!important;
+  }
+  html .v3-events-heading h2,
+  html[data-theme="light"] .v3-events-heading h2,
+  html[data-theme="dark"] .v3-events-heading h2{
+    font-size:19px!important;
+  }
+  html .update-note,
+  html[data-theme="light"] .update-note,
+  html[data-theme="dark"] .update-note{
+    font-size:12px!important;
+  }
+  html .poster-grid .concert-card .status-badge{
+    font-size:11px!important;
+    padding:3px 8px!important;
+  }
+  html .poster-grid .concert-card .pi-date{
+    font-size:12.5px!important;
+  }
+  html .poster-grid .concert-card .pi-name{
+    font-size:15px!important;
+    line-height:1.34!important;
+  }
+  html .poster-grid .concert-card .pi-venue{
+    font-size:12.5px!important;
+    line-height:1.36!important;
+  }
+  html .poster-grid .concert-card .pi-price{
+    font-size:15.5px!important;
+  }
+  html .poster-grid .concert-card .pi-avail{
+    font-size:13px!important;
+  }
+  html .poster-grid .concert-card .pi-tap{
+    font-size:13px!important;
+    min-height:44px!important;
+  }
+}
+
+@media(max-width:360px){
+  html .v3-brand-copy strong{
+    font-size:13px!important;
+  }
+  html .v3-header .header-faq-btn,
+  html .v3-header .lang-btn{
+    font-size:11.5px!important;
+  }
+  html .v3-hero.kk-mock-hero h1,
+  html[data-theme="light"] .v3-hero.kk-mock-hero h1,
+  html[data-theme="dark"] .v3-hero.kk-mock-hero h1{
+    font-size:20.5px!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-primary{
+    font-size:12px!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-line-login,
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-secondary{
+    font-size:10px!important;
+  }
+  html .status-filter-bar .month-select{
+    font-size:16px!important;
+  }
+  html .status-filter-bar .filter-btn{
+    font-size:12px!important;
+  }
+  html .kk-soon-chip{
+    font-size:12px!important;
+    padding:0 12px!important;
+  }
+  html .v3-events-heading h2{
+    font-size:16px!important;
   }
 }

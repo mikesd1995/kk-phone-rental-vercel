@@ -15,8 +15,8 @@ test('Wave 5 Editorial Storefront: loads Plus Jakarta Sans + IBM Plex Sans Thai 
 
   assert.match(html, /family=IBM\+Plex\+Sans\+Thai/);
   assert.match(html, /family=Plus\+Jakarta\+Sans/);
-  assert.match(html, /kk-storefront-polish-20261209\.css\?v=20261216-ag28-p2b-uxw3-award6/);
-  assert.match(sw, /kk-static-shell-v20261219-w6/);
+  assert.match(html, /kk-storefront-polish-20261209\.css\?v=20261216-ag28-p2b-uxw3-award7/);
+  assert.match(sw, /kk-static-shell-v20261219-w7/);
 
   for (const rel of [
     'assets/kk-hero-studio-dark-20261218.jpg',

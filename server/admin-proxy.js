@@ -391,6 +391,29 @@ module.exports = async function handler(req, res) {
       };
     }
 
+    if (req.method === "POST" && payload.action === "createEvent" && payload.allow_duplicate_override !== true) {
+      try {
+        const EventDedupGuard = require("./kk-event-dedup-guard.js");
+        const snap = typeof AdminSheetFallback.buildSnapshot === "function"
+          ? await AdminSheetFallback.buildSnapshot({ sheetId: frontendSheetId, cache: true })
+          : null;
+        const existingEvents = Array.isArray(snap && snap.events) ? snap.events : [];
+        if (existingEvents.length) {
+          const dup = EventDedupGuard.findDuplicateEvent(payload, existingEvents);
+          if (dup.duplicate && dup.match) {
+            return json(res, 409, {
+              ok: false,
+              error_code: "DUPLICATE_EVENT_DETECTED",
+              duplicate_event: dup.match,
+              error: `พบงานซ้ำในระบบแล้ว: "${dup.match.event_name}" (${dup.match.event_date} · ${dup.match.event_id}) กรุณาแก้จากงานเดิมแทนการสร้างซ้ำ`
+            });
+          }
+        }
+      } catch (_) {
+        // Fail-open on snapshot read errors so legitimate event creation is never blocked by transient read latency.
+      }
+    }
+
     if (req.method === "POST" && DirectWriterPhase1.SUPPORTED_ACTIONS.includes(String(payload.action || ""))) {
       let directResult;
       try {

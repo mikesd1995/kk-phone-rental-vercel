@@ -1461,41 +1461,12 @@ function cardPriceText(c){
 function hasBrowseFilters(){
   return currentSearch!=="" || currentMonth!=="all" || currentFilter!=="all" || (typeof soonOnly!=="undefined" && soonOnly);
 }
-function updateVenueQuickChips(list){
+function updateVenueQuickChips(){
   var wrap=document.getElementById("kk-venue-chips");
   if(!wrap)return 0;
-  var defs=[
-    {key:"impact",th:"IMPACT",en:"IMPACT",re:/impact|อิมแพ็ค/i},
-    {key:"thunder",th:"Thunder Dome",en:"Thunder Dome",re:/thunder\s*dome|ธันเดอร์/i},
-    {key:"rajamangala",th:"ราชมังฯ",en:"Rajamangala",re:/rajamangala|ราชมัง/i},
-    {key:"uob live",th:"UOB LIVE",en:"UOB LIVE",re:/uob\s*live/i},
-    {key:"union hall",th:"Union Hall",en:"Union Hall",re:/union\s*hall|ยูเนี่ยน/i}
-  ];
-  var activeQ=normalizeSearchText(currentSearch);
-  var found=[];
-  defs.forEach(function(d){
-    var cnt=list.filter(function(c){return d.re.test(String(c.venue||"")+" "+String(c.name||""));}).length;
-    if(cnt>0) found.push({key:d.key,label:(currentLang==="en"?d.en:d.th),count:cnt});
-  });
-  found.sort(function(a,b){return b.count-a.count;});
-  var top=found.slice(0,3);
   wrap.textContent="";
-  top.forEach(function(v){
-    var b=document.createElement("button");
-    b.type="button";
-    b.className="kk-venue-chip"+(activeQ===v.key?" active":"");
-    b.setAttribute("aria-pressed",activeQ===v.key?"true":"false");
-    b.textContent=v.label+" ("+v.count+")";
-    b.addEventListener("click",function(){
-      var next=(normalizeSearchText(currentSearch)===v.key)?"":v.key;
-      currentSearch=next;
-      var input=document.getElementById("event-search");
-      if(input)input.value=next;
-      if(typeof render==="function")render();
-    });
-    wrap.appendChild(b);
-  });
-  return top.length;
+  wrap.hidden=true;
+  return 0;
 }
 function updateSoonQuickFilter(concerts){
   var row=document.getElementById("kk-quick-filter-row");
@@ -1503,12 +1474,12 @@ function updateSoonQuickFilter(concerts){
   if(!row||!btn)return;
   var list=Array.isArray(concerts)?concerts.filter(isFuture):[];
   var soonCount=list.filter(isSoon).length;
-  var venueChipCount=updateVenueQuickChips(list);
-  row.hidden=(soonCount===0 && !soonOnly && venueChipCount===0);
+  updateVenueQuickChips();
+  row.hidden=(soonCount===0 && !soonOnly);
   btn.hidden=(soonCount===0 && !soonOnly);
   btn.classList.toggle("active",!!soonOnly);
   btn.setAttribute("aria-pressed",soonOnly?"true":"false");
-  btn.textContent=(soonCount>0?tr("filter_soon_count",{count:soonCount}):tr("filter_soon"));
+  btn.textContent=tr("filter_soon");
 }
 function updateBrowseChrome(count){
   var countEl=document.getElementById("event-search-count");
@@ -1618,7 +1589,46 @@ function renderMonthSelect(concerts){
   sel.value=currentMonth;
 }
 
+function normalizeDedupTitle(name){
+  return String(name||"")
+    .toLowerCase()
+    .replace(/^[^:–—-]{2,45}\bpresents?\b[\s:–—-]*/i,"")
+    .replace(/['"`’“”()\[\]{}<>♡♥★☆•·|,:;!?/\\–—-]+/g," ")
+    .replace(/\b(?:in\s+bangkok|bangkok|thailand|202\d|256\d|257\d)\b/g," ")
+    .replace(/\s+/g," ")
+    .trim();
+}
+function storefrontEventRichness(c){
+  var score=0;
+  if(availCnt(c)>0) score+=1000+Math.min(availCnt(c),99);
+  var img=String((c&&c.rawPoster)||(c&&c.img)||"");
+  if(/drive\.google\.com|lh3\.googleusercontent\.com/i.test(img)) score+=100;
+  else if(/^https:\/\//i.test(img)) score+=40;
+  if(c&&Array.isArray(c.packages)) score+=Math.min(c.packages.length,20);
+  return score;
+}
+function deduplicateStorefrontEvents(list){
+  if(!Array.isArray(list)||list.length<2)return Array.isArray(list)?list:[];
+  var byKey={};
+  var order=[];
+  for(var i=0;i<list.length;i++){
+    var c=list[i];
+    var dt=(typeof parseDate==="function")?parseDate(c&&c.date):null;
+    var dKey=dt?(dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0")):String(c&&c.date||"").trim();
+    var tKey=normalizeDedupTitle(c&&c.name);
+    var key=(dKey&&tKey)?(dKey+"||"+tKey):("id||"+String(c&&c.id||i));
+    if(!Object.prototype.hasOwnProperty.call(byKey,key)){
+      byKey[key]=c;
+      order.push(key);
+    }else if(storefrontEventRichness(c)>storefrontEventRichness(byKey[key])){
+      byKey[key]=c;
+    }
+  }
+  return order.map(function(k){return byKey[k];});
+}
+
 function renderConcerts(concerts){
+  concerts=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(concerts):concerts;
   renderMonthSelect(concerts);
   if(typeof updateSoonQuickFilter==="function") updateSoonQuickFilter(concerts);
   var el=document.getElementById("content"); if(!el)return;
@@ -2180,7 +2190,7 @@ function showError(m){
 async function refreshStorefrontData(reason){
   if(storefrontRefreshPromise) return storefrontRefreshPromise;
   storefrontRefreshPromise=loadData().then(function(data){
-    concertsData=data;
+    concertsData=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(data):data;
     lastDataLoadAt=Date.now();
     renderConcerts(concertsData);
     if(reason==="retry"){
@@ -2573,7 +2583,7 @@ document.addEventListener("DOMContentLoaded",function(){
   if(!DEBUG_MODE){
     var swrSnap=localSwrGet(SWR_KEY,SWR_MAX_AGE_MS)||cacheGet(SWR_KEY,SWR_MAX_AGE_MS);
     if(Array.isArray(swrSnap)&&swrSnap.length){
-      concertsData=swrSnap;
+      concertsData=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(swrSnap):swrSnap;
       renderConcerts(concertsData);
       paintedFromSwr=true;
       var swrTarget=findRequestedEvent(concertsData);
@@ -2597,7 +2607,7 @@ document.addEventListener("DOMContentLoaded",function(){
     });
   });
   loadData().then(function(data){
-      concertsData=data;
+      concertsData=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(data):data;
       lastDataLoadAt=Date.now();
       if(!DEBUG_MODE&&Array.isArray(data)&&data.length){
         localSwrSet(SWR_KEY,data);
