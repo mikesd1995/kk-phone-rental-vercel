@@ -1,11 +1,11 @@
 ﻿name: KK CI Gate
 on:
   push:
-    branches: [main]
+    branches: [main, "audit/**"]
   pull_request:
     branches: [main]
 jobs:
-  test:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,4 +14,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/kk-telegram-growth-studio.test.js
+      - run: node --check api/health.js
+      - run: node --check server/kk-fleet-sunset-guard.js
+      - run: node --test tests/kk-audit-hardening-20261219.test.js tests/kk-telegram-growth-studio.test.js
