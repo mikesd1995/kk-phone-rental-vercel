@@ -2135,7 +2135,15 @@ html[data-theme="dark"] .v3-header .language-switch .lang-btn.active{
   background:#2563eb!important;
   color:#ffffff!important;
 }
-html[data-theme="dark"] .status-filter-bar .month-select,
+html[data-theme="dark"] .status-filter-bar .month-select{
+  background-color:#11233c!important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")!important;
+  background-repeat:no-repeat!important;
+  background-position:right 12px center!important;
+  background-size:13px 13px!important;
+  border-color:rgba(148,163,184,.28)!important;
+  color:#dbe7f5!important;
+}
 html[data-theme="dark"] .status-filter-bar .filter-btn:not(.active){
   background:#11233c!important;
   border-color:rgba(148,163,184,.28)!important;
@@ -2257,7 +2265,8 @@ html[data-theme="dark"] .event-search{
 }
 /* Event Modal collapsible lens & seat selection guide (Light + Dark, >=44px tap target) */
 html .overlay .kk-lens-guide{
-  margin:10px 0 12px;
+  flex:0 0 auto!important;
+  margin:8px 24px 10px!important;
   border:1px solid rgba(15,23,42,.12);
   border-radius:12px;
   background:rgba(241,245,249,.75);
@@ -2287,6 +2296,8 @@ html .overlay .kk-lens-guide[open] .kk-lens-guide-summary::after{
 }
 html .overlay .kk-lens-guide-body{
   padding:0 14px 12px;
+  max-height:150px;
+  overflow-y:auto;
   font-size:12.5px;
   line-height:1.5;
   color:#334155;
@@ -2299,7 +2310,8 @@ html .overlay .kk-lens-guide-body li{margin:3px 0;}
 html .overlay .kk-lens-guide-link{
   display:inline-flex;
   align-items:center;
-  min-height:36px;
+  min-height:44px!important;
+  padding:6px 0!important;
   font-size:12.5px;
   font-weight:600;
   color:#1d4ed8;
@@ -2313,7 +2325,7 @@ html[data-theme="dark"] .overlay .kk-lens-guide{
 html[data-theme="dark"] .overlay .kk-lens-guide-summary{color:#f1f5f9;}
 html[data-theme="dark"] .overlay .kk-lens-guide-body{color:#cbd5e1;}
 html[data-theme="dark"] .overlay .kk-lens-guide-link{color:#60a5fa;}
-/* Dynamic Venue Quick-Chips (Light + Dark, >=36px compact pills, wrap cleanly) */
+/* Dynamic Venue Quick-Chips (Light + Dark, >=44px WCAG tap targets, clean spacing) */
 html .kk-quick-filter-row{
   display:flex;
   flex-wrap:wrap;
@@ -2328,8 +2340,11 @@ html .kk-venue-chips{
 }
 html .kk-venue-chip{
   appearance:none;
-  min-height:36px;
-  padding:6px 12px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:44px!important;
+  padding:8px 14px!important;
   border-radius:999px;
   border:1px solid rgba(15,23,42,.14);
   background:#ffffff;
@@ -2337,6 +2352,7 @@ html .kk-venue-chip{
   font-family:inherit;
   font-size:12.5px;
   font-weight:600;
+  line-height:1.2;
   cursor:pointer;
   transition:background .15s ease,border-color .15s ease,color .15s ease;
 }
@@ -2355,6 +2371,191 @@ html[data-theme="dark"] .kk-venue-chip.active{
   background:#2563eb;
   border-color:#3b82f6;
   color:#ffffff;
+}
+
+/* ==========================================================================
+   15. Phase 2 — Storefront Pro Polish & Visual QA Acceptance (2026-12-18)
+   - Zero white letterboxing on 1:1 square posters inside 4:5 ambient frames
+   - Clean mobile Hero containment (zero CTA/art overlap or border overflow)
+   - Opaque frosted sticky bar + crisp venue-chip spacing + mobile fold fit
+   - Refined modal scroll breathing room, input contrast & executive CTA width
+   ========================================================================== */
+html .poster-img-wrap.poster-has-image > img{
+  background:transparent!important;
+}
+html .poster-img-wrap.poster-has-image::before{
+  filter:blur(26px) saturate(1.18) brightness(.58)!important;
+  opacity:.90!important;
+}
+html .poster-img-wrap.poster-has-image::after{
+  background:linear-gradient(180deg,rgba(8,19,37,.16) 0%,rgba(8,19,37,.04) 50%,rgba(8,19,37,.24) 100%)!important;
+}
+html[data-theme="dark"] .poster-img-wrap.poster-has-image::before{
+  filter:blur(26px) saturate(1.2) brightness(.30)!important;
+  opacity:.92!important;
+}
+html .browse-controls-shell{
+  background:rgba(255,255,255,.97)!important;
+  margin:0 0 14px!important;
+}
+html[data-theme="dark"] .browse-controls-shell{
+  background:rgba(9,22,40,.97)!important;
+}
+html .kk-quick-filter-row{
+  margin:0 0 18px!important;
+}
+html .overlay .phone-list{
+  padding-bottom:24px!important;
+}
+html .overlay .kk-modal-input::placeholder{
+  color:#64748b!important;
+  opacity:1!important;
+}
+html[data-theme="dark"] .overlay .kk-modal-input::placeholder{
+  color:#94a3b8!important;
+  opacity:1!important;
+}
+html .line-btn{
+  max-width:360px!important;
+  margin-inline:auto!important;
+}
+@media(max-width:700px){
+  html .kk-mock-hero{
+    overflow:hidden!important;
+    padding:10px 12px 10px!important;
+    margin-bottom:6px!important;
+  }
+  html .kk-mock-hero .v3-hero-actions{
+    grid-area:actions!important;
+    display:grid!important;
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    width:100%!important;
+    max-width:100%!important;
+    gap:6px!important;
+    margin-top:4px!important;
+  }
+  html .kk-mock-hero .v3-hero-actions .v3-primary{
+    grid-column:1/-1!important;
+    width:100%!important;
+    min-height:44px!important;
+    height:44px!important;
+    padding:0 10px!important;
+    font-size:12px!important;
+  }
+  html .kk-mock-hero .v3-hero-actions .v3-line-login,
+  html .kk-mock-hero .v3-hero-actions .v3-secondary{
+    width:100%!important;
+    min-width:0!important;
+    min-height:44px!important;
+    height:44px!important;
+    padding:0 6px!important;
+    font-size:10.5px!important;
+  }
+  html .kk-mock-hero .kk-hero-art{
+    grid-area:artwork!important;
+    max-height:118px!important;
+    width:100%!important;
+    background-size:contain!important;
+    background-repeat:no-repeat!important;
+    background-position:center!important;
+  }
+  html .browse-controls-shell{
+    margin:0 -6px 8px!important;
+    padding:6px 8px 7px!important;
+    gap:6px!important;
+    background:rgba(255,255,255,.98)!important;
+  }
+  html[data-theme="dark"] .browse-controls-shell{
+    background:rgba(9,22,40,.98)!important;
+  }
+  html .browse-controls-shell .event-search-shell{
+    position:relative!important;
+  }
+  html .browse-controls-shell .event-search-wrap{
+    padding-right:84px!important;
+  }
+  html .browse-controls-shell .event-search-count{
+    position:absolute!important;
+    right:12px!important;
+    top:50%!important;
+    transform:translateY(-50%)!important;
+    margin:0!important;
+    font-size:11px!important;
+    pointer-events:none!important;
+    white-space:nowrap!important;
+  }
+  html .kk-quick-filter-row{
+    margin:2px 0 8px!important;
+    gap:6px!important;
+  }
+  html .kk-soon-chip,
+  html .kk-venue-chip{
+    min-height:44px!important;
+    padding:6px 11px!important;
+    font-size:12px!important;
+  }
+  html .poster-grid .concert-card .status-badge{
+    top:6px!important;
+    left:6px!important;
+    font-size:10px!important;
+    padding:2px 7px!important;
+    min-height:22px!important;
+  }
+  html .overlay .kk-lens-guide{
+    margin:6px 16px 8px!important;
+  }
+  html .overlay .phone-list{
+    padding-bottom:20px!important;
+  }
+}
+@media(max-width:480px){
+  html .kk-quick-filter-row{
+    margin:0 0 6px!important;
+    gap:5px!important;
+  }
+  html .kk-soon-chip,
+  html .kk-venue-chip{
+    padding:6px 10px!important;
+    font-size:11.5px!important;
+  }
+  html .kk-venue-chip:nth-child(n+2){
+    display:none!important;
+  }
+  html .v3-events-heading{
+    margin:0 0 4px!important;
+  }
+  html .update-note{
+    margin:0 0 6px!important;
+  }
+}
+@media(max-width:360px){
+  html .v3-hero.kk-mock-hero{
+    overflow:hidden!important;
+    padding:8px 9px 8px!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-hero-actions{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    width:100%!important;
+    max-width:100%!important;
+    gap:4px!important;
+    margin-top:4px!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-primary{
+    grid-column:1/-1!important;
+    font-size:11px!important;
+    padding:0 6px!important;
+  }
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-line-login,
+  html .v3-hero.kk-mock-hero .v3-hero-actions .v3-secondary{
+    font-size:9.5px!important;
+    padding:0 3px!important;
+  }
+  html .v3-hero.kk-mock-hero .kk-hero-art{
+    max-height:96px!important;
+  }
+  html .kk-venue-chips{
+    display:none!important;
+  }
 }
 
 

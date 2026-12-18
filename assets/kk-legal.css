@@ -225,9 +225,9 @@ html[data-theme="dark"] footer .legal-footer-nav a:focus-visible, html[data-them
 .legal-nav .legal-lang-switch {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
   margin-inline-start: 8px;
-  padding: 3px;
+  padding: 3px 6px;
   min-height: 44px;
   border: 1px solid var(--kk-legal-line);
   border-radius: 999px;
@@ -237,7 +237,7 @@ html[data-theme="dark"] footer .legal-footer-nav a:focus-visible, html[data-them
   font-weight: 800;
 }
 .legal-nav .legal-lang-switch a {
-  min-width: 45px;
+  min-width: 44px;
   min-height: 44px;
   padding: 10px 12px;
   border-radius: 999px;

@@ -14,11 +14,11 @@ footer.kk-public-footer * {
 }
 footer.kk-public-footer .kk-footer-main {
   display: grid;
-  grid-template-columns: minmax(210px, 1.1fr) minmax(260px, 1fr);
+  grid-template-columns: minmax(260px, 1.35fr) minmax(280px, 1fr);
   align-items: start;
-  gap: 32px;
+  gap: 40px;
 }
-footer.kk-public-footer .kk-footer-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+footer.kk-public-footer .kk-footer-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; justify-self: end; width: 100%; max-width: 460px; }
 footer.kk-public-footer .kk-footer-column { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 footer.kk-public-footer .kk-footer-column h2 { margin: 0 0 9px; color: var(--v6-ink,#111827); font-size: 14px; font-weight: 700; line-height: 1.5; }
 footer.kk-public-footer .kk-footer-column a,
