@@ -19,12 +19,14 @@ const COMMAND_ALIASES = Object.freeze({
   '/kb': '/sync-kb',
   '/asset': '/assets',
   '/fin': '/finance',
-  '/recon': '/finance'
+  '/recon': '/finance',
+  '/onboarding': '/sales',
+  '/aftersales': '/sales'
 });
 
 const KNOWN_COMMANDS = Object.freeze(new Set([
   '/status', '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog', '/growth', '/approvals',
-  '/sync-kb', '/ops', '/assets', '/finance'
+  '/sync-kb', '/ops', '/assets', '/finance', '/sales', '/cs'
 ]));
 
 function text(value) {
@@ -85,6 +87,8 @@ function createKillSwitch({
   runBookingOps = null,
   runAssetMaintenance = null,
   runFinanceRecon = null,
+  runSalesPipeline = null,
+  runSalesInquiry = null,
   env = process.env,
   now = () => new Date()
 } = {}) {
@@ -476,6 +480,77 @@ function createKillSwitch({
         command,
         data: d,
         replyText: d.briefText || 'Finance reconciliation completed.'
+      };
+    }
+
+    if (command === '/sales') {
+      if (typeof runSalesPipeline !== 'function') {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'SALES_NOT_ATTACHED',
+          command,
+          replyText: 'Sales & CS pipeline is not attached.'
+        };
+      }
+      const dryRun = ['dry', 'dry-run', 'dryrun'].includes(text(args[0]).toLowerCase());
+      const out = await runSalesPipeline({ task: 'all', dryRun });
+      const st = (out && out.stages) || {};
+      const ob = st.onboarding || {};
+      const as = st.afterSales || {};
+      const lines = [
+        `<b>KK Sales &amp; CS Suite ${dryRun ? '(Dry Run)' : (out && out.liveSalesAgentsEnabled ? '(LIVE)' : '(SHADOW MODE)')}</b>`,
+        `• Booking Onboarding (คิวใกล้ถึงงาน): <b>${ob.candidates || 0}</b> รายการ (queued: ${ob.queued || 0} · sent: ${ob.sentLive || 0})`,
+        `• After-Sales 4K Drive Follow-Up: <b>${as.candidates || 0}</b> รายการ (queued: ${as.queued || 0} · sent: ${as.sentLive || 0})`,
+        `<i>ทดสอบตอบแชทลูกค้า: พิมพ์ <code>/cs วันที่ 20/12 ว่างไหม</code></i>`
+      ];
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: out,
+        replyText: lines.join('\n')
+      };
+    }
+
+    if (command === '/cs') {
+      if (typeof runSalesInquiry !== 'function') {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'SALES_INQUIRY_NOT_ATTACHED',
+          command,
+          replyText: 'Sales Inquiry agent is not attached.'
+        };
+      }
+      const sampleMsg = text(args.join(' '));
+      if (!sampleMsg) {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'USAGE_ERROR',
+          command,
+          replyText: 'Usage: <code>/cs &lt;ข้อความลูกค้าที่ต้องการทดสอบ&gt;</code>'
+        };
+      }
+      const out = await runSalesInquiry({ message: sampleMsg, channel: 'TELEGRAM_SIM', dryRun: true });
+      const d = out && out.result ? out.result : out || {};
+      const lines = [
+        `<b>KK Sales Inquiry Simulation</b>`,
+        `• Intent: <code>${escapeHtml(d.intent || '-')}</code> | Confidence: <b>${Math.round((Number(d.confidence) || 0) * 100)}%</b>`,
+        `• Auto-Handoff to CEO: <b>${d.handoffRequired ? `YES (${escapeHtml(d.handoffReason || '-')})` : 'NO'}</b>`,
+        ``,
+        `<b>ตัวอย่างคำตอบ:</b>`,
+        escapeHtml(d.replyText || '-')
+      ];
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: d,
+        replyText: lines.join('\n')
       };
     }
 

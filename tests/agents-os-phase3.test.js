@@ -719,9 +719,9 @@ test('Phase 3 runtime wiring: /sync-kb, /ops, /assets, /finance commands + inlin
   assert.ok(pipeOut.stages.assetMaintenance);
   assert.ok(pipeOut.stages.financeRecon);
 
-  // Readiness reports Phase 3
+  // Readiness reports Phase >= 3
   const readiness = await runtime.readinessCheck();
-  assert.equal(readiness.phase, 3);
+  assert.ok(readiness.phase >= 3);
 
   // Verify vercel.json rewrite + GitHub workflow + Vercel Hobby API cap <= 11/12
   const vercelCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
