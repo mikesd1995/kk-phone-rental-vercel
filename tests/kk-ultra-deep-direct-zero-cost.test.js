@@ -12,7 +12,8 @@ test('V22 rejects malformed month before any live provider call',async()=>{
 
 test('V22 direct action stays behind existing admin authentication gate',()=>{
   const src=fs.readFileSync(require.resolve('../api/kk-admin-guard.js'),'utf8');
-  const auth=src.indexOf("if(!signedSession&&!legacyPinOk) return reply(res,401");
+  const auth=src.lastIndexOf("if(!authorizeAdmin(req,res)) return;");
+  assert.match(src,/AdminSecurity\.isAuthorizedRequest\(req\)\|\|AdminSecurity\.authorizeApi\(req,res\)/);
   const direct=src.indexOf("if(action==='ultraDeepDirectRun')");
   assert.ok(auth>0&&direct>auth,'direct run must execute only after signed-session/PIN authorization');
   assert.match(src,/const commit=payload\.commit===true/);
@@ -79,7 +80,8 @@ test('scanner ingress GET acceptance is queue-authorized and permanently read-on
 
 test('Smart Loop exposes one authenticated operational action without weakening write guards',()=>{
   const src=fs.readFileSync(require.resolve('../api/kk-admin-guard.js'),'utf8');
-  const auth=src.indexOf("if(!signedSession&&!legacyPinOk) return reply(res,401");
+  const auth=src.lastIndexOf("if(!authorizeAdmin(req,res)) return;");
+  assert.match(src,/AdminSecurity\.isAuthorizedRequest\(req\)\|\|AdminSecurity\.authorizeApi\(req,res\)/);
   const smart=src.indexOf("if(action==='smartLoopRun')");
   assert.ok(auth>0&&smart>auth,'Smart Loop must remain behind existing Admin authentication');
   assert.match(src,/ULTRA_DEEP_ACTIONS = new Set\(\[[^\]]*'smartLoopRun'/);

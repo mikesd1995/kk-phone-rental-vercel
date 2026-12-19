@@ -696,7 +696,10 @@ test('AG-31 Codex review — weekly_calendar keeps strict 280 weighted-char cap 
 test('approval cannot authorize a replacement calendar even when a custom revalidator returns ok', async () => {
   const id = crypto.randomUUID();
   const approved = { event_id:'EVT-TEST', event_date:'2026-12-26', event_name:'Synthetic', venue:'Test Hall',
-    date_display:'26 ธ.ค.', min_price:990, phones:2, lenses:1, open_packages:[{package_id:'T1',price:990}] };
+    date_display:'26/12', min_price:990, phones:2, lenses:1, open_packages:[{package_id:'T1',price:990}] };
+  const {checkedCalendar}=require('../server/kk-telegram-growth-bot');
+  assert.ok(checkedCalendar({caption_text:'Approved',meta:{card_type:'weekly_calendar',calendar_events:[approved]}},
+    {ok:true,calendar_events:[approved]}).ok,'unchanged reviewed calendar must be eligible');
   for (const change of [{event_name:'Changed'},{event_date:'2026-12-28'},{venue:'Another venue'},
       {min_price:1000},{phones:1},{lenses:0},{open_packages:[]},{event_id:'EVT-OTHER'}]) {
     const store = makeMemoryStore([{ id, kind:'promo_x', status:'scheduled', scheduled_for:'2026-12-17T03:00:00.000Z',

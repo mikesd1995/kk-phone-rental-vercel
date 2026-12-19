@@ -97,7 +97,9 @@ module.exports = async function handler(req, res) {
       x_oauth_configured: Boolean(XOAuth.config(env)),
       supabase_queue_configured: GrowthStore.resolveConfig(env).configured
     };
-    if (text(parsedUrl.searchParams.get('probe')) === '1' && body.supabase_queue_configured) {
+    const probe = text(parsedUrl.searchParams.get('probe')) === '1';
+    if (probe && !AdminSecurity.authorizeApi(req, res)) return;
+    if (probe && body.supabase_queue_configured) {
       try {
         const store = GrowthStore.createGrowthStore({ env, timeoutMs: 5000 });
         await store.listQueue({ limit: 1 });

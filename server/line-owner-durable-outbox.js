@@ -6,6 +6,7 @@
 const crypto = require('node:crypto');
 const LineMessaging = require('./kk-line-messaging-api');
 const LineIdentity = require('./kk-line-identity');
+const TestAdmission = require('./kk-line-booking-test-admission');
 
 const VERSION = 'KK_LINE_OWNER_OUTBOX_V1';
 const OUTBOX_ID = /^LINE_OWNER_V1_[a-f0-9]{48}$/;
@@ -52,12 +53,21 @@ async function deliverDecision(context = {}, deps = {}) {
     err.code = 'LINE_OWNER_OUTBOX_IDENTITY_MISMATCH';
     throw err;
   }
-  if (data.outbox_state === 'SENT') {
-    return status(bookingId, 'ALREADY_NOTIFIED', {delivery_status: 'SENT'});
-  }
-  if (data.outbox_state !== 'READY') {
+  if (data.outbox_state !== 'READY' && data.outbox_state !== 'SENT') {
     return status(bookingId, 'DELIVERY_REVIEW_REQUIRED',
       {delivery_status: val(data.outbox_state) || 'UNKNOWN'});
+  }
+  const recipient = data.customer_contact;
+  if (!LineIdentity.isUserId(recipient) || (deps.admission && !TestAdmission.isUserAllowed(recipient, deps.admission))) {
+    return status(bookingId, 'DELIVERY_REVIEW_REQUIRED', {delivery_status: 'RECIPIENT_NOT_VERIFIED'});
+  }
+  if (data.delivery_review_required === true || (data.outbox_state === 'SENT' &&
+      (typeof data.retry_key !== 'string' || !UUID.test(data.retry_key) ||
+       typeof data.provider_message_id !== 'string' || !/^\S{1,200}$/.test(data.provider_message_id)))) {
+    return status(bookingId, 'DELIVERY_REVIEW_REQUIRED', {delivery_status: 'RECEIPT_NOT_VERIFIED'});
+  }
+  if (data.outbox_state === 'SENT') {
+    return status(bookingId, 'ALREADY_NOTIFIED', {delivery_status: 'SENT', provider_receipt:true});
   }
   if (typeof deps.appsScriptCall !== 'function'
       || !deps.lineToken || !/^[A-Za-z0-9_-]{32,128}$/.test(val(deps.dispatchSecret))
@@ -84,7 +94,7 @@ async function deliverDecision(context = {}, deps = {}) {
   }
   if (!consistent(claim, bookingId, decision, outboxId)
       || claim.outbox_state !== 'CLAIMED' || !UUID.test(val(claim.retry_key))
-      || val(claim.retry_key) !== retryKey || !LineIdentity.isUserId(val(claim.customer_contact))) {
+      || val(claim.retry_key) !== retryKey || claim.customer_contact !== recipient) {
     // A malformed claim may nevertheless have been committed. Do not send.
     return status(bookingId, 'DELIVERY_REVIEW_REQUIRED', {delivery_status: 'CLAIM_READBACK_INVALID'});
   }
@@ -105,7 +115,7 @@ async function deliverDecision(context = {}, deps = {}) {
     if (!context.customerMessage || context.customerMessage.type !== 'text'
         || !val(context.customerMessage.text)) throw Error('Invalid customer decision content');
     receipt = await LineMessaging.pushText({
-      to: val(claim.customer_contact), text: context.customerMessage.text
+      to: recipient, text: context.customerMessage.text
     }, {
       token: deps.lineToken, retryKey, fetchImpl: deps.fetchImpl
     });

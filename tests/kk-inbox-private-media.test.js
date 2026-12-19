@@ -98,7 +98,9 @@ test('Admin image route authenticates, checks exact conversation membership, and
  const guard=fs.readFileSync(path.join(root,'api/kk-admin-guard.js'),'utf8');
  const browser=fs.readFileSync(path.join(root,'admin/inbox-preview.js'),'utf8');
  const migration=fs.readFileSync(path.join(root,'supabase/migrations/20261010213000_kk_inbox_private_line_media.sql'),'utf8');
- assert.match(guard,/if\(!signedSession&&!legacyPinOk\)/);
+ assert.match(guard,/AdminSecurity\.isAuthorizedRequest\(req\)\|\|AdminSecurity\.authorizeApi\(req,res\)/);
+ const auth=guard.lastIndexOf('if(!authorizeAdmin(req,res)) return;');
+ assert.ok(auth>0 && auth<guard.indexOf("if(inboxAction){"));
  assert.match(guard,/if\(action==='inboxGetImage'\)/);
  assert.match(guard,/store\.getMediaMetadata\(conversationId,messageId\)/);
  assert.match(guard,/res\.end\(image\.bytes\)/);

@@ -798,7 +798,7 @@ html .overlay .full-booked-box.waitlist-box::before{
   box-shadow:0 0 0 6px rgba(244,63,94,.05);
 }
 html[data-theme="dark"] .overlay .full-booked-box.waitlist-box{
-  background:radial-gradient(circle at 50% 0%,rgba(244,63,94,.14) 0%,transparent 65%),rgba(17,34,58,.72)!important;
+  background:radial-gradient(circle at 50% 0%,rgba(244,63,94,.10) 0%,transparent 65%),var(--aw-surface-2,#17191f)!important;
   border:1px solid rgba(248,113,113,.22)!important;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 12px 30px -10px rgba(2,6,23,.55)!important;
   color:#f8fafc!important;
@@ -810,6 +810,7 @@ html[data-theme="dark"] .overlay .full-booked-box.waitlist-box::before{
   border-color:rgba(251,113,133,.28);
   box-shadow:0 0 0 6px rgba(244,63,94,.07);
 }
+html .overlay .inquiry-line-btn,
 html .overlay .waitlist-line-btn{
   display:inline-flex!important;
   align-items:center!important;
@@ -818,13 +819,14 @@ html .overlay .waitlist-line-btn{
   min-height:46px!important;
   padding:11px 26px!important;
   border-radius:999px!important;
-  background:linear-gradient(180deg,#0bd65e 0%,#06b84e 100%)!important;
+  background:#047835!important;
   color:#ffffff!important;
   font-size:14.5px!important;
   font-weight:700!important;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 10px 24px -6px rgba(6,199,85,.42)!important;
   transition:transform .15s ease,box-shadow .16s ease,filter .15s ease!important;
 }
+html .overlay .inquiry-line-btn::before,
 html .overlay .waitlist-line-btn::before{
   content:"";
   width:17px;
@@ -1578,37 +1580,37 @@ html .kk-booking-agreement-backdrop{
   backdrop-filter:blur(12px) saturate(135%)!important;
   -webkit-backdrop-filter:blur(12px) saturate(135%)!important;
 }
-html[data-theme="dark"] .kk-booking-agreement-card{
-  background:linear-gradient(180deg,#0e1f36 0%,#091628 100%)!important;
-  border-color:rgba(148,163,184,.18)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 32px 84px -12px rgba(2,6,23,.82)!important;
+html[data-theme] .kk-booking-agreement-card{
+  background:var(--aw-surface)!important;
+  border-color:var(--aw-hairline)!important;
+  box-shadow:0 22px 70px rgba(0,0,0,.32)!important;
 }
-html[data-theme="dark"] .kk-booking-agreement-check{
-  background:rgba(255,255,255,.04)!important;
-  border-color:rgba(148,163,184,.18)!important;
+html[data-theme] .kk-booking-agreement-check{
+  background:var(--aw-surface-2)!important;
+  border-color:var(--aw-hairline)!important;
 }
 html .kk-booking-terms-continue{
   border-radius:999px!important;
-  transition:background-color .16s ease,color .16s ease,transform .14s ease,box-shadow .16s ease!important;
+  transition:background-color .16s ease,color .16s ease!important;
 }
 html .kk-booking-terms-continue:not(:disabled){
-  background:linear-gradient(180deg,#0bd65e 0%,#06b84e 100%)!important;
+  color:#fff!important;
+  -webkit-text-fill-color:currentColor!important;
+  background:#047835!important;
   border-color:transparent!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 22px -6px rgba(6,199,85,.42)!important;
 }
+html .kk-booking-terms-continue:not(:disabled):hover{background:#03632b!important}
 html .kk-booking-terms-continue:disabled{
   opacity:1!important;
   filter:none!important;
-  background:#e2e8f0!important;
-  border-color:#cbd5e1!important;
-  color:#64748b!important;
-  -webkit-text-fill-color:#64748b!important;
+  background:#ecebe6!important;
+  border-color:var(--aw-hairline)!important;
+  color:#525866!important;
+  -webkit-text-fill-color:currentColor!important;
 }
 html[data-theme="dark"] .kk-booking-terms-continue:disabled{
-  background:rgba(148,163,184,.14)!important;
-  border-color:rgba(148,163,184,.18)!important;
-  color:#94a3b8!important;
-  -webkit-text-fill-color:#94a3b8!important;
+  background:#24272e!important;
+  color:#bbc0ca!important;
 }
 
 /* 13j. Browse More, LINE Journey CTA & Footer Polish */
@@ -4854,7 +4856,18 @@ html .faq-overlay .modal-close{
   border:1px solid var(--aw-hairline)!important;
   color:var(--aw-ink)!important;
 }
-html .faq-overlay .faq-item{
+/* Keep expanded answers at their natural height. Only the list scrolls. */
+html[data-theme] #faqOverlay .faq-list{
+  display:flex!important;
+  flex-direction:column!important;
+  min-height:0!important;
+  overflow-y:auto!important;
+  overscroll-behavior:contain;
+  background:var(--aw-surface)!important;
+  border-color:var(--aw-hairline)!important;
+}
+html[data-theme] #faqOverlay .faq-item{
+  flex:none!important;
   background:var(--aw-surface-2)!important;
   border:1px solid var(--aw-hairline)!important;
   border-radius:14px!important;
@@ -4862,7 +4875,7 @@ html .faq-overlay .faq-item{
 html .faq-overlay .faq-q{
   color:var(--aw-ink)!important;
 }
-html .faq-overlay .faq-a{
+html[data-theme] #faqOverlay .faq-a{
   color:var(--aw-ink-2)!important;
 }
 html .faq-overlay .faq-plus{
@@ -5979,3 +5992,89 @@ html #content.is-list-view .poster-grid .concert-card .pi-price{
     justify-content:space-between!important;
   }
 }
+
+/* Keep package selection reachable when the keyboard shortens the viewport. */
+html #overlay .kk-modal-quick-customer .kk-modal-input{
+  font-size:16px!important;
+  min-height:44px!important;
+}
+@media(max-height:740px), (max-width:360px){
+  html #overlay .modal-footer-actions{
+    position:static!important;
+    flex-wrap:wrap;
+  }
+  html #overlay .modal-footer-actions button{
+    white-space:normal!important;
+    min-width:0!important;
+    height:auto!important;
+    min-height:44px!important;
+    line-height:1.3!important;
+    padding:8px!important;
+  }
+}
+@media(max-width:700px){
+  html #overlay .modal{overscroll-behavior:contain;scroll-padding-bottom:9rem}
+  html #overlay .kk-lens-chip{min-height:44px!important}
+}
+/* Status labels are always on dark poster overlays, including in Alabaster. */
+html[data-theme] .poster-grid .concert-card .status-badge {
+  -webkit-text-fill-color:currentColor!important;
+}
+@media(max-width:480px){
+  html[lang] .browse-controls-shell .status-filter-bar {
+    grid-template-columns:minmax(115px,1.55fr) minmax(46px,.86fr) minmax(53px,1fr) minmax(67px,1.28fr)!important;
+    gap:4px!important;
+  }
+  html[lang] .browse-controls-shell .status-filter-bar .month-select {
+    padding-left:6px!important;
+    padding-right:18px!important;
+    background-position:right 5px center!important;
+  }
+  html[lang] .browse-controls-shell .status-filter-bar .filter-btn {
+    padding-inline:3px!important;
+    min-width:0!important;
+  }
+  html[lang] .browse-controls-shell #event-search {
+    padding-right:110px!important;
+    text-overflow:ellipsis;
+  }
+}
+
+html[data-theme] .v3-header .language-switch{
+  box-sizing:border-box!important;
+  padding:0!important;
+  gap:0!important;
+  min-width:90px!important;
+  min-height:46px!important;
+  height:auto!important;
+}
+html[data-theme] .v3-header .language-switch .lang-btn{
+  flex:0 0 44px!important;
+  height:44px!important;
+}
+html[data-theme] #overlay .modal-avail-pill.is-inquiry{
+  background:var(--aw-surface-2)!important;
+  color:var(--aw-ink)!important;
+  border:1px solid var(--aw-hairline)!important;
+}
+@media(min-width:361px) and (max-width:700px){
+  html[lang] .v3-hero.kk-mock-hero .v3-hero-copy>p{
+    -webkit-line-clamp:unset!important;
+    max-height:none!important;
+  }
+}
+
+/* A contact-only event has no package or customer data to submit. */
+html #overlay :is(.kk-modal-quick-customer,.kk-lens-guide)[hidden]{display:none!important}
+html #overlay .inquiry-box{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:center;
+  border-radius:16px;padding:16px;background:var(--aw-surface-2);border:1px solid var(--aw-hairline);
+  color:var(--aw-ink-2);font-size:15px;line-height:1.6;text-align:center;text-wrap:pretty;
+}
+html #overlay :is(.inquiry-line-btn,.waitlist-line-btn){
+  padding-inline:12px!important;max-width:100%;box-sizing:border-box;white-space:normal;text-align:center;
+  text-decoration:none;-webkit-text-fill-color:#fff;box-shadow:none!important;
+}
+html #overlay .inquiry-line-btn:focus-visible{outline:2px solid var(--aw-ink);outline-offset:3px}
+html #overlay .inquiry-line-btn:hover{background:#05652e!important}
+html #faqOverlay #kk-guide-lens-x{min-height:44px!important;min-width:44px!important}

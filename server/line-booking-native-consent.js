@@ -8,6 +8,7 @@ const crypto=require('node:crypto');
 const Terms=require('./kk-booking-terms-evidence');
 const LineIdentity=require('./kk-line-identity');
 const TestTarget=require('./kk-line-booking-test-target');
+const {getSiteOrigin}=require('./site-origin');
 const PREFIX='kkc1';
 const MAX_AGE_MS=7*24*60*60*1000;
 const CLOCK_SKEW_MS=2*60*1000;
@@ -106,13 +107,13 @@ async function preflightGas(env=process.env,fetchImpl=fetch,appsScriptCall){
       {code:'LINE_NATIVE_CONSENT_READBACK_FAILED'});
   return {ready:true};
 }
-function consentFooter(data,env={}){
+function consentFooter(data,env=process.env){
   const target=TestTarget.configuration(env);
   return {type:'box',layout:'vertical',spacing:'xs',contents:[
     {type:'text',text:'กรุณายืนยันการยอมรับเงื่อนไขก่อนร้านอนุมัติการจอง',size:'xs',
       wrap:true,color:'#666666'},
-    {type:'button',style:'primary',action:{type:'postback',label:'ยอมรับเงื่อนไข',data}},
-    {type:'button',style:'link',action:{type:'uri',label:'อ่านเงื่อนไข',uri:target.origin+'/terms/'}}
+    {type:'button',style:'primary',color:'#047835',action:{type:'postback',label:'ยอมรับเงื่อนไข',data}},
+    {type:'button',style:'link',action:{type:'uri',label:'อ่านเงื่อนไข',uri:(target.enabled?target.origin:getSiteOrigin(env))+'/terms/'}}
   ]};
 }
 async function processPostback(event,env=process.env,fetchImpl=fetch,

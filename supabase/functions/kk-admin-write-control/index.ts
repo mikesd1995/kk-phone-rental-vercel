@@ -114,8 +114,9 @@ function safeActionName(value: unknown) {
 }
 
 function safeFence(value: unknown) {
+  if (typeof value !== "number" && !(typeof value === "string" && /^[1-9][0-9]*$/.test(value))) return null;
   const n = Number(value);
-  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
 async function rest(path: string, init: RequestInit) {
@@ -191,8 +192,17 @@ async function receiptGet(requestId: string) {
   const body = await rest(`/rest/v1/kk_admin_write_receipts?${params.toString()}`, {
     method: "GET",
   });
-  const rows = Array.isArray(body) ? body : [];
-  return rows.length ? rows[0] : null;
+  if (!Array.isArray(body) || body.length > 1) throw new Error("RECEIPT_READBACK_INVALID");
+  if (!body.length) return null;
+  const row = body[0];
+  if (!row || row.request_id !== requestId || !["PREPARED", "COMMITTED", "FAILED"].includes(row.state) ||
+      typeof row.action !== "string" || !safeActionName(row.action) ||
+      typeof row.payload_hash !== "string" || !safeHash(row.payload_hash) ||
+      safeFence(row.fencing_token) === null ||
+      (row.state === "COMMITTED" && (typeof row.result_hash !== "string" || !safeHash(row.result_hash)))) {
+    throw new Error("RECEIPT_READBACK_INVALID");
+  }
+  return row;
 }
 
 Deno.serve(async (req: Request) => {
@@ -243,7 +253,10 @@ Deno.serve(async (req: Request) => {
       });
       const rows = Array.isArray(result) ? result : [];
       const row = rows[0] && typeof rows[0] === "object" ? rows[0] as Record<string, unknown> : {};
-      if (rows.length !== 1) return fail(503, "LOCK_RESPONSE_INVALID", true);
+      if (rows.length !== 1 || typeof row.acquired !== "boolean" ||
+          (row.acquired && (safeFence(row.fencing_token) === null ||
+          !Number.isFinite(Date.parse(String(row.lease_until))))))
+        return fail(503, "LOCK_RESPONSE_INVALID", true);
       return json(200, {
         ok: true,
         authenticated: true,
@@ -263,10 +276,11 @@ Deno.serve(async (req: Request) => {
         p_request_id: requestId,
         p_fencing_token: fence,
       });
+      if (released !== true) return fail(409, "LOCK_RELEASE_REJECTED", true);
       return json(200, {
         ok: true,
         authenticated: true,
-        released: released === true,
+        released: true,
         business_writes: 0,
         google_sheet_writes: 0,
       });
@@ -322,7 +336,12 @@ Deno.serve(async (req: Request) => {
         p_fencing_token: fence,
       });
       const rows = Array.isArray(result) ? result : [];
-      if (rows.length !== 1) return fail(503, "RECEIPT_RESPONSE_INVALID", true);
+      if (rows.length !== 1 || !rows[0] || typeof rows[0] !== "object")
+        return fail(503, "RECEIPT_RESPONSE_INVALID", true);
+      const receipt = rows[0] as Record<string, unknown>;
+      if (receipt.conflict !== false) return fail(409, "RECEIPT_CONFLICT", true);
+      if (receipt.created !== true || receipt.receipt_state !== "PREPARED")
+        return fail(409, "RECEIPT_NOT_CREATED", true);
       return json(200, {
         ok: true,
         authenticated: true,
@@ -351,10 +370,11 @@ Deno.serve(async (req: Request) => {
         p_result_hash: resultHash,
         p_result_json: allowedMeta,
       });
+      if (committed !== true) return fail(409, "RECEIPT_COMMIT_REJECTED", true);
       return json(200, {
         ok: true,
         authenticated: true,
-        committed: committed === true,
+        committed: true,
         business_writes: 0,
         google_sheet_writes: 0,
       });
@@ -367,10 +387,11 @@ Deno.serve(async (req: Request) => {
         p_fencing_token: fence,
         p_error_code: errorCode,
       });
+      if (failed !== true) return fail(409, "RECEIPT_FAIL_REJECTED", true);
       return json(200, {
         ok: true,
         authenticated: true,
-        failed: failed === true,
+        failed: true,
         business_writes: 0,
         google_sheet_writes: 0,
       });

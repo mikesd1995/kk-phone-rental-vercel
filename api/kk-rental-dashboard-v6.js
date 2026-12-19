@@ -26,14 +26,7 @@ function json(res,status,body){
   res.setHeader('Cache-Control','no-store, no-cache, must-revalidate, max-age=0');
   res.end(JSON.stringify(body||{}));
 }
-function auth(req){
-  if(AdminSecurity.isAuthorizedRequest(req)) return {ok:true};
-  const expected=String(process.env.KK_ADMIN_PIN||'').trim();
-  const provided=String((req.headers&&req.headers['x-admin-pin'])||'').trim();
-  if(!expected) return {ok:false,status:500,error:'KK_ADMIN_PIN is not configured'};
-  if(provided!==expected) return {ok:false,status:401,error:'Invalid admin PIN'};
-  return {ok:true};
-}
+
 function captureLegacy(req){
   return new Promise(async(resolve,reject)=>{
     const headers={};
@@ -96,10 +89,9 @@ async function reconcileRuntimeDatasets({coreSheetId,crmSheetId,env}){
 }
 
 module.exports=async function handler(req,res){
-  if(!AdminSecurity.authorizeApi(req,res)) return;
-  if(req.method==='OPTIONS') return json(res,204,{});
+  if(!AdminSecurity.isAuthorizedRequest(req)&&!AdminSecurity.authorizeApi(req,res)) return;
+  if(req.method==='OPTIONS'){ res.statusCode=204; return res.end(); }
   if(req.method!=='POST') return json(res,405,{ok:false,error:'Method not allowed'});
-  const a=auth(req); if(!a.ok) return json(res,a.status,{ok:false,error:a.error});
 
   const crmSheetId=String(process.env.KK_CRM_SHEET_ID||DEFAULT_CRM_SHEET_ID).trim();
   const coreSheetId=String(process.env.GOOGLE_SHEET_ID||DEFAULT_CORE_SHEET_ID).trim();
@@ -138,4 +130,4 @@ module.exports=async function handler(req,res){
   }
 };
 
-module.exports._test={auth,coreFallback,strictPrivate,reconcileRuntimeDatasets,RUNTIME_DATASETS};
+module.exports._test={coreFallback,strictPrivate,reconcileRuntimeDatasets,RUNTIME_DATASETS};

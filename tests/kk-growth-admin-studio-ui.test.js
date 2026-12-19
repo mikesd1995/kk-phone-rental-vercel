@@ -437,3 +437,32 @@ test('AG-24 Growth Studio UI supports zero-crop preview, Thai+EN hashtag preview
   assert.match(map.get('growthHashtagPreview').innerHTML, /#เช่ามือถือไปคอน/);
   assert.equal(map.get('growthCopyCaptionBtn').disabled, false);
 });
+
+test('unsaved or rejected drafts disable both schedules even on a direct event',async()=>{
+  const calls=[];
+  const item={id:'22222222-2222-4222-8222-222222222222',kind:'promo_x',status:'pending',lang:'th',
+    template_style:'canva',caption_text:'approved stale',review_revision:'a'.repeat(64),can_schedule:true,can_approve_publish:true,can_edit:true};
+  const {sandbox,map}=createStudioDom(async(url,opts)=>{
+    const {action}=JSON.parse(opts.body);calls.push(action);
+    if (action==='studioBootstrap') return {ok:true,status:200,json:async()=>({ok:true,
+      status:{paused:false},queue:[item],events:[],counts:{total:1,pending:1}})};
+    return {ok:false,status:409,json:async()=>({ok:false,error_code:'QUEUE_ITEM_CHANGED'})};
+  });
+  await sandbox.window.KKGrowthStudio.reload();
+  const box=map.get('growthCaptionInput');
+  const buttons=['growthSchedulePrimeBtn','growthScheduleCustomBtn'].map(id=>map.get(id));
+  assert.equal(buttons.every(b=>!b.disabled),true);
+  box.value='new draft';box.dispatch('input');
+  assert.equal(buttons.every(b=>b.disabled),true);
+  map.get('growthSaveCaptionBtn').dispatch('click');
+  await new Promise(resolve=>setImmediate(resolve));
+  map.get('growthScheduleInput').value='2099-01-01T05:00';
+  for(const button of buttons){
+    assert.equal(button.disabled,true);
+    button.dispatch('click');
+  }
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,['studioBootstrap','studioUpdateDraft','studioBootstrap']);
+  assert.equal(map.get('growthApproveBtn').disabled,true);
+  assert.equal(box.value,'new draft');
+});

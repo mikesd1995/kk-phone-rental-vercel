@@ -20,6 +20,7 @@ let cachedRefreshToken = '';
 let cachedExpiresAt = 0;
 let cachedScope = '';
 let cachedSource = '';
+let cachedXUserId = '';
 
 function text(v) {
   return String(v == null ? '' : v).trim();
@@ -37,6 +38,7 @@ async function resolveActiveTokens({ env = process.env, fetchImpl = fetch, token
       refreshToken: cachedRefreshToken,
       expiresAt: cachedExpiresAt,
       scope: cachedScope,
+      xUserId: cachedXUserId,
       source: cachedSource || 'memory'
     };
   }
@@ -49,6 +51,7 @@ async function resolveActiveTokens({ env = process.env, fetchImpl = fetch, token
       cachedRefreshToken = stored.refreshToken;
       cachedExpiresAt = Number(stored.expiresAt) || 0;
       cachedScope = text(stored.scope);
+      cachedXUserId = text(stored.xUserId);
       cachedSource = 'supabase';
       return {
         clientId: client.clientId,
@@ -57,6 +60,7 @@ async function resolveActiveTokens({ env = process.env, fetchImpl = fetch, token
         refreshToken: stored.refreshToken,
         expiresAt: cachedExpiresAt,
         scope: cachedScope,
+        xUserId: cachedXUserId,
         source: 'supabase'
       };
     }
@@ -77,7 +81,7 @@ async function resolveActiveTokens({ env = process.env, fetchImpl = fetch, token
   };
 }
 
-async function refreshAndPersistTokens(currentRefreshToken, { env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
+async function refreshAndPersistTokens(currentRefreshToken, { env = process.env, fetchImpl = fetch, tokenStore = XTokenStore, xUserId } = {}) {
   const refreshed = await XOAuth.refreshAccessToken({
     env,
     fetchImpl,
@@ -85,21 +89,23 @@ async function refreshAndPersistTokens(currentRefreshToken, { env = process.env,
   });
   const expiresAt = Date.now() + Math.max(60, Number(refreshed.expiresIn) || 7200) * 1000;
   cachedAccessToken = refreshed.accessToken;
+  cachedXUserId = text(xUserId);
   cachedRefreshToken = refreshed.refreshToken;
   cachedExpiresAt = expiresAt;
   if (refreshed.scope) cachedScope = refreshed.scope;
-  cachedSource = 'supabase';
+  cachedSource = 'memory';
 
   // Persist rotated single-use refresh_token immediately (encrypted at rest) so it never dies on cold start.
   try {
-    await tokenStore.saveTokens({
+    const saved = await tokenStore.saveTokens({
       accessToken: refreshed.accessToken,
       refreshToken: refreshed.refreshToken,
       expiresIn: refreshed.expiresIn,
       scope: refreshed.scope
     }, { env, fetchImpl });
-  } catch (err) {
-    console.warn('[kk-x-publisher] failed to persist rotated X token:', text(err && err.message));
+    if (saved?.ok === true && cachedAccessToken === refreshed.accessToken) cachedSource = 'supabase';
+  } catch {
+    console.warn('[kk-x-publisher] rotated X token persistence unavailable');
   }
   return refreshed;
 }
@@ -109,22 +115,42 @@ async function callWithAutoRefresh(fn, { env = process.env, fetchImpl = fetch, t
   if (!tokens) {
     throw Object.assign(new Error('X OAuth credentials are not configured on Vercel'), { code: 'X_OAUTH_NOT_CONFIGURED' });
   }
+  // Compare against the request's original identity, even if another
+  // in-flight refresh replaces the process cache during the first call.
+  const xUserId = text(tokens.xUserId);
   let accessToken = tokens.accessToken;
   let refreshToken = tokens.refreshToken;
 
   // Proactive refresh when encrypted DB token is within 2 minutes of expiry.
   if (tokens.expiresAt && tokens.expiresAt <= Date.now() + 120 * 1000) {
-    const refreshed = await refreshAndPersistTokens(refreshToken, { env, fetchImpl, tokenStore });
+    const refreshed = await refreshAndPersistTokens(refreshToken, { env, fetchImpl, tokenStore, xUserId });
     accessToken = refreshed.accessToken;
     refreshToken = refreshed.refreshToken;
   }
 
-  let res = await fn(accessToken);
-  if (res.status === 401) {
-    const refreshed = await refreshAndPersistTokens(refreshToken, { env, fetchImpl, tokenStore });
-    res = await fn(refreshed.accessToken);
+  const res = await fn(accessToken);
+  if (res.status !== 401) return res;
+
+  // A different worker may already have rotated the single-use token.
+  // Never catch the retry itself. A transport error is an unknown delivery outcome.
+  let latest;
+  try {
+    latest = await tokenStore.loadTokens({ env, fetchImpl });
+  } catch { /* the configured store is optional */ }
+  if (latest?.accessToken && latest.refreshToken && latest.accessToken !== accessToken) {
+    if (!xUserId || text(latest.xUserId) !== xUserId) {
+      throw Object.assign(new Error('X account changed during authorization'), { code: 'X_ACCOUNT_CHANGED' });
+    }
+    cachedAccessToken = latest.accessToken;
+    cachedRefreshToken = latest.refreshToken;
+    cachedExpiresAt = Number(latest.expiresAt) || 0;
+    cachedScope = text(latest.scope);
+    cachedXUserId = text(latest.xUserId);
+    cachedSource = 'supabase';
+    return fn(latest.accessToken);
   }
-  return res;
+  const refreshed = await refreshAndPersistTokens(refreshToken, { env, fetchImpl, tokenStore, xUserId });
+  return fn(refreshed.accessToken);
 }
 
 async function checkXAuthStatus({ env = process.env, fetchImpl = fetch, tokenStore = XTokenStore } = {}) {
@@ -205,7 +231,7 @@ async function tryUploadMediaV2(pngBuffer, { env = process.env, fetchImpl = fetc
   }
 }
 
-async function publishToX({ caption, pngBuffer = null, env = process.env, fetchImpl = fetch, tokenStore = XTokenStore, onBufferDispatch, onBufferReceipt } = {}) {
+async function publishToX({ caption, pngBuffer = null, env = process.env, fetchImpl = fetch, tokenStore = XTokenStore, onBufferDispatch, onBufferReceipt, onXDispatch } = {}) {
   const cleanCaption = text(caption);
   if (!cleanCaption) {
     throw Object.assign(new Error('Caption text is required'), { code: 'X_CAPTION_EMPTY' });
@@ -230,21 +256,24 @@ async function publishToX({ caption, pngBuffer = null, env = process.env, fetchI
   const payload = { text: cleanCaption };
   if (mediaId) payload.media = { media_ids: [mediaId] };
 
-  const res = await callWithAutoRefresh(token => fetchImpl(X_TWEETS_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(payload)
-  }), { env, fetchImpl, tokenStore });
+  const res = await callWithAutoRefresh(async token => {
+    if (onXDispatch) await onXDispatch();
+    return fetchImpl(X_TWEETS_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+  }, { env, fetchImpl, tokenStore });
 
   const body = await res.json().catch(() => ({}));
   const postId = text(body.data && body.data.id);
   if (!res.ok || !postId) {
     throw Object.assign(
       new Error(`X publish failed (${res.status}): ${text(body.detail || body.title || JSON.stringify(body)).slice(0, 200)}`),
-      { code: 'X_PUBLISH_FAILED', status: res.status }
+      { code: 'X_PUBLISH_FAILED', status: res.status, x_definitive_failure: [400, 401, 403, 422, 429].includes(res.status) }
     );
   }
 
@@ -258,34 +287,30 @@ async function publishToX({ caption, pngBuffer = null, env = process.env, fetchI
 }
 
 function estimateXWeightedLength(input = '') {
-  const withTco = String(input || '').replace(/https?:\/\/\S+/gi, 'x'.repeat(23));
+  // Keep the editor and the server on the same conservative weighted estimate.
+  const normalized = String(input || '').normalize('NFC')
+    .replace(/https?:\/\/\S+/gi, 'x'.repeat(23))
+    .replace(/(?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|(?:\p{Emoji_Presentation}\uFE0F?|\p{Extended_Pictographic}\uFE0F)\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)/gu, '🟢');
   let total = 0;
-  for (const ch of withTco) {
-    const cp = ch.codePointAt(0) || 0;
-    // Emoji / astral planes and CJK wide ranges count as 2 in X weighted text; Thai (0E00-0E7F) & Latin count as 1.
-    if (
-      cp >= 0x1F000 ||
-      (cp >= 0x2600 && cp <= 0x27BF) ||
-      (cp >= 0x2E80 && cp <= 0x9FFF) ||
-      (cp >= 0xAC00 && cp <= 0xD7AF) ||
-      (cp >= 0xF900 && cp <= 0xFAFF)
-    ) {
-      total += 2;
-    } else if (cp !== 0xFE0F && cp !== 0x200D) {
-      total += 1;
-    }
+  for (const ch of normalized) {
+    const cp = ch.codePointAt(0);
+    const single = cp <= 0x10FF || (cp >= 0x2000 && cp <= 0x200D) ||
+      (cp >= 0x2010 && cp <= 0x201F) || (cp >= 0x2032 && cp <= 0x2037);
+    total += single ? 1 : 2;
   }
   return total;
 }
 
 function clipText(s, maxChars) {
   const clean = text(s).replace(/\s+/g, ' ');
-  const cps = Array.from(clean);
-  if (cps.length <= maxChars) return clean;
-  const cut = cps.slice(0, Math.max(1, maxChars - 1)).join('')
-    .replace(/[\u0E31\u0E34-\u0E3A\u0E40-\u0E44\u0E47-\u0E4E]+$/u, '')
+  const gs = (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function')
+    ? Array.from(new Intl.Segmenter('th', { granularity: 'grapheme' }).segment(clean), (x) => x.segment)
+    : Array.from(clean);
+  if (gs.length <= maxChars) return clean;
+  const cut = gs.slice(0, Math.max(1, maxChars - 1)).join('')
+    .replace(/[\u0E40-\u0E44]+$/u, '')
     .trimEnd();
-  return `${cut || cps[0]}…`;
+  return `${cut || gs[0]}…`;
 }
 
 function formatOpenPackagePriceLines(event = {}, normDate = '') {
@@ -674,6 +699,7 @@ function _clearTokenCache() {
   cachedExpiresAt = 0;
   cachedScope = '';
   cachedSource = '';
+  cachedXUserId = '';
 }
 
 module.exports = {

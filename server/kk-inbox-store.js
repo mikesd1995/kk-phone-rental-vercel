@@ -2,6 +2,10 @@
 const VERSION='KK_INBOX_STORE_V1';
 
 function clone(v){return JSON.parse(JSON.stringify(v));}
+function instant(value){
+ const ms=Date.parse(value);
+ return Number.isFinite(ms)?ms:-Infinity;
+}
 function createMemoryStore(seed={}){
  const messages=new Map(), conversations=new Map(), audits=[];
  for(const m of seed.messages||[]) messages.set(String(m.message_id),clone(m));
@@ -18,9 +22,12 @@ function createMemoryStore(seed={}){
    conversation_id:cid,channel:row.channel,external_user_id:row.external_user_id,
    display_name:row.display_name||'',status:'new',linked_customer_id:'',linked_booking_id:'',created_at:now
   };
-  current.last_message_at=row.received_at||now;
-  current.last_message_text=row.text||'';
-  current.last_message_type=row.message_type||'';
+  if(!current.last_message_at || instant(row.received_at)>=instant(current.last_message_at)){
+   current.last_message_at=row.received_at||null;
+   current.last_message_text=row.text||'';
+   current.last_message_type=row.message_type||'text';
+   if(row.display_name) current.display_name=row.display_name;
+  }
   current.unread_count=Math.max(0,Number(current.unread_count||0))+1;
   current.updated_at=now;
   conversations.set(cid,current);
@@ -37,13 +44,13 @@ function createMemoryStore(seed={}){
    if(status&&c.status!==status)return false;
    if(search&&!([c.display_name,c.external_user_id,c.last_message_text,c.linked_customer_id,c.linked_booking_id].join(' ').toLowerCase().includes(search)))return false;
    return true;
-  }).sort((a,b)=>String(b.last_message_at||'').localeCompare(String(a.last_message_at||''))).slice(0,limit).map(clone);
+  }).sort((a,b)=>instant(b.last_message_at)-instant(a.last_message_at)).slice(0,limit).map(clone);
  }
  function listMessages(conversationId,options={}){
   const cid=String(conversationId||'').trim();
   const limit=Math.min(500,Math.max(1,Number(options.limit||100)||100));
   return [...messages.values()].filter(m=>m.conversation_id===cid)
-   .sort((a,b)=>String(a.received_at||a.sent_at||'').localeCompare(String(b.received_at||b.sent_at||'')))
+   .sort((a,b)=>instant(a.received_at||a.sent_at)-instant(b.received_at||b.sent_at))
    .slice(-limit).map(clone);
  }
  function snapshot(options={}){

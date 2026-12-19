@@ -581,3 +581,180 @@ test('Node 24 is pinned and the five-platform environment contract contains only
   for(const k of ['KK_SITE_ORIGIN','KK_EXTRA_ALLOWED_HOSTS','KK_ADMIN_PIN_RATE_STORE',
     'KK_ADMIN_PIN_RATE_URL','KK_ADMIN_PIN_RATE_TOKEN','KK_LINE_LOGIN_CALLBACK_URL']) assert.ok(keys.has(k));
 });
+
+test('localized promo footers retain the whole domain and contact details on the 1080px canvas', t=>{
+  const env=setup(t);
+  const longest=('w'.repeat(63)+'.').repeat(3)+'w'.repeat(61);
+  const domains=[getSiteHost({}),getSiteHost(env),'events-and-reservations.storefront.booking.example.test',
+    'w'.repeat(63)+'.test',('w'.repeat(63)+'.').repeat(2)+'wwwww',longest];
+  for(const host of domains){
+    env.KK_SITE_ORIGIN='https://'+host;
+    for(const build of [renderer.buildDarkEditorialPromoCardSvg,renderer.buildWeeklyCalendarSvg]){
+      for(const lang of ['th','en']){
+        const svg=build({lang,events:[],posterDataUri:''});
+        const lines=[...svg.matchAll(/<text x="540" y="(\d+)"[^>]+fill="#93C5FD"[^>]+font-size="(\d+)"[^>]*>([^<]+)<\/text>/g)]
+          .filter(m=>Number(m[1])>1220);
+        const label=lines.map(m=>m[3]).join('');
+        assert.ok(label.includes(host));
+        assert.ok(label.includes('LINE @827blnmo')&&label.includes('X @KK_PhoneRental'));
+        if(host.length<=26) assert.equal(lines.length,1);
+        else assert.ok(lines.length>=2 && lines.length<=5);
+        const panel=svg.match(/<rect x="64" y="888" width="952" height="(\d+)"/);
+        if(build===renderer.buildDarkEditorialPromoCardSvg){
+          assert.ok(panel);
+          const firstTop=Number(lines[0][1])-Math.ceil(1.1*Number(lines[0][2]));
+          assert.ok(firstTop>=888+Number(panel[1])+6,'address must clear the event panel');
+        }
+        let previous=1210;
+        for(const [,baseline,size] of lines){
+          assert.ok(Number(baseline)-previous>=Number(size));
+          assert.ok(Number(baseline)<=1335 && Number(size)>=14);
+          previous=Number(baseline);
+        }
+      }
+    }
+  }
+});
+
+test('signed CRM keeps event context with both language controls and uses the canonical site link',()=>{
+  const script=source('admin/admin.js');
+  const link={};
+  const document={
+    querySelector:sel=>sel==='meta[name="kk-site-origin"]'?{content:site}:sel==='.top-actions a[href="/"]'?link:null
+  };
+  vm.runInNewContext(script.slice(script.indexOf('const siteOrigin ='),script.indexOf('const KK_ADMIN_UI_VERSION')),{
+    document,location:{origin:'https://preview.example.test'}
+  });
+  assert.equal(link.href,site+'/');
+  assert.doesNotMatch(script,/style\.textContent=\s*`/);
+  const layout=source('admin/admin.css').split('/* Phase 1B.')[1];
+  assert.match(layout,/@media screen/);
+  assert.equal(layout.split('{').length,layout.split('}').length);
+  assert.match(layout,/min-height:44px/);
+  assert.match(layout,/font-size:16px/);
+  assert.match(layout,/:focus-visible/);
+  assert.match(layout,/prefers-reduced-motion:reduce/);
+  assert.match(layout,/@media\(max-width:980px\)[\s\S]+#actionTable,#eventsTable[\s\S]+min-width:0!important/);
+  assert.match(layout,/\.line-copy-pair\{display:grid;[^}]*repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(layout,/\.table-more:has\(> button\[hidden\]\)\{display:none!important/);
+  assert.match(layout,/#actionToolbar \.mini-btn\[aria-pressed="true"\]\{[^}]*background:var\(--kk-aw-cta-bg\)/);
+  assert.doesNotMatch(layout,/#(?:1d4ed8|1e40af|3b82f6)\b/i);
+  assert.match(script,/data-action-filter=[^>]+aria-pressed=/);
+  const buttons=vm.runInNewContext(script.slice(script.indexOf('function actionButtons('),script.indexOf('function lifecycleTimeline('))+'\nactionButtons',{
+    esc:value=>String(value).replaceAll('"','&quot;'),isUnpaidPayment:()=>false
+  });
+  const row=buttons({booking_status:'returned',type:'upload',row_number:5,title:'Test "concert"'});
+  assert.match(row,/role="group" aria-label="คัดลอกข้อความ LINE"/);
+  for(const language of ['th','en']){
+    assert.ok(row.includes('data-copy-line="upload" data-lang="'+language+'" data-row="5"'));
+  }
+  assert.equal(row.split('Test &quot;concert&quot;').length,3);
+});
+
+test('copy feedback identifies only the latest successful action and never confirms a refused copy',async()=>{
+  const script=source('admin/admin.js');
+  const notices=[],first=new Set(),second=new Set();
+  const button=set=>({isConnected:true,classList:{add:key=>set.add(key),remove:key=>set.delete(key)}});
+  let finish, timer;
+  const clipboard={writeText:value=>{
+    if(value==='pending') return new Promise(resolve=>{finish=resolve;});
+    if(value==='blocked') throw new Error('blocked');
+    return Promise.resolve();
+  }};
+  const copy=vm.runInNewContext(script.slice(script.indexOf('let lastCopyButton'),script.indexOf('function showAdminClientRecovery('))+'\ncopyWithFeedback',{
+    navigator:{clipboard},showNotice:(...args)=>notices.push(args),
+    showManualCopy:(_,value,title)=>notices.push([title,value]),
+    setTimeout:fn=>{timer=fn;},clearTimeout:()=>{timer=null;}
+  });
+  const pending=copy(button(first),'pending','first');
+  await copy(button(second),'ready','second');
+  finish();
+  await pending;
+  assert.equal(first.size,0);
+  assert.equal(second.has('copy-done'),true);
+  assert.deepEqual(notices,[['second']]);
+  timer();
+  assert.equal(second.size,0);
+  await copy(button(first),'blocked','wrong','manual');
+  assert.equal(first.size,0);
+  assert.deepEqual(notices,[['second'],['manual','blocked']]);
+});
+
+test('operations shows Bangkok time across midnight, preserves unknown time and restores focus on close',()=>{
+  const {snapshotTime}=require('../admin/operations-dashboard');
+  assert.equal(snapshotTime('2026-12-18T20:15:05.000Z'),'19/12/2026 เวลา 03:15 น. (เวลาไทย)');
+  for(const value of [null,'','invalid']) assert.equal(snapshotTime(value),'ไม่ทราบเวลาต้นทาง');
+  const script=source('admin/operations-dashboard.js');
+  const details={hidden:false};
+  let focused=0;
+  const close=vm.runInNewContext(script.slice(script.indexOf('let detailOpener='),script.indexOf('function openDetails('))+
+    '\n(opener,restore)=>{detailOpener=opener;closeDetails(restore);}',{$:()=>details});
+  const opener={isConnected:true,focus:()=>{focused++;}};
+  close(opener,true);
+  assert.equal(details.hidden,true);
+  assert.equal(focused,1);
+  close(opener,false);
+  close({...opener,isConnected:false},true);
+  assert.equal(focused,1);
+  assert.match(script,/ev\.key==='Escape'[^;]*closeDetails\(true\)/);
+  assert.match(script,/setAttribute\('aria-controls',btn\.dataset\.view\+'View'\)/);
+});
+
+test('a blocked clipboard leaves the exact selectable text open until dismissal and returns keyboard focus',()=>{
+  const script=source('admin/admin.js');
+  for(const native of [true,false]){
+    const nodes={},events={};
+    let focused,selected,removed=false;
+    const document={
+      createElement(tag){
+        const el=nodes[tag]={
+          setAttribute(k,v){this[k]=v;},addEventListener(k,fn){events[k]=fn;},
+          remove(){removed=true;},focus(){focused=this;},select(){selected=this.value;},append(){}
+        };
+        if(native&&tag==='dialog') Object.assign(el,{showModal(){this.open=true;},close(){events.close();}});
+        return el;
+      },body:{appendChild(){}}
+    };
+    const manual=vm.runInNewContext(script.slice(script.indexOf('function showManualCopy('),script.indexOf('let lastCopyButton'))+'\nshowManualCopy',{document});
+    const link={isConnected:true,focus(){focused=this;}};
+    const value='ทดสอบ <text>\n'+site+'/event/TEST?lang=en';
+    manual(link,value,'คัดลอกข้อความ LINE');
+    assert.equal(focused,nodes.textarea);
+    assert.equal(selected,value);
+    assert.equal(nodes.textarea.readOnly,true);
+    assert.equal(nodes.textarea['aria-describedby'],nodes.p.id);
+    assert.equal(removed,false);
+    if(native) nodes.button.onclick();
+    else events.keydown({key:'Escape'});
+    assert.equal(removed,true);
+    assert.equal(focused,link);
+  }
+});
+
+test('operations prevents opening stale details during refresh and clears busy state on auth failure',async()=>{
+  const script=source('admin/operations-dashboard.js');
+  const app={setAttribute(k,v){this[k]=v;}},refresh={},details={hidden:false};
+  const state={records:[{id:'OLD'}]},els={app,refresh,details};
+  let complete,requests=0;
+  const win={fetch:()=>{requests++;return new Promise(resolve=>{complete=resolve;});}};
+  const panel=script.slice(script.indexOf('let refreshing='),script.indexOf('function renderTable('));
+  const load=script.slice(script.indexOf('async function load('),script.indexOf('const filterIds='));
+  const controller=vm.runInNewContext(panel+load+'\n({load,openDetails})',{
+    $:id=>els[id],state,win,AUTH:'/local-auth-only',status:()=>{}
+  });
+  const pending=controller.load();
+  assert.equal(details.hidden,true);
+  assert.equal(app.inert,true);
+  assert.equal(app['aria-busy'],'true');
+  controller.openDetails('OLD',{});
+  assert.equal(details.hidden,true);
+  await controller.load();
+  assert.equal(requests,1);
+  complete({ok:false,json:async()=>({authenticated:false})});
+  await pending;
+  assert.equal(app.hidden,true);
+  assert.equal(app.inert,false);
+  assert.equal(app['aria-busy'],'false');
+  assert.equal(refresh.disabled,false);
+  assert.equal(state.records.length,0);
+});

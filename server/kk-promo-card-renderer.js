@@ -275,27 +275,35 @@ function escXml(s) {
     .replace(/'/g, '&#39;');
 }
 
+function splitGraphemes(str) {
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const seg = new Intl.Segmenter('th', { granularity: 'grapheme' });
+    return Array.from(seg.segment(str), (x) => x.segment);
+  }
+  return Array.from(str);
+}
+
 function clip(s, max) {
   const str = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   if (!str) return '';
-  const cps = Array.from(str);
-  if (cps.length <= max) return str;
-  const cut = cps.slice(0, Math.max(1, max - 1)).join('')
-    .replace(/[\u0E31\u0E34-\u0E3A\u0E40-\u0E44\u0E47-\u0E4E]+$/u, '')
+  const gs = splitGraphemes(str);
+  if (gs.length <= max) return str;
+  const cut = gs.slice(0, Math.max(1, max - 1)).join('')
+    .replace(/[\u0E40-\u0E44]+$/u, '')
     .trimEnd();
-  return `${cut || cps[0]}…`;
+  return `${cut || gs[0]}…`;
 }
 
 function clipSmart(s, max) {
   const str = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   if (!str) return '';
-  const cps = Array.from(str);
-  if (cps.length <= max) return str;
-  const raw = cps.slice(0, Math.max(1, max - 1)).join('');
+  const gs = splitGraphemes(str);
+  if (gs.length <= max) return str;
+  const raw = gs.slice(0, Math.max(1, max - 1)).join('');
   const lastSpace = raw.lastIndexOf(' ');
   const candidate = lastSpace >= Math.floor(raw.length * 0.55) ? raw.slice(0, lastSpace) : raw;
   const clean = candidate
-    .replace(/[\u0E31\u0E34-\u0E3A\u0E40-\u0E44\u0E47-\u0E4E]+$/u, '')
+    .replace(/[\u0E40-\u0E44]+$/u, '')
     .replace(/[\s\-·•|/]+$/, '')
     .trimEnd();
   return `${clean || raw.trimEnd()}…`;
@@ -665,6 +673,34 @@ function buildPromoCardSvg(options = {}) {
   return buildDarkEditorialPromoCardSvg(options);
 }
 
+// Fit the complete booking address in the 1080px artwork, including wide DNS
+// labels. Keep the standard single-line layout for short domains.
+function contactFooter(prefix, y, size) {
+  const host = getSiteHost();
+  const contact = 'LINE @827blnmo  •  X @KK_PhoneRental';
+  const line = (label, baseline, px) =>
+    `<text x="540" y="${baseline}" text-anchor="middle" fill="#93C5FD" font-family="Noto Sans Thai, Noto Sans" font-size="${px}" font-weight="700">${escXml(label)}</text>`;
+  const address = prefix + host;
+  const units = host.length * 0.7 + (host.match(/[mw]/g) || []).length * 0.3;
+  if (units <= 18.5) return line(`${address}  •  ${contact}`, y, size);
+
+  const fontSize = Math.floor(940 / (units + (prefix ? 7 : 0)));
+  if (fontSize >= 16) {
+    return line(address, 1272, Math.min(fontSize, 24)) + '\n' + line(contact, 1310, 21);
+  }
+
+  // At most 253 DNS characters plus the localized lead-in. Reserve a
+  // separate row for contact details and keep all baselines above the edge.
+  const rows = Math.min(4, Math.ceil(address.length / 44));
+  const columns = Math.ceil(address.length / rows);
+  const px = Math.min(rows === 4 ? 16 : 20, Math.floor(940 / columns));
+  const gap = px + 4;
+  const start = 1290 - Math.ceil(rows * gap / 2);
+  const labels = Array.from({ length: rows }, (_, i) =>
+    line(address.slice(i * columns, (i + 1) * columns), start + i * gap, px));
+  return [...labels, line(contact, start + rows * gap + 4, 19)].join('\n');
+}
+
 function buildDarkEditorialPromoCardSvg({
   eventName = 'Concert Event',
   eventDate = '',
@@ -703,9 +739,6 @@ function buildDarkEditorialPromoCardSvg({
   const perks = en
     ? 'Zero Deposit  •  Free Device Insurance  •  Venue Handover  •  30-Day Drive'
     : 'ไม่มีมัดจำ\u00A0 •  ฟรีประกันเครื่อง  •  รับ-คืนหน้างาน  •  เก็บไฟล์ Drive ฟรี 30 วัน';
-  const ctaLine = en
-    ? `Book now at ${getSiteHost()}  •  LINE @827blnmo  •  X @KK_PhoneRental`
-    : `จองคิวที่ ${getSiteHost()}  •  LINE @827blnmo  •  X @KK_PhoneRental`;
 
   const posterBlock = posterDataUri
     ? `
@@ -769,7 +802,7 @@ function buildDarkEditorialPromoCardSvg({
   ${posterBlock}
 
   <!-- Bottom Event & Offer Panel -->
-  <rect x="64" y="888" width="952" height="352" rx="28" fill="#0B1325" fill-opacity="0.92" stroke="#334155" stroke-width="1.5"/>
+  <rect x="64" y="888" width="952" height="338" rx="28" fill="#0B1325" fill-opacity="0.92" stroke="#334155" stroke-width="1.5"/>
   ${titleSvg}
 
   <text x="96" y="${metaY}" fill="#CBD5E1" font-family="Noto Sans Thai, Noto Sans" font-size="25" font-weight="400">${escXml(`${dateText}   •   ${venueText}`)}</text>
@@ -785,7 +818,7 @@ function buildDarkEditorialPromoCardSvg({
   <text x="540" y="1205" text-anchor="middle" fill="#E2E8F0" font-family="Noto Sans Thai, Noto Sans" font-size="22" font-weight="400">${escXml(perks)}</text>
 
   <!-- Footer CTA -->
-  <text x="540" y="1296" text-anchor="middle" fill="#93C5FD" font-family="Noto Sans Thai, Noto Sans" font-size="22" font-weight="700">${escXml(ctaLine)}</text>
+  ${contactFooter(en ? 'Book now at ' : 'จองคิวที่ ', 1296, 22)}
 </svg>`;
 }
 
@@ -859,7 +892,6 @@ function buildWeeklyCalendarSvg({ events = [], headerLabel = '', lang = 'th' } =
   const perks = en
     ? 'Zero Deposit  •  Free Device Insurance  •  Venue Handover  •  30-Day Drive'
     : 'ไม่มีมัดจำ\u00A0 •  ฟรีประกันเครื่อง  •  รับ-คืนหน้างาน  •  เก็บไฟล์ Drive ฟรี 30 วัน';
-  const cta = `${getSiteHost()}  •  LINE @827blnmo  •  X @KK_PhoneRental`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
@@ -884,7 +916,7 @@ function buildWeeklyCalendarSvg({ events = [], headerLabel = '', lang = 'th' } =
   <text x="64" y="208" fill="#93C5FD" font-family="Noto Sans Thai, Noto Sans" font-size="23">${escXml(subTitle)}</text>
   ${rowBlocks}
   <text x="540" y="1196" text-anchor="middle" fill="#E2E8F0" font-family="Noto Sans Thai, Noto Sans" font-size="22">${escXml(perks)}</text>
-  <text x="540" y="1280" text-anchor="middle" fill="#93C5FD" font-family="Noto Sans Thai, Noto Sans" font-size="23" font-weight="700">${escXml(cta)}</text>
+  ${contactFooter('', 1280, 23)}
 </svg>`;
 }
 

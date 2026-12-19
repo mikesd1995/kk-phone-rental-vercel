@@ -194,7 +194,19 @@ test('canonical Apps Script: one-time CLAIM -> SENT and no second claim',()=>{
   assert.equal(ack.provider_message_id,'line-msg-1');
   assert.equal(s.settle({...p,delivery_state:'SENT',provider_message_id:'line-msg-1'}).outbox_state,'SENT');
   assert.equal(s.claim(p).claimed,false);
-  assert.equal(s.decide(decision).outbox_state,'SENT');
+  const sent=s.decide(decision);
+  assert.equal(sent.outbox_state,'SENT');
+  assert.equal(sent.retry_key,RETRY);
+  assert.equal(sent.provider_message_id,'line-msg-1');
+  for(const col of [4,5]){
+    const saved=s.ledger.rows[1][col];
+    s.ledger.rows[1][col]='';
+    const ambiguous=s.decide(decision);
+    assert.equal(ambiguous.outbox_state,'UNCERTAIN');
+    assert.equal(ambiguous.delivery_review_required,true);
+    assert.equal(s.claim(p).claimed,false);
+    s.ledger.rows[1][col]=saved;
+  }
   assert.equal(s.ledger.rows.length,2);
 });
 test('canonical Apps Script: uncertain provider state never reclaims',()=>{
@@ -234,7 +246,7 @@ function ownerEvent(e) {
     postback:{data:Approval.decisionData('approve',BOOKING,e)}
   };
 }
-function transport({initial='READY',provider='OK',claim='OK',settle='OK',recipient=CUSTOMER}={}) {
+function transport({initial='READY',replay={},provider='OK',claim='OK',settle='OK',recipient=CUSTOMER}={}) {
   const e=env(),calls=[],outboxId='LINE_OWNER_V1_'+'a'.repeat(48);
   const fetchImpl=async(url,options)=>{
     const request=JSON.parse(options.body);calls.push({url,request,options});
@@ -248,7 +260,8 @@ function transport({initial='READY',provider='OK',claim='OK',settle='OK',recipie
       if(request.action==='decideLineBookingPending'){
         if(request.outbox_dispatch_key!==DISPATCH)return response({ok:false},403);
         return response({
-        ...baseline,booking_status:'confirmed',idempotent_replay:true,outbox_state:initial,customer_contact:CUSTOMER
+        ...baseline,booking_status:'confirmed',idempotent_replay:true,outbox_state:initial,customer_contact:CUSTOMER,
+        ...(initial==='SENT'?{retry_key:RETRY,provider_message_id:'line-msg-1',...replay}:{})
         });
       }
       if(request.action==='claimLineBookingDecisionDelivery'){
@@ -299,6 +312,8 @@ test('server: refused claim cannot reach provider',async()=>{
 });
 test('server: malformed canonical recipient is never pushed after a one-time claim',async()=>{
   const invalidRecipients=[
+    'U'+'b'.repeat(32),             // valid but different customer
+    OWNER,                          // owner must not receive another user's result
     'UOWNER',                        // historical fake fixture must not be accepted
     'U'+'z'.repeat(32),             // not provider-issued hexadecimal
     'U'+'a'.repeat(33),             // valid chars, invalid length
@@ -611,5 +626,31 @@ test('cancellation: receipt drift blocks INTENT recovery or READY delivery, with
     else assert.throws(()=>h.claim({...request,outbox_id:ready.outbox_id,retry_key:RETRY,outbox_dispatch_key:DISPATCH}),/CANCEL_RECEIPT_REQUIRES_RECONCILIATION/);
     assert.equal(h.ledger.rows[1][3],crash?'INTENT':'READY');
     assert.equal(h.bookingSheet.rows[4][14],690);
+  }
+});
+
+test('a removed test recipient is stopped before claim or transport', async () => {
+  const dispatcher=require('../server/line-owner-durable-outbox');
+  let calls=0;
+  const context={bookingId:BOOKING,decision:'approve',data:{
+    booking_id:BOOKING,booking_status:'confirmed',decision:'approve',
+    outbox_id:'LINE_OWNER_V1_'+'e'.repeat(48),outbox_mode:dispatcher.VERSION,
+    outbox_state:'READY',customer_contact:CUSTOMER}};
+  const result=await dispatcher.deliverDecision(context,{
+    admission:{enabled:true,userIds:[OWNER]},appsScriptCall:async()=>{calls++},fetchImpl:async()=>{calls++}
+  });
+  assert.equal(result.delivery_status,'RECIPIENT_NOT_VERIFIED');
+  assert.equal(result.requires_manual_delivery_review,true);
+  assert.equal(result.customer_notifications,0);
+  assert.equal(calls,0);
+});
+
+test('SENT replay without an exact recipient, claim key or provider receipt never reports notification or resends',async()=>{
+  for(const replay of [{retry_key:''},{retry_key:'broken'},{provider_message_id:''},{provider_message_id:' '},
+    {provider_message_id:42},{provider_message_id:'x'.repeat(201)},{customer_contact:'invalid'},{delivery_review_required:true}]){
+    const t=transport({initial:'SENT',replay}),r=await approve(t);
+    assert.equal(r.status,'DELIVERY_REVIEW_REQUIRED');
+    assert.equal(r.customer_notifications,0);
+    assert.equal(t.calls.length,2);
   }
 });

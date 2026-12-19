@@ -152,7 +152,7 @@ test('staging LINE writer binds readiness and mutations to the same owner-config
   f.props.KK_LINE_BOOKING_TEST_SHEET_ID=SHEET_ID;
   const ready=f.post(request);
   assert.equal(ready.ok,true);
-  assert.equal(ready.line_test_writer_version,'KK_LINE_TEST_WRITER_V1');
+  assert.equal(ready.line_test_writer_version,'KK_LINE_TEST_WRITER_V2');
   assert.equal(JSON.stringify(ready).includes(SHEET_ID),false);
   assert.equal(f.post({...request,action:'acceptLineBookingTerms'}).ok,true);
   assert.equal(writes,1);

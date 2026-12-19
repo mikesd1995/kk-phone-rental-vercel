@@ -3,6 +3,11 @@
 const assert = require('node:assert/strict');
 const {createHmac} = require('node:crypto');
 const {Readable} = require('node:stream');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const Portal = require('../server/kk-customer-portal-bookings');
+const Owner = require('../server/line-booking-owner-approval');
+const Target = require('../server/kk-line-booking-test-target');
 const test = require('node:test');
 const webhook = require('../api/line-webhook');
 const {harness, OWNER, CUSTOMER, SECRET, BID} = require('./fixtures/line-initial-outbox-harness');
@@ -21,7 +26,49 @@ function buttonData(call, prefix) {
   return postback;
 }
 
-test('signed native LINE intake and consent produce one Booking and one durable decision delivery', async t => {
+// Exercise the website's actual message and URL builder, without navigating to LINE.
+function storefrontMessage(lang) {
+  const src=fs.readFileSync(require.resolve('../script.js'),'utf8');
+  const section=(from,to)=>{
+    const start=src.indexOf(from),end=src.indexOf(to,start+1);
+    assert.ok(start>=0&&end>start,from);
+    return src.slice(start,end);
+  };
+  const fields={'kk-modal-nickname':'Synthetic Customer','kk-modal-phone':'0800000000'};
+  const page={currentLang:lang,LINE_OA:'https://example.invalid/?',
+    document:{getElementById:id=>({value:fields[id]})}};
+  vm.runInNewContext([
+    section('var I18N =','function getStoredLanguage('),
+    section('function tr(','function setText('),
+    section('function toNum(','function lineVal('),
+    section('function lineVal(','\n'),
+    section('function modalCustomerValue(','function buildWaitlistMsg(')
+  ].join('\n'),page);
+  const url=page.getBookingUrl({name:'Synthetic Event',date:'18/11/2026',venue:'Synthetic Hall'},
+    {model:'Phone',price:790});
+  assert.ok(url.startsWith(page.LINE_OA));
+  const text=decodeURIComponent(url.slice(page.LINE_OA.length));
+  assert.doesNotMatch(text,/กดยอมรับเงื่อนไข|TERMS_ACK_BACKEND|TERMS_AT|accept the terms/i);
+  // Add the pickup time just as the customer can before tapping Send in LINE.
+  return text.replace(/(⏰ [^:\n]+:)[ \t]*/, '$1 16:00');
+}
+
+function portalReadback(row,status) {
+  const headers=['booking_id','created_at','booking_status','event_id','customer_name',
+    'customer_contact','customer_phone','channel','package_type','phone_asset_id',
+    'lens_asset_id','pickup_time','return_time','payment_status','amount_received',
+    'return_status','file_transfer_status','drive_link','damage_fee','staff_note'];
+  const snapshot=who=>Portal.shapePortalPayload(Portal.extractOwnedBookings([headers,row],who,'master'),[]);
+  assert.equal(snapshot(OWNER).summary.total_count,0);
+  const data=snapshot(CUSTOMER);
+  assert.equal(data.summary.total_count,1);
+  const list=status==='cancelled'?data.past_bookings:data.active_bookings;
+  assert.deepEqual(list.map(b=>[b.booking_id,b.booking_status,b.event_id]),[[BID,status,'EVT-SYNTHETIC']]);
+  assert.doesNotMatch(JSON.stringify(data),/0800000000|Synthetic Customer|TERMS_AT|TERMS_ACK|staff_note|customer_contact/);
+}
+
+for(const lang of ['th','en']) for(const decision of ['approve','reject']) {
+test('signed native LINE intake and consent produce one Booking and one durable decision delivery · '+lang+' '+decision, async t => {
   const now = Date.now();
   const receiptTime = new Date(now + 1234).toISOString();
   const GasDate = class extends Date {
@@ -116,8 +163,7 @@ test('signed native LINE intake and consent produce one Booking and one durable 
   }
 
   const intake = {type:'message',timestamp:now,webhookEventId:'initial-message',replyToken:'customer-pending',
-    source:{type:'user',userId:CUSTOMER},message:{type:'text',text:
-      'สนใจเช่า Phone\nงาน: Synthetic Event\nวันที่: 18/11/2026\nสถานที่: Synthetic Hall\nชื่อเล่น: Synthetic Customer\nเวลารับอุปกรณ์: 16:00'}};
+    source:{type:'user',userId:CUSTOMER},message:{type:'text',text:storefrontMessage(lang)}};
   await receive(intake);
 
   assert.deepEqual(provider.map(call => [call.kind,call.body.to || call.body.replyToken]),
@@ -131,6 +177,56 @@ test('signed native LINE intake and consent produce one Booking and one durable 
   const approve = buttonData(provider[0], 'kkt1|approve|');
   const consent = buttonData(provider[1], 'kkc1|');
   const pendingNote = gas.bookings.rows[4][19];
+  const row=gas.bookings.rows[4];
+  assert.deepEqual([row[3],row[4],row[5],row[6],row[7],row[11],row[13],row[14]],
+    ['EVT-SYNTHETIC','Synthetic Customer',CUSTOMER,'0800000000','LINE','16:00','unpaid',0]);
+  portalReadback(row,'pending');
+  const ownerCard=provider[0].body.messages[0], customerCard=provider[1].body.messages[0];
+  assert.equal(customerCard.type,'flex');
+  assert.equal(ownerCard.type,'flex');
+  assert.match(JSON.stringify(ownerCard),/Synthetic Customer/);
+  assert.match(JSON.stringify(ownerCard),/0800000000/);
+  assert.equal(JSON.stringify(customerCard).includes('0800000000'),false);
+  assert.deepEqual(ownerCard.contents.footer.contents.map(b=>b.action.label),
+    ['อนุมัติ (Approve)','ปฏิเสธ (Reject)']);
+  assert.equal(customerCard.contents.footer.contents.at(-1).action.uri,ORIGIN+'/terms/');
+  const reject=buttonData(provider[0],'kkt1|reject|');
+  const before=writer.length;
+  await click('not-owner',CUSTOMER,approve);
+  await click('tampered',OWNER,approve+'x');
+  assert.equal(writer.length,before);
+  assert.equal(provider.length,2);
+  const denied={...env,KK_LINE_BOOKING_TEST_USER_IDS:OWNER};
+  assert.equal(Owner.parseDecisionData(approve,denied),null);
+  assert.equal(Owner.parseDecisionData(approve,{...env,KK_LINE_BOOKING_TEST_BOT_ID:'U'+'2'.repeat(32)}),null);
+  assert.equal(Owner.parseDecisionData(approve,{...env,KK_LINE_BOOKING_TEST_SHEET_ID:'other_synthetic_workbook'}),null);
+  assert.equal(Target.scopedEvent(intake,Target.configuration(denied)).webhookEventId,
+    Target.scopedEvent(intake,Target.configuration(env)).webhookEventId,'ACL changes must not create another booking');
+  const mismatch=JSON.parse(gas.post(JSON.stringify({apiKey:env.KK_ADMIN_API_KEY,action:'decideLineBookingPending',
+    booking_id:BID,decision:'reject',request_id:'line:'+'0'.repeat(48),
+    outbox_dispatch_key:OWNER_KEY,line_test_sheet_id:WORKBOOK})));
+  assert.equal(mismatch.ok,false);
+  assert.equal(gas.bookings.rows[4][2],'pending');
+  assert.equal(gas.decisions.rows.length,1);
+  assert.match(JSON.stringify(gas.errors)+JSON.stringify(mismatch),/LINE_OWNER_REQUEST_MISMATCH/);
+  gas.errors.length=0;
+  if(decision==='reject'){
+    await click('owner-reject',OWNER,reject);
+    assert.equal(gas.bookings.rows[4][2],'cancelled');
+    assert.equal(gas.bookings.rows[4][19],pendingNote);
+    assert.deepEqual(gas.decisions.rows.slice(1).map(r=>[r[1],r[2],r[3],r[6]]),[[BID,'reject','SENT',CUSTOMER]]);
+    assert.deepEqual(provider.slice(2).map(c=>[c.kind,c.body.to||c.body.replyToken]),
+      [['push',CUSTOMER],['reply','owner-reject']]);
+    portalReadback(gas.bookings.rows[4],'cancelled');
+    const writes=gas.stats().writes;
+    await click('reject-again',OWNER,reject);
+    assert.equal(writer.at(-1).result.idempotent_replay,true);
+    assert.equal(gas.stats().writes,writes);
+    assert.equal(gas.stats().allocations,1);
+    assert.equal(provider.length,4);
+    assert.deepEqual(gas.errors,[]);
+    return;
+  }
 
   await click('early-approve',OWNER,approve);
   assert.equal(gas.bookings.rows[4][2], 'pending');
@@ -148,6 +244,7 @@ test('signed native LINE intake and consent produce one Booking and one durable 
   assert.equal(provider.length, 4);
 
   await click('owner-approve',OWNER,approve);
+  portalReadback(gas.bookings.rows[4],'confirmed');
   assert.equal(gas.bookings.rows[4][2], 'confirmed');
   assert.equal(gas.bookings.rows[4][19], acceptedNote);
   assert.deepEqual(gas.decisions.rows.slice(1).map(row => [row[1],row[2],row[3],row[5],row[6]]),
@@ -184,3 +281,4 @@ test('signed native LINE intake and consent produce one Booking and one durable 
   assert.equal(provider.length, 6);
   assert.deepEqual(gas.errors, []);
 });
+}

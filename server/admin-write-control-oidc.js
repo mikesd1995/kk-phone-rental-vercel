@@ -98,14 +98,25 @@ async function call(action,payload={},{
   }
 
   const body=await parseJsonSafe(response);
-  if(!response.ok || !body || typeof body!=='object'){
-    return Object.assign({
+  if(!response.ok || !body || typeof body!=='object' || Array.isArray(body)){
+    return Object.assign(safeRemote(body,response.status),{
       attempted:true,
       ok:false,
       error_code:text(body&&body.error_code)||'WRITE_CONTROL_REMOTE_FAILED'
-    },safeRemote(body,response.status));
+    });
   }
-  return Object.assign({attempted:true},safeRemote(body,response.status));
+  const result=Object.assign({attempted:true},safeRemote(body,response.status));
+  // Also reject an older Edge response that reports transport success only.
+  if(action==='receiptCommit'||action==='receiptFail'||action==='receiptPrepare'){
+    const accepted=action==='receiptCommit'?result.committed===true:
+      action==='receiptFail'?result.failed===true:
+      result.receipt?.created===true&&result.receipt.conflict===false&&result.receipt.receipt_state==='PREPARED';
+    if(!accepted||result.authenticated!==true){
+      result.ok=false;
+      result.error_code=result.error_code||'WRITE_CONTROL_RECEIPT_REJECTED';
+    }
+  }
+  return result;
 }
 
 async function health(options){

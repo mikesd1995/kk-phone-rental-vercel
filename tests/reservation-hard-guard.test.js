@@ -215,8 +215,11 @@ test('booking collision preflight remains available when Apps Script configurati
 test('Admin write guard uses fixed-length timing-safe secret comparison',()=>{
   const fs=require('node:fs');
   const source=fs.readFileSync(require.resolve('../api/kk-admin-guard.js'),'utf8');
-  assert.match(source,/crypto\.timingSafeEqual\(left,right\)/);
-  assert.match(source,/createHash\('sha256'\).*String\(a\|\|''\)/s);
+  const security=fs.readFileSync(require.resolve('../server/admin-session.js'),'utf8');
+  assert.match(source,/AdminSecurity\.authorizeApi\(req,res\)/);
+  assert.match(security,/crypto\.timingSafeEqual\(aa,bb\)/);
+  assert.match(security,/createHash\('sha256'\).*String\(a\|\|''\)/s);
+  assert.match(security,/safeEqual\(provided,expected\)/);
   assert.doesNotMatch(source,/providedPin\s*!==\s*adminPin/);
 });
 

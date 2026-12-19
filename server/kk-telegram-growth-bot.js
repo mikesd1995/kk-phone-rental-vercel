@@ -34,6 +34,22 @@ const { getSiteOrigin } = require('./site-origin');
 const DEFAULT_SHEET_ID = '12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
 const TG_API_BASE = 'https://api.telegram.org';
 
+function safeTelegramSlice(input, max) {
+  const value = String(input ?? '');
+  if (value.length <= max) return value;
+  let end = 0;
+  for (const { segment } of new Intl.Segmenter('th', { granularity: 'grapheme' }).segment(value)) {
+    if (end + segment.length > max) break;
+    end += segment.length;
+  }
+  return value.slice(0, end);
+}
+
+function fitsPromoCaption(item, caption) {
+  const limit = item.meta?.card_type === 'weekly_calendar' ? 280 : 1024;
+  return Boolean(text(caption)) && XPublisher.estimateXWeightedLength(text(caption)) <= limit;
+}
+
 function text(v) {
   return String(v == null ? '' : v).trim();
 }
@@ -286,20 +302,13 @@ function makeTelegramClient({ env = process.env, fetchImpl = fetch } = {}) {
   async function sendMessage(chatId, msgText, replyMarkup) {
     const body = {
       chat_id: chatId,
-      text: String(msgText || '').slice(0, 4096),
+      text: safeTelegramSlice(msgText, 4096),
       disable_web_page_preview: false
     };
     if (replyMarkup) body.reply_markup = replyMarkup;
     return callJson('sendMessage', body);
   }
 
-  function safeTelegramSlice(str, max) {
-    const s = String(str || '');
-    if (s.length <= max) return s;
-    const cut = s.slice(0, max);
-    const lastCode = cut.charCodeAt(cut.length - 1);
-    return (lastCode >= 0xd800 && lastCode <= 0xdbff) ? cut.slice(0, -1) : cut;
-  }
 
   async function sendPhoto(chatId, imageBuffer, caption, replyMarkup, photoMeta = {}) {
     const rawMime = String(photoMeta && photoMeta.mime || 'image/png').trim().toLowerCase();
@@ -334,7 +343,7 @@ function makeTelegramClient({ env = process.env, fetchImpl = fetch } = {}) {
     const body = {
       chat_id: chatId,
       message_id: Number(messageId),
-      caption: String(caption || '').slice(0, 1024)
+      caption: safeTelegramSlice(caption, 1024)
     };
     if (replyMarkup) body.reply_markup = replyMarkup;
     return callJson('editMessageCaption', body);
@@ -908,9 +917,10 @@ async function revalidatePromoItemBeforePublish(item, { env = process.env, now =
   const hasReader = typeof readValuesBatchFn === 'function' ||
     typeof readValuesFn === 'function' ||
     CorePrivacy.state(env).configured;
-  if (!hasReader || (!isCalendar && !text(item && item.event_id))) {
-    return checkedCalendar(item, { ok: true, skipped_remote: true });
+  if (!isCalendar && !text(item && item.event_id)) {
+    return { ok:false, code:'EVENT_ID_REQUIRED', reason:'ไม่พบรหัสงานสำหรับตรวจคิวก่อนโพสต์' };
   }
+  if (!hasReader) throw new Error('REVALIDATION_READER_UNAVAILABLE');
 
   const dataset = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn, readValuesFn });
   if (isCalendar) {
@@ -1036,7 +1046,7 @@ async function sendPromoPreviewForCandidate({
   });
 
   const liveStockLine = `📊 สต็อกหน้าเว็บจริง: มือถือ ${phones} · เลนส์ ${lenses}${Number(candidate.min_price) > 0 ? ` · เริ่ม ${Number(candidate.min_price).toLocaleString('en-US')}฿` : ''}`;
-  const previewCaption = `${captionText}\n\n${liveStockLine}\n💡 Reply รูปนี้พร้อมข้อความใหม่ได้ทันทีเพื่อแก้แคปชันก่อนโพสต์`.slice(0, 1020);
+  const previewCaption = safeTelegramSlice(`${captionText}\n\n${liveStockLine}\n💡 Reply รูปนี้พร้อมข้อความใหม่ได้ทันทีเพื่อแก้แคปชันก่อนโพสต์`, 1020);
   const sentMsg = await tgClient.sendPhoto(chatId, pngBuffer, previewCaption, promoKeyboard(item.id, nextIdx));
   if (sentMsg && sentMsg.message_id) {
     await GrowthStore.persist(store, item, {
@@ -2069,8 +2079,10 @@ async function handleTelegramUpdate(update, options = {}) {
         await tg.sendMessage(chatId, `✅ โพสต์นี้ถูกโพสต์ลง X ไปแล้วครับ:\n${item.x_post_url || ''}`, menuKeyboard());
         return { ok: true, action: 'p:already_published' };
       }
-      if (item.status !== 'pending' || item.kind !== 'promo_x' || item.meta?.card_type === 'pricing_approval' ||
-          (await checkSystemPaused(store)).paused) return { ok: false, action: 'p:schedule_blocked' };
+      if (item.status !== 'pending' || item.kind !== 'promo_x' || item.x_post_id || item.x_post_url ||
+          item.meta?.card_type === 'pricing_approval') return { ok: false, action: 'p:sched_not_eligible' };
+      if ((await checkSystemPaused(store)).paused) return { ok: false, action: 'p:sched_blocked_paused' };
+      if (!fitsPromoCaption(item, item.caption_text)) return { ok: false, action: 'p:sched_invalid_caption' };
       const slot = XPublisher.nextBangkokPrimeSlot(now);
       await GrowthStore.persist(store, item, {
         status: 'scheduled',
@@ -2102,6 +2114,8 @@ async function handleTelegramUpdate(update, options = {}) {
         return { ok: true, action: 'p:post_already_published', post_url: item.x_post_url };
       }
 
+      if (item.kind !== 'promo_x' || item.meta?.card_type === 'pricing_approval' || item.x_post_id || item.x_post_url ||
+          !fitsPromoCaption(item, item.caption_text)) return { ok:false, action:'p:post_not_eligible' };
       const claimed = await claimItemExecution(store, item, ['pending', 'scheduled'], 'REVALIDATING');
       if (!claimed) {
         return { ok: true, action: 'p:duplicate_callback_fenced', item_id: item.id };
@@ -2578,7 +2592,10 @@ async function handleTelegramUpdate(update, options = {}) {
   // Reply-to-card custom caption edit OR numeric price override edit!
   if (msg.reply_to_message && rawText && !rawText.startsWith('/')) {
     const target = await store.findByTelegramMessage(chatId, msg.reply_to_message.message_id);
-    if (target && target.kind === 'promo_x' && target.status === 'pending' && !isItemActivelyLocked(target)) {
+    if (target && target.kind === 'promo_x' && (target.status !== 'pending' || isItemActivelyLocked(target))) {
+      return { ok: true, action: 'promo_not_editable' };
+    }
+    if (target && target.kind === 'promo_x') {
       if (target.meta && target.meta.card_type === 'pricing_approval') {
         const numTokens = rawText.replace(/,/g, '').match(/\d+/g) || [];
         const newPrice = numTokens.length === 1 ? Number(numTokens[0]) : NaN;
@@ -2601,6 +2618,10 @@ async function handleTelegramUpdate(update, options = {}) {
         return { ok: true, action: 'reply_price_updated', item_id: target.id, override_price: newPrice };
       }
 
+      if (!fitsPromoCaption(target, rawText)) {
+        await tg.sendMessage(chatId, '⚠️ แคปชันยาวเกินกำหนด กรุณาย่อข้อความแล้วส่งใหม่');
+        return { ok:false, action:'reply_caption_invalid' };
+      }
       await GrowthStore.persist(store, target, {
         caption_text: rawText,
         meta: withMetaPatch(target.meta, 'OWNER_REPLY_CAPTION_EDITED', {
@@ -2984,6 +3005,17 @@ async function handleCronTask(payload = {}, options = {}) {
     const due = await store.listDueScheduled(now.toISOString(), 5);
     const results = [];
     for (const item of due) {
+      // A legacy edited row can still carry its old scheduled timestamp.
+      // Only an owner-approved revision can enter the automatic publisher.
+      if (item.status !== 'scheduled' || item.meta?.lifecycle_state !== 'APPROVED') {
+        results.push({ id:item.id, ok:false, skipped_conflict:'APPROVAL_REQUIRED' });
+        continue;
+      }
+      if (item.kind !== 'promo_x' || item.meta?.card_type === 'pricing_approval' || item.x_post_id || item.x_post_url ||
+          !fitsPromoCaption(item, item.caption_text)) {
+        results.push({ id:item.id, ok:false, skipped_conflict:'PROMO_NOT_ELIGIBLE' });
+        continue;
+      }
       const claimed = await claimItemExecution(store, item, ['scheduled'], 'REVALIDATING');
       if (!claimed) continue;
 

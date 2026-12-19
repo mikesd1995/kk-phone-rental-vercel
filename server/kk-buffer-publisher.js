@@ -211,14 +211,21 @@ function createReceiptGuard(store, claimed, env) {
         postId = id;
         await persistFence();
       }
-    } : {},
+    } : {
+      async onXDispatch() {
+        // A token refresh may delay the request. Recheck ownership before each attempt.
+        await require('./kk-growth-store').assertClaimCurrent(store, claimed);
+        dispatched = true;
+      }
+    },
     matches(pub) {
       if (!useBuffer) return pub?.provider !== 'buffer';
       return dispatched && Boolean(postId) && pub?.provider === 'buffer' &&
         pub.buffer_post_id === postId && postId === claimed.meta.buffer_post_id;
     },
     failureMeta(error) {
-      if (!useBuffer || !dispatched) return {};
+      if (!dispatched) return {};
+      if (!useBuffer) return { x_reconciliation_required: true };
       return {
         buffer_reconciliation_required: error?.buffer_definitive_failure !== true || postId !== null,
         buffer_post_id: postId

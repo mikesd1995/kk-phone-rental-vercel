@@ -152,7 +152,7 @@ test('signed native staging HTTP route reaches the pinned writer without sending
       if(body.action==='lineNativeConsentReadiness'){
         return {ok:true,status:200,text:async()=>JSON.stringify({ok:true,data:{
           native_consent_ready:true,native_consent_version:'KK_LINE_NATIVE_CONSENT_V1',
-          terms_version:'KK-TERMS-2026-11-06',line_test_writer_version:'KK_LINE_TEST_WRITER_V1'
+          terms_version:'KK-TERMS-2026-11-06',line_test_writer_version:'KK_LINE_TEST_WRITER_V2'
         }})};
       }
       assert.equal(body.booking_id,BID);
@@ -349,4 +349,23 @@ test('native consent cannot be issued when the configured owner target is not th
    assert.equal(Native.ready({...e,...patch}),false);
    assert.throws(()=>issue({...e,...patch}),{code:'LINE_NATIVE_CONSENT_NOT_READY'});
  }
+});
+
+test('staging owner cannot decide via a legacy writer missing under-lock request binding', async () => {
+  const api=require('../server/line-booking-owner-approval');
+  const e=stagingEnv(),click=event(api.decisionData('approve',BID,e,RID),OWNER);
+  for(const stage of ['lineNativeConsentReadiness','lineOwnerOutboxReadiness']) {
+    const seen=[];
+    await assert.rejects(api.processOwnerPostback(click,e,async (url,init)=>{
+      assert.equal(url,e.KK_ADMIN_SCRIPT_URL);
+      const {action,line_test_sheet_id}=JSON.parse(init.body);
+      assert.equal(line_test_sheet_id,STAGING_SHEET);
+      seen.push(action);
+      const data={native_consent_ready:true,native_consent_version:'KK_LINE_NATIVE_CONSENT_V1',
+        terms_version:'KK-TERMS-2026-11-06',outbox_mode:'KK_LINE_OWNER_OUTBOX_V1',ready:true,columns:11,
+        line_test_writer_version:action===stage?'KK_LINE_TEST_WRITER_V1':'KK_LINE_TEST_WRITER_V2'};
+      return Response.json({ok:true,data});
+    }),{code:stage==='lineNativeConsentReadiness'?'LINE_NATIVE_CONSENT_READBACK_FAILED':'LINE_OWNER_OUTBOX_PREFLIGHT_FAILED'});
+    assert.deepEqual(seen,['lineNativeConsentReadiness','lineOwnerOutboxReadiness'].slice(0,stage==='lineNativeConsentReadiness'?1:2));
+  }
 });

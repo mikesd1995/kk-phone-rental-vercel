@@ -2,6 +2,7 @@
 // Invoked behind the signed-session/guard adapters; not a public Vercel route.
 // Adds System Guard diagnostics for Apps Script URL / Sheet ID / public feed / override pipeline.
 
+const AdminSecurity = require("./admin-session.js");
 const SnapshotHealth = require("../admin/snapshot-health.js");
 const UpstreamResponse = require("../server/upstream-response.js");
 const DirectWriterPhase1 = require("./admin-direct-writer-phase1.js");
@@ -323,7 +324,7 @@ module.exports = async function handler(req, res) {
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Admin-Pin");
-  if (req.method === "OPTIONS") return json(res, 204, {});
+  if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
   if (!["GET", "POST"].includes(req.method)) return json(res, 405, { ok: false, error: "Method not allowed" });
 
   const scriptUrl = String(process.env.KK_ADMIN_SCRIPT_URL || "").trim();
@@ -333,12 +334,7 @@ module.exports = async function handler(req, res) {
   const frontendSheetId = envSheetId || DEFAULT_SHEET_ID;
   const sheetIdSource = envSheetId ? "env" : "default-fallback";
 
-  if (!adminPin) {
-    return json(res, 500, { ok: false, error: "Admin API is not configured. Set KK_ADMIN_PIN in Vercel Environment Variables." });
-  }
-
-  const providedPin = String(req.headers["x-admin-pin"] || "").trim();
-  if (providedPin !== adminPin) return json(res, 401, { ok: false, error: "Invalid admin PIN" });
+  if (!AdminSecurity.isAuthorizedRequest(req) && !AdminSecurity.authorizeApi(req, res)) return;
 
   let payload = {};
   try {

@@ -4,7 +4,6 @@
 // and automatically falls back to the existing full snapshot guard on any uncertainty.
 
 const { Readable } = require('stream');
-const crypto = require('node:crypto');
 const LegacyAdmin = require('../server/admin-proxy.js');
 const SnapshotHealth = require('../admin/snapshot-health.js');
 const ReservationGuard = require('../admin/reservation-guard.js');
@@ -18,6 +17,8 @@ const AgentOrchestration = require('../server/kk-agent-orchestration.js');
 const DecisionLedger = require('../server/kk-decision-ledger.js');
 const ProjectMemoryLedger = require('../server/kk-project-memory-ledger.js');
 const AdminSecurity = require('../server/admin-session.js');
+const AdminWriteControl = require('../server/admin-write-control-oidc.js');
+function text(v) { return String(v == null ? '' : v).trim(); }
 const UltraDeepOIDC = require('../server/kk-github-oidc.js');
 const UltraDeepRuntime = require('../server/kk-ultra-deep-production-runtime.js');
 const UltraDeepCompletionGate = require('../server/kk-ultra-deep-full-loop-completion-gate.js');
@@ -113,12 +114,11 @@ function clonedRequest(req,raw){
   clone.headers=req.headers||{};
   return clone;
 }
-function authorizedClone(req,raw,adminPin){
+function authorizedClone(req,raw){
   const clone=clonedRequest(req,raw);
-  // Copy into a fresh mutable object after this layer has authenticated the
-  // request. This keeps the server PIN internal even when platform request
-  // headers are immutable.
-  clone.headers=Object.assign({},req&&req.headers||{}, {'x-admin-pin':String(adminPin||'')});
+  // Preserve authorization across the consumed stream without copying the PIN.
+  if(!AdminSecurity.isAuthorizedRequest(req)) throw new Error('ADMIN_AUTH_REQUIRED');
+  AdminSecurity.markAuthorizedRequest(clone);
   return clone;
 }
 
@@ -487,14 +487,14 @@ async function fetchLeanEventIndex(sheetId){
 }
 
 
-function safeSecretEqual(a,b){
-  const left=crypto.createHash('sha256').update(String(a||''),'utf8').digest();
-  const right=crypto.createHash('sha256').update(String(b||''),'utf8').digest();
-  return crypto.timingSafeEqual(left,right);
+function authorizeAdmin(req,res){
+  return AdminSecurity.isAuthorizedRequest(req)||AdminSecurity.authorizeApi(req,res);
 }
-
 module.exports=async function handler(req,res){
-  if(req.method!=='POST') return LegacyAdmin(req,res);
+  if(req.method!=='POST'){
+    if(!authorizeAdmin(req,res)) return;
+    return LegacyAdmin(req,res);
+  }
 
   let raw='';
   try{ raw=await readBody(req); }
@@ -502,7 +502,10 @@ module.exports=async function handler(req,res){
 
   let payload;
   try{ payload=raw?JSON.parse(raw):{}; }
-  catch(_){ return LegacyAdmin(clonedRequest(req,raw),res); }
+  catch(_){
+    if(!authorizeAdmin(req,res)) return;
+    return reply(res,400,{ok:false,error:'Invalid JSON'});
+  }
   const action=String(payload&&payload.action||'');
   const ultraDeepAction=ULTRA_DEEP_ACTIONS.has(action);
   const agentGatewayAction=AGENT_GATEWAY_ACTIONS.has(action);
@@ -611,15 +614,8 @@ module.exports=async function handler(req,res){
     }
   }
 
-  const adminPin=String(process.env.KK_ADMIN_PIN||'').trim();
-  const providedPin=String(req.headers&&req.headers['x-admin-pin']||'').trim();
-  if(!adminPin) return reply(res,500,{ok:false,error:'Admin API is not configured. Set KK_ADMIN_PIN in Vercel Environment Variables.',error_code:agentGatewayAction?'AGENT_GATEWAY_UNAVAILABLE':(bookingGuarded?'BOOKING_PREFLIGHT_UNAVAILABLE':(visibilityGuarded?'EVENT_VISIBILITY_PREFLIGHT_UNAVAILABLE':'EVENT_PREFLIGHT_UNAVAILABLE'))});
-  // The outer signed-session gate may authorize the request without exposing the
-  // PIN to browser JavaScript. Do not depend on mutating request headers in the
-  // Vercel runtime; accept the signed HttpOnly session directly as well.
-  const signedSession=AdminSecurity.hasValidSession(req)||AdminSecurity.isAuthorizedRequest(req);
-  const legacyPinOk=!!providedPin&&safeSecretEqual(providedPin,adminPin);
-  if(!signedSession&&!legacyPinOk) return reply(res,401,{ok:false,error:'Invalid admin session'});
+  // The outer gate may already have authenticated a request with immutable headers.
+  if(!authorizeAdmin(req,res)) return;
   if(digestAction){
     try{
       const rawMode=String(payload.mode||'today').trim().toLowerCase();
@@ -630,7 +626,7 @@ module.exports=async function handler(req,res){
       return reply(res,500,{ok:false,error:String(err&&err.message||err).slice(0,220),error_code:String(err&&err.code||'DAILY_DIGEST_FAILED')});
     }
   }
-  if(passthrough) return LegacyAdmin(authorizedClone(req,raw,adminPin),res);
+  if(passthrough) return LegacyAdmin(authorizedClone(req,raw),res);
 
   if(inboxAction){
     let store;
@@ -853,9 +849,9 @@ module.exports=async function handler(req,res){
     const month=text(payload.month);
     if(!/^\d{4}-\d{2}$/.test(month)) return reply(res,400,{ok:false,error_code:'ULTRA_DEEP_MONTH_INVALID'});
     const commit=payload.commit===true;
-    const control=await AdminWriteControl.health();
+    const control=await AdminWriteControl.health().catch(()=>null);
     if(!(control&&control.ok===true&&control.authenticated===true)){
-      return reply(res,503,{ok:false,error_code:text(control&&control.error_code)||'VERCEL_PRODUCTION_IDENTITY_REJECTED',write_control:control||null,production_writes:0});
+      return reply(res,503,{ok:false,error_code:'VERCEL_PRODUCTION_IDENTITY_REJECTED',production_writes:0});
     }
     try{
       const result=await UltraDeepDirect.run({month,location:text(payload.location)||'Bangkok Metropolitan Region Thailand'},{
@@ -867,7 +863,8 @@ module.exports=async function handler(req,res){
       if(!commit&&Number(result.production_writes||0)!==0){
         return reply(res,500,{ok:false,error_code:'READ_ONLY_WRITE_INVARIANT_BROKEN',production_writes:Number(result.production_writes||0)});
       }
-      const status=result.status==='COMPLETE'?200:409;
+      const accepted=commit?result.status==='COMPLETE':result.status==='V2_READ_ONLY_READY';
+      const status=accepted?200:409;
       return reply(res,status,{ok:status===200,direct_runtime:UltraDeepDirect.VERSION,execution_path:'VERCEL_PRODUCTION_OIDC',mode:commit?'COMMIT':'READ_ONLY_ACCEPTANCE',write_control:{ok:true,authenticated:true,version:control.version||null},result});
     }catch(err){
       return reply(res,500,{ok:false,error_code:text(err&&err.code)||'ULTRA_DEEP_VERCEL_NATIVE_FAILED',error:text(err&&err.message||err).slice(0,300),production_writes:0});
@@ -886,7 +883,8 @@ module.exports=async function handler(req,res){
         correlation_id:'admin-direct-'+Date.now()
       });
       if(!commit&&Number(result.production_writes||0)!==0) return reply(res,500,{ok:false,error_code:'READ_ONLY_WRITE_INVARIANT_BROKEN'});
-      const status=result.status==='COMPLETE'?200:409;
+      const accepted=commit?result.status==='COMPLETE':result.status==='V2_READ_ONLY_READY';
+      const status=accepted?200:409;
       return reply(res,status,{ok:status===200,direct_runtime:UltraDeepDirect.VERSION,mode:commit?'COMMIT':'READ_ONLY_ACCEPTANCE',result});
     }catch(err){
       return reply(res,500,{ok:false,error_code:String(err&&err.code||'ULTRA_DEEP_DIRECT_FAILED'),error:String(err&&err.message||err).slice(0,300)});
@@ -1036,7 +1034,7 @@ module.exports=async function handler(req,res){
       }
       res.setHeader('X-KK-Event-Visibility-Guard',checked.code||'PASS');
     }
-    return LegacyAdmin(authorizedClone(req,raw,adminPin),res);
+    return LegacyAdmin(authorizedClone(req,raw),res);
   }
 
   if(eventGuarded&&isPastEventDate(payload.event_date)){
@@ -1072,7 +1070,7 @@ module.exports=async function handler(req,res){
       try{
         snapshot=await fetchFreshSnapshot({sheetId,sheetIdSource:envSheetId?'env':'default-fallback'},30000);
         preflightMs=Date.now()-fallbackStartedAt;
-        res.setHeader('X-KK-Event-Preflight-Fallback',String(leanErr&&leanErr.message?leanErr.message:leanErr).slice(0,180));
+        res.setHeader('X-KK-Event-Preflight-Fallback','DIRECT_SHEET');
       }catch(err){
         return reply(res,503,{ok:false,error:'Event preflight unavailable; write blocked: '+(err&&err.message?err.message:String(err)),error_code:'EVENT_PREFLIGHT_UNAVAILABLE'});
       }
@@ -1114,7 +1112,7 @@ module.exports=async function handler(req,res){
     const prepared=prepareCreateEventPayload(payload);
     if(prepared.publish_default_applied) res.setHeader('X-KK-Event-Publish-Default','TRUE');
     res.setHeader('X-KK-Event-Guard','PASS');
-    return LegacyAdmin(authorizedClone(req,JSON.stringify(prepared.payload),adminPin),res);
+    return LegacyAdmin(authorizedClone(req,JSON.stringify(prepared.payload)),res);
   }
 
   let snapshot;
@@ -1137,7 +1135,7 @@ module.exports=async function handler(req,res){
 
   res.setHeader('X-KK-Booking-Guard','PASS');
   res.setHeader('X-KK-Reservation-Mode',assessment.result.window&&assessment.result.window.mode||'none');
-  return LegacyAdmin(authorizedClone(req,raw,adminPin),res);
+  return LegacyAdmin(authorizedClone(req,raw),res);
 };
 
 module.exports._test={archivePreflight,normalizedTemplateId,resolvePackageType,createProposal,updateProposal,evaluate,validateCreateBookingTiming,normalizeIdentityText,normalizeEventDate,bangkokTodayISO,isPastEventDate,findDuplicateEvent,prepareCreateEventPayload,activeBookingHold,findEventDateAssetCollision,parseCsv,eventRowsFromCsv,sourceEventCountFromCsv,validateLeanEventIndex,fetchLeanEventIndex,VisibilityGuard,AGENT_GATEWAY_ACTIONS,ULTRA_DEEP_ACTIONS,AGENT_GATEWAY_MAX_BODY_BYTES,bearer,ultraDeepSafeSummary};

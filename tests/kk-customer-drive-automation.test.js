@@ -208,6 +208,7 @@ function buildDriveHarness(options = {}) {
     'kkCustomerDriveFolderName_',
     'kkIsDirectChildOfFolder_',
     'kkSyncBookingDriveMetaOnUpdate_',
+    'kkDriveBookingReferences_',
     'kkClearCancelledPreCreatedDrive_',
     'kkCreateCustomerDriveFolder_',
     'kkTryAutoCreateBookingDriveFolder_',
@@ -368,10 +369,37 @@ test('kkBookingNoteWithTemplate_ strips forged Drive tags on create and kkClearC
   ];
   const next = current.slice();
   next[2] = 'cancelled';
-  h.ctx.kkClearCancelledPreCreatedDrive_(current, next, 'cancelled');
-  assert.equal(next[17], '');
-  assert.equal(h.ctx.kkBookingHasPreCreatedDrive_(next[19]), false);
-  assert.equal(h.folders.get('EMPTY_PRE_1').isTrashed(), true);
+  h.masterRows.push(current.slice());
+  const cleanup = h.ctx.kkClearCancelledPreCreatedDrive_(current, next, 'cancelled');
+  assert.equal(next[17], current[17], 'preserve the reference until Drive confirms trash');
+  assert.equal(h.ctx.kkBookingHasPreCreatedDrive_(next[19]), true);
+  const folder = h.folders.get('EMPTY_PRE_1');
+  assert.equal(folder.isTrashed(), false, 'no Drive side effect during validation');
+  assert.throws(() => cleanup(current), /CANCEL_DRIVE_READBACK_FAILED/);
+  assert.equal(folder.isTrashed(), false);
+  h.masterRows[0] = next.slice();
+  h.masterRows.push([...current]);
+  assert.equal(cleanup(h.masterRows[0]),'REVIEW_REQUIRED');
+  assert.equal(folder.isTrashed(), false, 'a second reference must block cleanup');
+  h.masterRows.pop();
+  folder.files.push({});
+  assert.equal(cleanup(h.masterRows[0]),'REVIEW_REQUIRED');
+  assert.equal(folder.isTrashed(), false, 'a file added after validation must be safe');
+  folder.files.length = 0;
+  const trash = folder.setTrashed;
+  for (const failed of [() => {}, () => { throw Error('Drive offline'); }]) {
+    folder.setTrashed = failed;
+    assert.equal(cleanup(h.masterRows[0]),'REVIEW_REQUIRED');
+    assert.equal(folder.isTrashed(), false);
+    assert.equal(h.masterRows[0][17], current[17]);
+    assert.equal(h.ctx.kkBookingHasPreCreatedDrive_(h.masterRows[0][19]), true);
+  }
+  folder.setTrashed = trash;
+  assert.equal(cleanup(h.masterRows[0]),'TRASHED');
+  assert.equal(folder.isTrashed(), true);
+  assert.equal(h.masterRows[0][17], '');
+  assert.equal(h.ctx.kkBookingHasPreCreatedDrive_(h.masterRows[0][19]), false);
+  assert.equal(h.masterRows[0][19], 'remark');
 });
 
 test('Admin UI wires Auto-Create Drive Folder, Copy Folder Name, /portal/ message link, and 31-day Drive cleanup buttons', () => {
@@ -403,4 +431,96 @@ test('AG-30 — Canonical Drive folder IDs default to owner-approved Poster & Cu
   });
   assert.equal(withOverrides.ctx.kkPosterFolderId_(), 'CUSTOM_POSTER_99');
   assert.equal(withOverrides.ctx.kkCustomerDriveRootFolderId_(), 'CUSTOM_CUST_99');
+});
+
+test('retention refuses a fresh upload, an incomplete scan, shared folders and unverified archive status', () => {
+  const url = 'https://drive.google.com/drive/folders/FLD_GUARD';
+  const row = Array(20).fill('');
+  Object.assign(row, {0:'BK-1',2:'completed',3:'EVT-1',17:url,19:'[KK_DRIVE_UP:2026-09-01]'});
+  const options = {masterRows:[row],seedFolders:[{id:'FLD_GUARD',name:'Guard',parentIds:['ROOT_CUST_FOLDER_01']}]};
+  const h = buildDriveHarness(options);
+  const folder = h.folders.get('FLD_GUARD');
+  const check = () => h.ctx.kkCleanupExpiredCustomerDriveFolders_({dry_run:false,now:'2026-12-16T12:00:00Z'});
+  folder.files.push({getLastUpdated:()=>new Date('2026-12-15T00:00:00Z')});
+  assert.equal(check().eligible_count,0);
+  folder.files[0]={getLastUpdated(){throw new Error('unreadable')}};
+  assert.equal(check().errors_count,1);
+  folder.files=Array(201).fill({getLastUpdated:()=>new Date('2026-10-01T00:00:00Z')});
+  assert.equal(check().errors_count,1);
+  folder.files=[];
+  h.masterRows.push(Object.assign(row.slice(),{0:'BK-2',2:'confirmed'}));
+  assert.equal(check().eligible_count,0);
+  h.masterRows.pop();
+  h.archiveRows.push([...Array(6).fill(''),...Object.assign(row.slice(),{0:'BK-3',2:'pending'})]);
+  assert.equal(check().eligible_count,0);
+  h.masterRows.pop();
+  assert.equal(check().eligible_count,0);
+  assert.equal(folder.isTrashed(),false);
+  const drift=buildDriveHarness({...options,archiveRows:[row],archiveHeaders:['booking_id','drive_link','staff_note']});
+  assert.throws(()=>drift.ctx.kkCleanupExpiredCustomerDriveFolders_({dry_run:false}),/DRIVE_ARCHIVE_HEADER_UNVERIFIED/);
+  assert.equal(drift.folders.get('FLD_GUARD').isTrashed(),false);
+});
+
+test('retention re-reads all owners and retention inputs after the last Drive traversal', () => {
+  const url = 'https://drive.google.com/drive/folders/REF_GUARD_2026';
+  const row = Object.assign(Array(20).fill(''), {0:'BK-1',2:'completed',3:'EVT-1',17:url,19:'[KK_DRIVE_UP:2026-09-01]'});
+  for (const point of [1,2]) for (const change of ['master','archive','event','date','days','root','identity','link','note']) {
+    const events = {'EVT-1':{event_id:'EVT-1',event_date:'2026-09-01'}};
+    const h=buildDriveHarness({masterRows:[row],eventsById:events,
+      seedFolders:[{id:'REF_GUARD_2026',name:'test',parentIds:['ROOT_CUST_FOLDER_01']}]});
+    const folder=h.folders.get('REF_GUARD_2026');
+    let reads=0;
+    folder.getLastUpdated=function() {
+      if (++reads === point) {
+        const shared=Object.assign(row.slice(),{0:'BK-2',2:'confirmed'});
+        if (change==='master') h.masterRows.push(shared);
+        if (change==='archive') h.archiveRows.push([...Array(6).fill(''),...shared]);
+        if (change==='event') h.masterRows[0][3]='EVT-NEW';
+        if (change==='date') events['EVT-1'].event_date='2026-12-16';
+        if (change==='days') h.propsStore.KK_DRIVE_RETENTION_DAYS='180';
+        if (change==='root') h.propsStore.KK_CUSTOMER_DRIVE_ROOT_FOLDER_ID='OTHER_ROOT';
+        if (change==='identity') h.masterRows[0][0]='BK-REPLACED';
+        if (change==='link') h.masterRows[0][17]='';
+        if (change==='note') h.masterRows[0][19]='new note';
+      }
+      return this.lastUpdated;
+    };
+    const r=h.ctx.kkCleanupExpiredCustomerDriveFolders_({dry_run:false,now:'2026-12-16T12:00:00Z'});
+    assert.equal(r.trashed_count,0,change+' at '+point);
+    assert.equal(folder.isTrashed(),false,change);
+    assert.equal(r.errors_count,1,change);
+    assert.doesNotMatch(h.masterRows[0][19],/DRIVE_CLEANED/);
+  }
+});
+
+test('retention reopens the folder after slow sheet reads and checks the final Drive state', () => {
+  const id='REF_DRIVE_2026';
+  const link='https://drive.google.com/drive/folders/'+id;
+  const note='[KK_DRIVE_UP:2026-09-01]';
+  for (const change of ['moved','uploaded','wrong-folder','read-failed','trashed']) {
+    const row=Object.assign(Array(20).fill(''),{0:'BK-1',2:'completed',3:'EVT-1',17:link,19:note});
+    const h=buildDriveHarness({masterRows:[row],eventsById:{'EVT-1':{event_id:'EVT-1',event_date:'2026-09-01'}},
+      seedFolders:[{id,name:'old',parentIds:['ROOT_CUST_FOLDER_01']}]});
+    const folder=h.folders.get(id);
+    const read=h.ctx.kkGetValues_;
+    let eventReads=0, trashCalls=0;
+    folder.setTrashed=flag=>{trashCalls++;folder.trashed=flag;};
+    h.ctx.kkGetValues_=function(name,...args){
+      const result=read(name,...args);
+      if(name==='01_Events' && ++eventReads===2) {
+        if(change==='moved')folder.parentIds=['OTHER_ROOT'];
+        if(change==='uploaded')folder.files.push({getLastUpdated:()=>new Date('2026-12-16T00:00:00Z')});
+        if(change==='wrong-folder')h.folders.set(id,{...folder,getId:()=> 'OTHER_FOLDER'});
+        if(change==='read-failed')folder.getFiles=()=>{throw Error('Drive unavailable');};
+        if(change==='trashed')folder.trashed=true;
+      }
+      return result;
+    };
+    const result=h.ctx.kkCleanupExpiredCustomerDriveFolders_({dry_run:false,now:'2026-12-16T10:00:00Z'});
+    assert.equal(eventReads,2,change);
+    assert.equal(trashCalls,0,change);
+    assert.equal(result.trashed_count,0,change);
+    assert.equal(result.errors_count,1,change);
+    assert.equal(h.masterRows[0][19],note,change);
+  }
 });

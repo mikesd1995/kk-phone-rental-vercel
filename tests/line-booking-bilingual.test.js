@@ -122,7 +122,7 @@ test('customerDecisionMessage is clearly bilingual TH/EN for both approve and re
 });
 
 test('modal nickname/phone inputs and hero trust strip are translated in applyStaticLanguage', () => {
-  assert.match(scriptSrc, /modal_nickname_placeholder:"Nickname \(recommended for booking card\)"/);
+  assert.match(scriptSrc, /modal_nickname_placeholder:"Nickname for LINE card"/);
   assert.match(scriptSrc, /modal_phone_placeholder:"Phone number \(optional\)"/);
   assert.match(scriptSrc, /setAttr\("#kk-modal-nickname","placeholder","modal_nickname_placeholder"\)/);
   assert.match(scriptSrc, /setAttr\("#kk-modal-phone","placeholder","modal_phone_placeholder"\)/);

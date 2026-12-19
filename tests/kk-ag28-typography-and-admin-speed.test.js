@@ -217,8 +217,10 @@ test('AG-28: Typography, sizing, dark-mode contrast, and Admin lazy-tab renderin
   const adminJs = fs.readFileSync(path.join(ROOT, 'admin', 'admin.js'), 'utf8');
 
   // Portal sleek Copy ID button + readable Thai scale + cache bust
-  assert.match(portalCss, /\.booking-copy-id-btn\s*\{[\s\S]*?height:\s*30px/);
-  assert.match(portalCss, /\.booking-copy-id-btn::after/);
+  const copyRule = portalCss.match(/\.booking-copy-id-btn\s*\{([^}]+)\}/)[1];
+  assert.match(copyRule, /min-height:\s*44px/);
+  assert.match(copyRule, /min-width:\s*44px/);
+  assert.doesNotMatch(portalCss, /\.booking-copy-id-btn::after/, 'the actual button owns its hit area');
   assert.match(portalCss, /\.booking-timeline-step\s*\{[\s\S]*?font-size:\s*12px/);
   assert.match(portalHtml, /portal\.css\?v=20261218-v9/);
 

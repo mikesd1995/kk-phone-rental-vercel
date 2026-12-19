@@ -2,6 +2,8 @@
 (function(){
   // The protected HTML response carries the canonical origin from server/site-origin.js.
   const siteOrigin = document.querySelector?.('meta[name="kk-site-origin"]')?.content || globalThis.location?.origin || '';
+  const viewSite=document.querySelector?.('.top-actions a[href="/"]');
+  if(viewSite && siteOrigin) viewSite.href=siteOrigin+'/';
   const KK_ADMIN_UI_VERSION = KKSnapshotHealth.VERSION;
   const EXPECTED_BACKEND_VERSION = KKSnapshotHealth.BACKEND;
   const EXPECTED_PROXY_VERSION = KKSnapshotHealth.VERSION;
@@ -62,6 +64,65 @@
     n.setAttribute("role", type==="bad" ? "alert" : "status");
     clearTimeout(showNotice.t);
     showNotice.t=setTimeout(()=>n.classList.add("hidden"),9000);
+  }
+  function showManualCopy(button, value, title){
+    const dialog=document.createElement('dialog');
+    dialog.className='kk-manual-copy';
+    dialog.setAttribute('aria-labelledby','kkManualCopyTitle');
+    const heading=document.createElement('h2');
+    heading.id='kkManualCopyTitle';
+    heading.textContent=title;
+    const hint=document.createElement('p');
+    hint.id='kkManualCopyHint';
+    hint.textContent='คัดลอกอัตโนมัติไม่ได้ กด Ctrl+C หรือ ⌘C เพื่อคัดลอก บนมือถือให้แตะข้อความค้างไว้แล้วเลือก “คัดลอก”';
+    const field=document.createElement('textarea');
+    field.id='kkManualCopyText';
+    field.readOnly=true;
+    field.spellcheck=false;
+    field.rows=value.includes('\n') ? 9 : 3;
+    field.value=value;
+    field.setAttribute('aria-labelledby',heading.id);
+    field.setAttribute('aria-describedby',hint.id);
+    const close=document.createElement('button');
+    close.type='button';
+    close.textContent='ปิด';
+    const dismiss=()=>{
+      dialog.remove();
+      if(button.isConnected) button.focus();
+    };
+    dialog.append(heading,hint,field,close);
+    document.body.appendChild(dialog);
+    if(typeof dialog.showModal==='function'){
+      dialog.addEventListener('close',dismiss,{once:true});
+      close.onclick=()=>dialog.close();
+      dialog.showModal();
+    }else{
+      dialog.setAttribute('open','');
+      close.onclick=dismiss;
+      dialog.addEventListener('keydown',e=>{if(e.key==='Escape') dismiss();});
+    }
+    field.focus();
+    field.select();
+    field.scrollTop=0;
+  }
+  let lastCopyButton, copySequence=0;
+  async function copyWithFeedback(button, value, success, title){
+    const sequence=++copySequence;
+    clearTimeout(copyWithFeedback.timer);
+    lastCopyButton?.classList.remove('copy-done');
+    try{ await navigator.clipboard.writeText(value); }
+    catch(_){
+      if(sequence===copySequence && button.isConnected) showManualCopy(button,value,title);
+      return;
+    }
+    if(sequence!==copySequence) return;
+    showNotice(success);
+    lastCopyButton=button;
+    button.classList.add('copy-done');
+    copyWithFeedback.timer=setTimeout(()=>{
+      button.classList.remove('copy-done');
+      lastCopyButton=null;
+    },2200);
   }
   function showAdminClientRecovery(id,kind){
     const box=$("#adminClientRecovery");
@@ -698,9 +759,9 @@
       data:all.filter(r=>r.type==="data").length,
       risk:all.filter(r=>r.risk_flag || r.type==="payment" || r.type==="return" || r.type==="data").length
     };
-    box.innerHTML=`<div class="action-filter-buttons">${OPERATION_FILTERS.map(([key,label])=>`<button class="mini-btn ${state.actionFilter===key?'active':''}" type="button" data-action-filter="${esc(key)}">${esc(label)} <span>${esc(counts[key]||0)}</span></button>`).join('')}</div>
+    box.innerHTML=`<div class="action-filter-buttons">${OPERATION_FILTERS.map(([key,label])=>`<button class="mini-btn ${state.actionFilter===key?'active':''}" type="button" data-action-filter="${esc(key)}" aria-pressed="${state.actionFilter===key}">${esc(label)} <span>${esc(counts[key]||0)}</span></button>`).join('')}</div>
       <label class="mini-control action-search">ค้นหาใน Command Center
-        <input id="actionSearch" class="mini-search" type="search" placeholder="งาน / ลูกค้า / เบอร์ / asset / task" value="${esc(state.actionSearch||'')}" />
+        <input id="actionSearch" class="mini-search" type="search" placeholder="ชื่องาน ชื่อลูกค้า เบอร์โทร หรืออุปกรณ์" value="${esc(state.actionSearch||'')}" />
       </label>`;
   }
   function customerKeyFromRecord(name, contact, phone){
@@ -977,8 +1038,10 @@
     if(st==='returned') buttons.push(`<button class="mini-btn" type="button" data-quick-action="uploaded" data-row="${esc(r.row_number)}">อัปโหลดแล้ว</button>`);
     if(st==='uploaded') buttons.push(`<button class="mini-btn" type="button" data-quick-action="completed" data-row="${esc(r.row_number)}">ปิดงาน</button>`);
     if(!['returned','uploaded','completed'].includes(st)) buttons.push(`<button class="mini-btn warn-soft" type="button" data-quick-action="no_show" data-row="${esc(r.row_number)}">No-show</button>`);
-    buttons.push(`<button class="mini-btn" type="button" data-copy-line="${esc(r.type)}" data-lang="th" data-row="${esc(r.row_number)}">LINE TH</button>`);
-    buttons.push(`<button class="mini-btn" type="button" data-copy-line="${esc(r.type)}" data-lang="en" data-row="${esc(r.row_number)}">LINE EN</button>`);
+    buttons.push(`<span class="line-copy-pair" role="group" aria-label="คัดลอกข้อความ LINE">
+      <button class="mini-btn" type="button" data-copy-line="${esc(r.type)}" data-lang="th" data-row="${esc(r.row_number)}" aria-label="คัดลอก LINE TH ภาษาไทย สำหรับ ${esc(r.title)}">คัดลอก LINE TH</button>
+      <button class="mini-btn" type="button" data-copy-line="${esc(r.type)}" data-lang="en" data-row="${esc(r.row_number)}" aria-label="คัดลอก LINE EN ภาษาอังกฤษ สำหรับ ${esc(r.title)}">คัดลอก LINE EN</button>
+    </span>`);
     return `<div class="inline-actions">${buttons.join('')}</div>`;
   }
   function lifecycleTimeline(bookings){
@@ -2336,7 +2399,8 @@
 
   async function api(action, payload={}){
     const readOnlyActions=["snapshot","snapshotHealth","systemHealth","phase1Health"];
-    const isMutation=!readOnlyActions.includes(action);
+    const isExtraReadOnly=(action==="listAccessories") || (action==="cleanupExpiredDriveFolders" && Boolean(payload && payload.dry_run===true));
+    const isMutation=!readOnlyActions.includes(action) && !isExtraReadOnly;
     if(isMutation && state.mutationAction){
       const err=new Error("มีคำสั่งกำลังบันทึกอยู่ ("+state.mutationAction+") กรุณารอให้เสร็จก่อนกดคำสั่งถัดไป");
       err.code="ADMIN_MUTATION_IN_FLIGHT";
@@ -3231,7 +3295,7 @@
         {label:"สถานที่",key:"venue"},
         {label:"สถานะ",render:r=>`<span class="pill ${r.status==='open'?'ok':'bad'}">${esc(r.status)}</span>`},
         {label:"โชว์เว็บ",render:r=>r.active_on_web===false?'FALSE':'TRUE'},
-        {label:"ลิงก์จอง",render:r=>r.active_on_web===false?'-':`<div class="inline-actions"><button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="th">TH</button><button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="en">EN</button></div>`}
+        {label:"ลิงก์จอง",render:r=>r.active_on_web===false?'-':`<div class="inline-actions"><button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="th" aria-label="คัดลอกลิงก์จองภาษาไทย สำหรับ ${esc(r.event_name||r.event_id)}">ลิงก์ TH</button><button class="mini-btn" type="button" data-copy-event-link="${esc(r.event_id)}" data-lang="en" aria-label="คัดลอกลิงก์จองภาษาอังกฤษ สำหรับ ${esc(r.event_name||r.event_id)}">ลิงก์ EN</button></div>`}
       ], openEventRows.slice(0,state.eventLimit));
 
       if($("#bookingsCount")) $("#bookingsCount").textContent=Math.min(state.bookingLimit,bookingRows.length)+" / "+bookingRows.length+" รายการ";
@@ -3373,7 +3437,7 @@
 
   function compactSnapshotWarnings(warnings){
     return (Array.isArray(warnings)?warnings:[])
-      .map(w=>String(w||"").replace(/;\\s*sample\\b.*$/i,"").trim())
+      .map(w=>String(w||"").replace(/;\s*sample\b.*$/i,"").trim())
       .filter(Boolean);
   }
 
@@ -3699,6 +3763,10 @@
       if(!btn) return;
       state.actionFilter=btn.getAttribute("data-action-filter")||"all";
       render({tab:"overview"});
+      // Rendering replaces the strip. Restore keyboard focus to the selected filter.
+      const current=$("#actionToolbar [aria-pressed='true']");
+      current?.focus?.({preventScroll:true});
+      current?.scrollIntoView?.({block:"nearest",inline:"nearest"});
     });
     const debouncedActionSearchRender=debounceUi(()=>{
       if(activeTabId()!=="overview") return;
@@ -3823,7 +3891,7 @@
       if(openBtn){
         const id=openBtn.getAttribute("data-control-open-override")||"";
         const form=$("#eventPriceOverrideForm");
-        if(form && form.elements.event_id){ form.elements.event_id.value=id; populateEventOverrideForm(); form.scrollIntoView({behavior:"smooth",block:"start"}); }
+        if(form && form.elements.event_id){ form.elements.event_id.value=id; populateEventOverrideForm(); if(typeof renderEventBulkPriceEditor==="function") renderEventBulkPriceEditor(id); form.scrollIntoView({behavior:"smooth",block:"start"}); }
         return;
       }
       const preview=ev.target.closest && ev.target.closest("[data-control-preview-event]");
@@ -3838,8 +3906,7 @@
         const lang=copyLink.getAttribute("data-lang")==="en"?"en":"th";
         if(id){
           const url=siteOrigin+"/event/"+encodeURIComponent(id)+(lang==="en"?"?lang=en":"");
-          try{ await navigator.clipboard.writeText(url); showNotice("คัดลอกลิงก์จอง ("+lang.toUpperCase()+") แล้ว"); }
-          catch(_){ showNotice("ลิงก์จอง ("+lang.toUpperCase()+"): "+url,"warn"); }
+          await copyWithFeedback(copyLink,url,"คัดลอกลิงก์จอง ("+lang.toUpperCase()+") แล้ว","คัดลอกลิงก์จอง ("+lang.toUpperCase()+")");
         }
         return;
       }
@@ -3903,7 +3970,7 @@
       if(edit){
         const nav=$('.nav[data-tab="packages"]'); if(nav) nav.click();
         const form=$("#eventPriceOverrideForm");
-        if(form){ form.elements.event_id.value=eventId||""; form.elements.template_id.value=templateId||""; populateEventOverrideForm(); form.scrollIntoView({behavior:"smooth",block:"center"}); }
+        if(form){ form.elements.event_id.value=eventId||""; form.elements.template_id.value=templateId||""; populateEventOverrideForm(); if(typeof renderEventBulkPriceEditor==="function") renderEventBulkPriceEditor(eventId||""); form.scrollIntoView({behavior:"smooth",block:"center"}); }
         return;
       }
       if(!override) return showNotice("รายการนี้ยังไม่มี override ให้ Apply", "warn");
@@ -4126,8 +4193,7 @@
         if(!b) return showNotice("ไม่พบ booking สำหรับ copy message", "bad");
         const lang=copyBtn.getAttribute("data-lang") || "th";
         const msg=crmLineMessage(b, copyBtn.getAttribute("data-copy-line"), lang);
-        try{ await navigator.clipboard.writeText(msg); showNotice(`Copy ข้อความ LINE (${lang.toUpperCase()}) แล้ว`); }
-        catch(_){ showNotice(msg, "warn"); }
+        await copyWithFeedback(copyBtn,msg,`คัดลอกข้อความ LINE (${lang.toUpperCase()}) แล้ว`,`คัดลอกข้อความ LINE (${lang.toUpperCase()})`);
         return;
       }
       const promoBtn=ev.target.closest("[data-copy-promo]");
@@ -4364,7 +4430,7 @@
         if(!b) return showNotice("กรุณาเลือก Booking ก่อนสร้างโฟลเดอร์ Drive", "warn");
         createDriveFolderBtn.disabled=true;
         try{
-          const res=await api("createBookingDriveFolder", { row_number: b.row_number, booking_id: b.booking_id });
+          const res=await api("createBookingDriveFolder", bookingMutationIdentity(b, b.row_number));
           const link=String(res && res.drive_link || "").trim();
           if(link && form.elements.drive_link){
             form.elements.drive_link.value=link;
@@ -4673,6 +4739,10 @@
       if(bulkPriceSave) bulkPriceSave.addEventListener("click",async()=>{
         const eventId=String(overrideForm.elements.event_id && overrideForm.elements.event_id.value || "").trim();
         if(!eventId) return showNotice("กรุณาเลือกงานก่อน","warn");
+        const priceEditor=$("#bulkEventPriceOverrides");
+        if(!priceEditor||priceEditor.dataset.eventId!==eventId){
+          return showNotice("ตารางราคาไม่ตรงกับงานที่เลือก กรุณาเลือกงานอีกครั้ง","warn");
+        }
         const changes=collectEventBulkPriceChanges();
         if(!changes.length) return showNotice("ยังไม่มีราคาที่เปลี่ยน","warn");
         const event=findEventById(eventId);
@@ -4907,6 +4977,7 @@
           const selected=findBookingByRow(payload.row_number);
           if(!selected) throw new Error("ไม่พบ Booking ล่าสุด กรุณา Refresh แล้วเลือกใหม่");
           Object.assign(payload,bookingMutationIdentity(selected,payload.row_number));
+          if(payload.booking_id) delete payload.row_number;
           const res=await api("updateBooking", payload);
           markFormClean(ev.target);
           await refresh({waitForActive:true});
@@ -5167,4 +5238,5 @@
     }
     $("#loginBtn").click();
   }
+  window.KK_ADMIN_BOOTSTRAPPED=true;
 })();
