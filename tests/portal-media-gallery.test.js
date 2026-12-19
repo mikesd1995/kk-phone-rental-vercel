@@ -284,6 +284,13 @@ test('Portal Media Gallery UI, CSP headers, and Windows FFmpeg transcoder script
   assert.match(csp, /https:\/\/\*\.googleusercontent\.com/);
   assert.match(csp, /frame-ancestors 'none'/);
 
+  // vercel.json schema hygiene: /api/portal/media in headers (not rewrites) and every rewrite has source+destination only
+  assert.ok(vercel.headers.some(h => h.source === '/api/portal/media'));
+  for (const rw of vercel.rewrites || []) {
+    assert.ok(rw.source && rw.destination, `Invalid rewrite entry: ${JSON.stringify(rw)}`);
+    assert.equal('headers' in rw, false, `Rewrite entry must not contain headers: ${rw.source}`);
+  }
+
   // PowerShell transcoder contract
   assert.match(ps1, /\[string\]\$WatchDir/);
   assert.match(ps1, /ffprobe/i);
