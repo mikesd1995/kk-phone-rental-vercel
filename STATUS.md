@@ -6,6 +6,7 @@ Read before starting; overwrite stale lines at end of every task (keep `< 50` li
 
 | Task | Owner | Branch/PR | Status | Weighted % | Next Step |
 | :--- | :--- | :--- | :--- | :---: | :--- |
+| Agents OS Phase 1 (Blueprint, State Bus SQL, Copilot, Kill-Switch, Watchdog + Live Wiring) | Owner + Antigravity | `feat/agents-os-phase1-20261219` | `IN_PROGRESS` | 95% | Merge PR -> apply `supabase/migrations/20261219_agents_os_core.sql` -> verify `/api/kk-agents-os/health` + `/os` `/ask` `/watchdog` in Telegram |
 | Persistent Admin PIN Rate Store (`supabase` RPC `kk_admin_pin_attempt_v1`) | Owner + Antigravity | Phase 2 Wave 1 | `WAITING_FOR_OWNER` | 85% | Owner applies `supabase/kk_admin_pin_rate_limit_v1.sql` + `catalog_verify`, then enables `KK_ADMIN_PIN_RATE_STORE=supabase` in Vercel |
 | Growth Queue Fencing (`CDX-08` Postgres fencing SQL + runtime) | Owner + Codex | `codex/CDX-08-growth-fence-907` | `WAITING_FOR_OWNER` | 70% | Review & approve `supabase/kk_growth_fencing_v1.sql`; Codex rebases/opens PR |
 | Google Login Enablement (`AG-06` / `CDX-03`, Optional) | Owner + Codex | `codex/CDX-03-protected-google` | `WAITING_FOR_OWNER` | 45% | Owner creates Google OAuth Client ID & approves `supabase/kk_customer_google_link_v2.sql` (booking/Drive fencing commits ready to isolate) |

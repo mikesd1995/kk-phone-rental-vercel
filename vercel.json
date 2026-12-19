@@ -553,6 +553,18 @@
       "destination": "/api/kk-telegram-growth?mode=x_callback"
     },
     {
+      "source": "/api/kk-agents-os",
+      "destination": "/api/kk-telegram-growth?mode=agents_os"
+    },
+    {
+      "source": "/api/kk-agents-os/health",
+      "destination": "/api/kk-telegram-growth?mode=agents_os_health"
+    },
+    {
+      "source": "/api/kk-agents-os/watchdog",
+      "destination": "/api/kk-telegram-growth?mode=agents_os_watchdog"
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/kk-data?mode=sitemap"
     },
