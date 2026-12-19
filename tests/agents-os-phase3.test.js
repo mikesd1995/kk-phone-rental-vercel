@@ -740,4 +740,12 @@ test('Phase 3 runtime wiring: /sync-kb, /ops, /assets, /finance commands + inlin
     return n;
   };
   assert.ok(countApiFiles(path.join(ROOT, 'api')) <= 11, 'Must stay within 11/12 Vercel Hobby API slots');
+
+  // Guard: .vercelignore must anchor /ops/ to root so agents/workers/ops/ is packaged into Vercel functions
+  const vercelIgnoreLines = fs.readFileSync(path.join(ROOT, '.vercelignore'), 'utf8')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'));
+  assert.ok(!vercelIgnoreLines.includes('ops/'), '.vercelignore must use /ops/ (root-anchored) so agents/workers/ops/ is not stripped');
+  assert.ok(vercelIgnoreLines.includes('/ops/'), '.vercelignore must keep root /ops/ excluded');
 });
