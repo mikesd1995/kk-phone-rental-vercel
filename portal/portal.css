@@ -956,7 +956,7 @@ html[data-theme="dark"] body {
     gap: 3px;
     padding: 4px;
     border-radius: 999px;
-    background: var(--p-surface-soft);
+    background: var(--p-soft);
     border: 1px solid var(--p-line);
     justify-self: center;
   }
@@ -1330,3 +1330,54 @@ html[data-theme="dark"] .portal-btn.primary {
   .media-grid { grid-template-columns: 1fr; }
   .media-modal { padding: 14px; border-radius: 18px; }
 }
+
+/* ==========================================================================
+   Wave 10.1 — Portal Light/Dark Contrast & Monochrome Theme Icon Polish
+   ========================================================================== */
+html[data-theme="light"] .portal-lang-switch,
+.portal-lang-switch {
+  background: #ffffff;
+  border-color: rgba(13, 15, 20, 0.13);
+}
+html[data-theme="light"] .portal-lang-btn,
+.portal-lang-btn {
+  appearance: none;
+  background: transparent;
+  color: #525866;
+  -webkit-text-fill-color: #525866;
+  transition: none;
+}
+html[data-theme="light"] .portal-lang-btn.active,
+.portal-lang-btn.active {
+  background: #0d0f14;
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
+}
+html[data-theme="dark"] .portal-lang-switch {
+  background: #101217;
+  border-color: rgba(255, 255, 255, 0.11);
+}
+html[data-theme="dark"] .portal-lang-btn {
+  background: transparent;
+  color: #a0a7b5;
+  -webkit-text-fill-color: #a0a7b5;
+}
+html[data-theme="dark"] .portal-lang-btn.active {
+  background: #f5f5f3;
+  color: #080a0d;
+  -webkit-text-fill-color: #080a0d;
+}
+.portal-icon-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+}
+.portal-icon-btn .portal-theme-sun { display: none; }
+.portal-icon-btn .portal-theme-moon { display: inline-flex; }
+html[data-theme="dark"] .portal-icon-btn .portal-theme-sun { display: inline-flex; }
+html[data-theme="dark"] .portal-icon-btn .portal-theme-moon { display: none; }

@@ -375,10 +375,9 @@
     state.theme = theme === 'dark' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', state.theme);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', state.theme === 'dark' ? '#071426' : '#f4f6f8');
+    if (meta) meta.setAttribute('content', state.theme === 'dark' ? '#07080a' : '#f6f5f1');
     const btn = $('portal-theme-toggle');
     if (btn) {
-      btn.textContent = state.theme === 'dark' ? '☀️' : '🌙';
       btn.setAttribute('aria-pressed', state.theme === 'dark' ? 'true' : 'false');
     }
   }
