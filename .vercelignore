@@ -9,9 +9,9 @@ docs/
 .github/
 .agents/
 skills/
-ops/
-make/
-cloudflare/
+/ops/
+/make/
+/cloudflare/
 STATUS.md
 DEPLOY_README.txt
 README_AUDIT.md
