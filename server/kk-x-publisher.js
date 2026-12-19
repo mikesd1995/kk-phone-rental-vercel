@@ -6,6 +6,7 @@
 const XOAuth = require('./kk-x-oauth');
 const BufferPublisher = require('./kk-buffer-publisher');
 const XTokenStore = require('./kk-x-token-store');
+const FleetSunset = require('./kk-fleet-sunset-guard');
 const { formatShortDayMonth, normalizeDateKey } = require('./kk-bangkok-date-utils');
 
 const { getSiteOrigin, getSiteHost } = require('./site-origin');
@@ -291,7 +292,8 @@ function formatOpenPackagePriceLines(event = {}, normDate = '') {
   const rawPkgs = Array.isArray(event.open_packages)
     ? event.open_packages
     : (Array.isArray(event.meta && event.meta.open_packages) ? event.meta.open_packages : []);
-  const allowX300 = !normDate || normDate < '2027-01-01';
+  const effectiveDate = normDate || event.event_date || event.event_date_text || event.event_id || '';
+  const activePkgs = FleetSunset.filterActiveFleetPackages(rawPkgs, effectiveDate);
 
   let x300Phone = null;
   let x300Lens = null;
@@ -299,7 +301,7 @@ function formatOpenPackagePriceLines(event = {}, normDate = '') {
   let x500Lens200 = null;
   let x500Lens400 = null;
 
-  for (const p of rawPkgs) {
+  for (const p of activePkgs) {
     if (!p || Number(p.available_count) <= 0 || !(Number(p.price) > 0)) continue;
     const price = Number(p.price);
     const modelHay = `${p.model_group || ''} ${p.model_display || ''} ${p.package_id || ''}`.toLowerCase();
@@ -307,7 +309,6 @@ function formatOpenPackagePriceLines(event = {}, normDate = '') {
     const hasLens = /lens|200|400|bundle|เลนส์/.test(lensHay) && !/none|^phone_only$/i.test(text(p.lens_group));
 
     if (/x\s*300/.test(modelHay)) {
-      if (!allowX300) continue; // Owner Policy: sunset vivo X300 Pro from Jan 2027 onwards
       if (hasLens) x300Lens = x300Lens === null ? price : Math.min(x300Lens, price);
       else x300Phone = x300Phone === null ? price : Math.min(x300Phone, price);
     } else if (/x\s*500/.test(modelHay)) {

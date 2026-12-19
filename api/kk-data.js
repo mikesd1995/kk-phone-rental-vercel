@@ -15,6 +15,7 @@ installRuntimeWarningTracer('kk-data');
 const privateSheets = require('../server/lib/private-google-sheets');
 const CorePrivacy = require('../server/core-sheet-private-reader.js');
 const TestTarget = require('../server/kk-line-booking-test-target');
+const FleetSunset = require('../server/kk-fleet-sunset-guard');
 // Load LINE-only dependencies only for the legacy webhook route, not public feed reads.
 
 const KK_APP_VERSION = 'v16.7.0_CRM_PRO_PHASE3_9_5_4_BOOKING_STOCK_RESERVATION_FIX';
@@ -118,6 +119,24 @@ function sanitizePublicTextValue(value) {
   return looksInternalPublicText(text)||contact.test(text) ? '' : text;
 }
 
+function applyFleetSunsetToPackageRow(row, colIndex) {
+  if (!row || !colIndex) return false;
+  const eventDate =
+    (colIndex.eventDateIndex >= 0 ? normalizePublicDate(row[colIndex.eventDateIndex]) : '') ||
+    (colIndex.eventIdIndex >= 0 ? dateFromEventId(row[colIndex.eventIdIndex]) : '');
+  if (!eventDate) return false;
+  const retired = FleetSunset.isPackageRetiredOnDate({
+    model_group: colIndex.modelGroupIndex >= 0 ? row[colIndex.modelGroupIndex] : '',
+    model_display: colIndex.modelDisplayIndex >= 0 ? row[colIndex.modelDisplayIndex] : '',
+    package_id: colIndex.packageIdIndex >= 0 ? row[colIndex.packageIdIndex] : ''
+  }, eventDate);
+  if (!retired) return false;
+  if (colIndex.statusIndex >= 0) row[colIndex.statusIndex] = 'hidden';
+  if (colIndex.availableIndex >= 0) row[colIndex.availableIndex] = '0';
+  if (colIndex.rawAvailableIndex >= 0) row[colIndex.rawAvailableIndex] = '0';
+  return true;
+}
+
 function sanitizePublicCsv(sheet, text) {
   const rows = parseCsvRows(text);
   if (!rows.length) return {text:'',dropped:0,redacted:0,invalid:true};
@@ -155,9 +174,21 @@ function sanitizePublicCsv(sheet, text) {
           Number.isFinite(sort);
       })
     : identityRows;
+  const pkgSunsetCols = sheet === '09_Web_Packages' ? {
+    packageIdIndex: idx('package_id'),
+    eventIdIndex: idx('event_id'),
+    eventDateIndex: idx('event_date_text'),
+    modelGroupIndex: idx('model_group'),
+    modelDisplayIndex: idx('model_display'),
+    statusIndex: idx('package_status'),
+    availableIndex: idx('available_count'),
+    rawAvailableIndex: idx('raw_available_count')
+  } : null;
+
   let redacted = 0;
   const cleaned = kept.map(row => {
     const next = row.slice();
+    if (pkgSunsetCols) applyFleetSunsetToPackageRow(next, pkgSunsetCols);
     for (const i of publicTextIndexes) {
       const before = String(next[i] == null ? '' : next[i]);
       const after = sanitizePublicTextValue(before);
@@ -242,10 +273,21 @@ function projectPublicFeedSinglePass(sheet, rawText, options = {}) {
 
   const statusIndex = sheet === '09_Web_Packages' ? idx('package_status') : -1;
   const availableIndex = sheet === '09_Web_Packages' ? idx('available_count') : -1;
+  const rawAvailableIndex = sheet === '09_Web_Packages' ? idx('raw_available_count') : -1;
   const priceIndex = sheet === '09_Web_Packages' ? idx('price') : -1;
   const sortIndex = sheet === '09_Web_Packages' ? idx('sort_order') : -1;
   const eventIdIndex = idx('event_id');
   const eventDateIndex = idx('event_date_text');
+  const pkgSunsetCols = sheet === '09_Web_Packages' ? {
+    packageIdIndex: idx('package_id'),
+    eventIdIndex,
+    eventDateIndex,
+    modelGroupIndex: idx('model_group'),
+    modelDisplayIndex: idx('model_display'),
+    statusIndex,
+    availableIndex,
+    rawAvailableIndex
+  } : null;
   const today = options.showPast ? '' : bangkokTodayISO(options.now);
 
   const body = rows.slice(1);
@@ -284,6 +326,7 @@ function projectPublicFeedSinglePass(sheet, rawText, options = {}) {
       }
     }
     const next = row.slice();
+    if (pkgSunsetCols) applyFleetSunsetToPackageRow(next, pkgSunsetCols);
     for (let k = 0; k < publicTextIndexes.length; k++) {
       const col = publicTextIndexes[k];
       const before = String(next[col] == null ? '' : next[col]);
@@ -968,6 +1011,7 @@ module.exports._test = {
   looksInternalPublicText,
   sanitizePublicTextValue,
   sanitizePublicCsv,
+  projectPublicFeedSinglePass,
   filterPastPublicCsv,
   bangkokTodayISO,
   normalizePublicDate,
