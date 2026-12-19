@@ -13,6 +13,7 @@ const AGENT_NAME = 'watchdog-sre';
 const DEPARTMENT = 'sre';
 const DEFAULT_GRACE_MULTIPLIER = 2;
 const DEFAULT_HEALTH_TIMEOUT_MS = 8000;
+const NON_ALERT_SHEET_STATUSES = Object.freeze(new Set(['OK', 'PASS', 'INFO', 'HEALTHY', 'SKIPPED']));
 
 function text(value) {
   return String(value == null ? '' : value).trim();
@@ -159,7 +160,7 @@ function createWatchdogWorker({
         const rows = await sheetsReader.readAdminHealthCheck();
         for (const r of rows) {
           const st = text(r.Status).toUpperCase();
-          if (st && st !== 'OK' && st !== 'PASS') {
+          if (st && !NON_ALERT_SHEET_STATUSES.has(st)) {
             sheetIssues.push({
               check: text(r.Check),
               count: text(r.Count),
