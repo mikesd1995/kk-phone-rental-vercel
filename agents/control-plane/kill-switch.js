@@ -1,0 +1,313 @@
+'use strict';
+
+// CEO Control Commands & Kill-Switch for KK Phone Rental Agents OS.
+// Strictly authorized by KK_TELEGRAM_OWNER_ID only (fail-closed if unset).
+// Commands: /status, /pause <agent|all>, /resume <agent|all>, /retry <job_id>, /cost [today|month]
+
+const crypto = require('node:crypto');
+const { isUuid } = require('../shared/supabase-client');
+const { escapeHtml } = require('../shared/telegram-client');
+
+const KNOWN_COMMANDS = Object.freeze(new Set(['/status', '/os', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog']));
+
+function text(value) {
+  return String(value == null ? '' : value).trim();
+}
+
+function timingSafeEqualStr(a, b) {
+  const bufA = Buffer.from(String(a), 'utf8');
+  const bufB = Buffer.from(String(b), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function resolveOwnerId(env = process.env) {
+  const explicit = text(env.KK_TELEGRAM_OWNER_ID);
+  if (/^\d+$/.test(explicit)) return explicit;
+  // Fallback to existing production owner DM chat ID (positive numeric Telegram user ID only).
+  const fallback = text(env.KK_OWNER_TELEGRAM_CHAT_ID);
+  if (/^\d+$/.test(fallback)) return fallback;
+  return '';
+}
+
+function isOwnerUser(userId, env = process.env) {
+  const expected = resolveOwnerId(env);
+  const actual = text(userId);
+  if (!expected || !actual) return false;
+  if (!/^\d+$/.test(actual)) return false;
+  return timingSafeEqualStr(expected, actual);
+}
+
+function parseCommand(rawText) {
+  const trimmed = text(rawText);
+  if (!trimmed.startsWith('/')) return null;
+  const parts = trimmed.split(/\s+/);
+  const head = parts[0].split('@')[0].toLowerCase();
+  if (!KNOWN_COMMANDS.has(head)) return null;
+  return {
+    command: head,
+    args: parts.slice(1)
+  };
+}
+
+function formatAgentState(hb) {
+  if (!hb) return 'UNKNOWN';
+  if (hb.circuit_state === 'OPEN') return 'CIRCUIT_OPEN';
+  if (hb.is_paused) return 'PAUSED';
+  if (!hb.last_run_at) return 'IDLE';
+  return 'ACTIVE';
+}
+
+function createKillSwitch({ supabase, healthCheck = null, runWatchdog = null, env = process.env, now = () => new Date() } = {}) {
+  if (!supabase) throw new Error('createKillSwitch requires a supabase client');
+
+  async function handleCommand({ userId, rawText } = {}) {
+    const parsed = parseCommand(rawText);
+    if (!parsed) {
+      return { handled: false, authorized: false, status: 'NOT_A_COMMAND' };
+    }
+
+    if (!isOwnerUser(userId, env)) {
+      try {
+        await supabase.appendAuditLog({
+          agentName: 'kill-switch',
+          action: 'unauthorized_command_blocked',
+          metadata: { command: parsed.command, user_id: text(userId) || 'unknown' }
+        });
+      } catch (_) {
+        // Best-effort audit; never leak errors or bypass denial.
+      }
+      return {
+        handled: true,
+        authorized: false,
+        status: 'FORBIDDEN',
+        replyText: 'Unauthorized: CEO control commands require KK_TELEGRAM_OWNER_ID.'
+      };
+    }
+
+    const { command, args } = parsed;
+    const ownerId = text(userId);
+
+    if (command === '/status' || command === '/os' || command === '/agents') {
+      const [heartbeats, pendingApprovals, health] = await Promise.all([
+        supabase.listHeartbeats(),
+        supabase.listPendingApprovals({ limit: 100 }),
+        typeof healthCheck === 'function'
+          ? healthCheck().catch(err => ({ ok: false, error: text(err && err.message) }))
+          : Promise.resolve(null)
+      ]);
+
+      const lines = ['<b>KK Agents OS — Live Status</b>'];
+      if (health) {
+        lines.push(`Health: <b>${health.ok ? 'OK' : 'DEGRADED'}</b>${health.error ? ` (${escapeHtml(health.error)})` : ''}`);
+      }
+      lines.push(`Pending Approvals: <b>${pendingApprovals.length}</b>`);
+      lines.push('');
+
+      if (!heartbeats.length) {
+        lines.push('<i>No agents registered in agent_heartbeats yet.</i>');
+      } else {
+        for (const hb of heartbeats) {
+          const state = formatAgentState(hb);
+          const fails = Number(hb.consecutive_failures) || 0;
+          lines.push(
+            `• <code>${escapeHtml(hb.agent_name)}</code> [${escapeHtml(hb.department)}] — <b>${state}</b>` +
+            (fails > 0 ? ` (fails: ${fails})` : '')
+          );
+        }
+      }
+
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: { heartbeats, pendingApprovalsCount: pendingApprovals.length, health },
+        replyText: lines.join('\n')
+      };
+    }
+
+    if (command === '/pause') {
+      const target = text(args[0]).toLowerCase();
+      if (!target) {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'USAGE_ERROR',
+          command,
+          replyText: 'Usage: <code>/pause &lt;agent_name|all&gt;</code>'
+        };
+      }
+      const updated = await supabase.setAgentPaused(target, true, { resetCircuit: false });
+      await supabase.appendAuditLog({
+        agentName: 'kill-switch',
+        action: 'agent_paused',
+        metadata: { target, count: updated.length, by: ownerId }
+      });
+      if (!updated.length) {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'NOT_FOUND',
+          command,
+          replyText: `No agent found matching <code>${escapeHtml(target)}</code>.`
+        };
+      }
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: { target, updated },
+        replyText: `Paused <b>${updated.length}</b> agent(s): <code>${escapeHtml(target)}</code>.`
+      };
+    }
+
+    if (command === '/resume') {
+      const target = text(args[0]).toLowerCase();
+      if (!target) {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'USAGE_ERROR',
+          command,
+          replyText: 'Usage: <code>/resume &lt;agent_name|all&gt;</code>'
+        };
+      }
+      const updated = await supabase.setAgentPaused(target, false, { resetCircuit: true });
+      await supabase.appendAuditLog({
+        agentName: 'kill-switch',
+        action: 'agent_resumed',
+        metadata: { target, count: updated.length, by: ownerId }
+      });
+      if (!updated.length) {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'NOT_FOUND',
+          command,
+          replyText: `No agent found matching <code>${escapeHtml(target)}</code>.`
+        };
+      }
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: { target, updated },
+        replyText: `Resumed <b>${updated.length}</b> agent(s) &amp; reset circuit breaker: <code>${escapeHtml(target)}</code>.`
+      };
+    }
+
+    if (command === '/retry') {
+      const jobId = text(args[0]);
+      if (!jobId || !isUuid(jobId)) {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'USAGE_ERROR',
+          command,
+          replyText: 'Usage: <code>/retry &lt;job_uuid&gt;</code>'
+        };
+      }
+      try {
+        const retried = await supabase.retryJob(jobId);
+        await supabase.appendAuditLog({
+          agentName: 'kill-switch',
+          jobId: retried.id,
+          action: 'job_retried',
+          metadata: { next_status: retried.status, by: ownerId }
+        });
+        return {
+          handled: true,
+          authorized: true,
+          status: 'OK',
+          command,
+          data: { job: retried },
+          replyText: `Job <code>${escapeHtml(retried.id)}</code> moved back to <b>${escapeHtml(retried.status)}</b> (retry_count = 0).`
+        };
+      } catch (err) {
+        return {
+          handled: true,
+          authorized: true,
+          status: err && err.code ? err.code : 'RETRY_ERROR',
+          command,
+          replyText: `Could not retry job: ${escapeHtml(err && err.message ? err.message : String(err))}`
+        };
+      }
+    }
+
+    if (command === '/cost') {
+      const period = text(args[0]).toLowerCase() === 'month' ? 'month' : 'today';
+      const summary = await supabase.getSpendSummary({ period, now: now() });
+      const lines = [
+        `<b>KK Agents OS — Token Spend (${escapeHtml(period)})</b>`,
+        `Total: <b>$${summary.total_cost_usd.toFixed(4)}</b> (${summary.total_calls} calls · ${summary.total_tokens_in} in / ${summary.total_tokens_out} out)`
+      ];
+      if (!summary.by_agent.length) {
+        lines.push('<i>No logged LLM/agent activity in this period.</i>');
+      } else {
+        lines.push('');
+        for (const item of summary.by_agent.slice(0, 15)) {
+          lines.push(
+            `• <code>${escapeHtml(item.agent_name)}</code>: <b>$${item.cost_usd.toFixed(4)}</b> (${item.calls} calls)`
+          );
+        }
+      }
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: summary,
+        replyText: lines.join('\n')
+      };
+    }
+
+    if (command === '/watchdog') {
+      if (typeof runWatchdog !== 'function') {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'WATCHDOG_NOT_ATTACHED',
+          command,
+          replyText: 'Watchdog worker is not attached.'
+        };
+      }
+      const res = await runWatchdog();
+      const d = res && res.result ? res.result : {};
+      const lines = [
+        `<b>Watchdog SRE On-Demand Check</b>`,
+        `Overall: <b>${d.healthy ? 'HEALTHY' : 'ALERT'}</b>`,
+        `Health endpoint: <b>${d.health && d.health.ok ? 'OK' : 'DEGRADED'}</b>`,
+        `Stale agents: <b>${Array.isArray(d.staleAgents) ? d.staleAgents.length : 0}</b>`,
+        `Open circuits: <b>${Array.isArray(d.openCircuits) ? d.openCircuits.length : 0}</b>`
+      ];
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: d,
+        replyText: lines.join('\n')
+      };
+    }
+
+    return { handled: false, authorized: true, status: 'UNHANDLED' };
+  }
+
+  return {
+    isOwnerUser: (uid) => isOwnerUser(uid, env),
+    parseCommand,
+    handleCommand
+  };
+}
+
+module.exports = {
+  KNOWN_COMMANDS,
+  resolveOwnerId,
+  isOwnerUser,
+  parseCommand,
+  formatAgentState,
+  createKillSwitch
+};
