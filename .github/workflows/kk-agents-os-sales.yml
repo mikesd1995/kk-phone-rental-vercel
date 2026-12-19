@@ -1,0 +1,70 @@
+name: KK Agents OS Sales & CS Suite (Phase 4)
+
+on:
+  schedule:
+    # 10:00 ICT (03:00 UTC) — Daily Booking Onboarding & Post-4K-Drive After-Sales (Shadow-safe by default)
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'Task to run (all, onboarding, after_sales)'
+        required: false
+        default: 'all'
+      dry_run:
+        description: 'Dry run without DB writes or customer sends'
+        required: false
+        default: 'true'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: kk-agents-os-sales
+  cancel-in-progress: false
+
+jobs:
+  sales-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Request GitHub OIDC token and trigger Production Agents OS Phase 4
+        shell: bash
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TASK: ${{ github.event.inputs.task }}
+          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          OIDC_TOKEN="$(curl -fsSL \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=kk-agents-os" \
+            | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(!d.value) process.exit(1); process.stdout.write(d.value);")"
+
+          PAYLOAD="$(node -e "
+            const task = String(process.env.INPUT_TASK || 'all').trim() || 'all';
+            const dryRun = String(process.env.INPUT_DRY_RUN || 'false').toLowerCase() === 'true';
+            process.stdout.write(JSON.stringify({
+              run_id: process.env.RUN_ID,
+              event_name: process.env.EVENT_NAME,
+              task,
+              dry_run: dryRun
+            }));
+          ")"
+
+          HTTP_CODE="$(curl -sS -o sales_result.json -w '%{http_code}' \
+            -X POST \
+            -H "Authorization: Bearer ${OIDC_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "${PAYLOAD}" \
+            "https://kk-phone-rental.vercel.app/api/kk-agents-os/sales")"
+
+          echo "HTTP_CODE=${HTTP_CODE}"
+          cat sales_result.json
+          echo ""
+          if [ "${HTTP_CODE}" != "200" ]; then
+            exit 1
+          fi

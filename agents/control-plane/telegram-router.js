@@ -144,7 +144,8 @@ function createTelegramRouter({
         ops: '/ops dry',
         assets: '/assets dry',
         finance: '/finance dry',
-        sync_kb: '/sync-kb'
+        sync_kb: '/sync-kb',
+        sales: '/sales dry'
       };
       if (cmdMap[action]) {
         await telegram.answerCallbackQuery(cbId, { text: 'กำลังดำเนินการ...' });

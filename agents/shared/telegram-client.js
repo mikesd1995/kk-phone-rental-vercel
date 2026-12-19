@@ -100,7 +100,10 @@ function buildOsControlKeyboard() {
         { text: '📚 Sync คู่มือ/แพ็กเกจ', callback_data: 'os:sync_kb' }
       ],
       [
-        { text: '📅 สรุปคิวเช่า 7 วัน', callback_data: 'os:ask_week' },
+        { text: '💬 ตรวจ Sales/CS', callback_data: 'os:sales' },
+        { text: '📅 สรุปคิวเช่า 7 วัน', callback_data: 'os:ask_week' }
+      ],
+      [
         { text: '📊 ภาพรวมร้านวันนี้', callback_data: 'os:ask_overview' }
       ]
     ]

@@ -1,10 +1,11 @@
 'use strict';
 
-// Unified production runtime assembly for KK Phone Rental Agents OS (Phases 1–3).
+// Unified production runtime assembly for KK Phone Rental Agents OS (Phases 1–4).
 // Bridges existing Vercel serverless infrastructure (0 extra Hobby API slots) to:
 //   - Command & SRE: chief-of-staff, manager-qc, knowledge-librarian, watchdog-sre, kill-switch, telegram-router
 //   - Growth (Phase 2): event-radar, marketing-strategist, image-compositor, x-copywriter, x-publisher
 //   - Ops & Finance (Phase 3): ops-logistics, asset-maintenance, finance-recon (strictly read-only on sheets)
+//   - Sales & CS (Phase 4): sales-inquiry, booking-onboarding, after-sales-review (shadow-first, zero-leak)
 
 const { createSupabaseClient, resolveConfig: resolveSupabaseConfig } = require('../shared/supabase-client');
 const { createTelegramClient, TOPIC_ENV_MAP, resolveTopicId } = require('../shared/telegram-client');
@@ -18,11 +19,14 @@ const { createWatchdogWorker } = require('../workers/sre/watchdog');
 const { createGrowthPipeline } = require('../workers/growth/pipeline');
 const { isModularXWorkersEnabled } = require('../workers/growth/x-publisher');
 const { createOpsPipeline } = require('../workers/ops/pipeline');
+const { createSalesPipeline } = require('../workers/sales/pipeline');
+const { isLiveSalesAgentsEnabled } = require('../workers/sales/line-cs-agent');
 
 const DM_AGENTS_OS_COMMANDS = Object.freeze(new Set([
   '/os', '/osmenu', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog', '/watch',
   '/ask', '/growth', '/groth', '/growht', '/grow', '/approvals', '/approval',
-  '/sync-kb', '/synckb', '/kb', '/ops', '/assets', '/asset', '/finance', '/fin', '/recon'
+  '/sync-kb', '/synckb', '/kb', '/ops', '/assets', '/asset', '/finance', '/fin', '/recon',
+  '/sales', '/cs', '/onboarding', '/aftersales'
 ]));
 
 function text(value) {
@@ -120,6 +124,18 @@ function createAgentsOsRuntime(options = {}) {
     env
   });
 
+  const salesSheetsReader = options.salesSheetsReader || createSheetsReader({ role: 'sales', env });
+  const salesPipeline = options.salesPipeline || createSalesPipeline({
+    supabase,
+    telegram,
+    workerRunner,
+    salesSheetsReader,
+    opsSheetsReader,
+    knowledgeSync: opsPipeline.knowledgeSync,
+    sendLineMessageFn: options.sendLineMessageFn,
+    env
+  });
+
   const killSwitch = createKillSwitch({
     supabase,
     healthCheck,
@@ -129,6 +145,8 @@ function createAgentsOsRuntime(options = {}) {
     runBookingOps: (opts) => opsPipeline.bookingOps.run(opts),
     runAssetMaintenance: (opts) => opsPipeline.assetMaintenance.run(opts),
     runFinanceRecon: (opts) => opsPipeline.financeRecon.run(opts),
+    runSalesPipeline: (opts) => salesPipeline.run(opts),
+    runSalesInquiry: (opts) => salesPipeline.salesInquiry.run(opts),
     env
   });
 
@@ -173,7 +191,7 @@ function createAgentsOsRuntime(options = {}) {
     return {
       ok: Boolean(supaCfg.configured && telegram.isConfigured() && resolveOwnerId(env) && stateBusReady),
       service: 'kk-agents-os',
-      phase: 3,
+      phase: 4,
       checks: {
         supabaseConfigured: supaCfg.configured,
         stateBusMigrationApplied: stateBusReady,
@@ -184,6 +202,7 @@ function createAgentsOsRuntime(options = {}) {
         warRoomChatConfigured: Boolean(text(env.KK_TELEGRAM_WAR_ROOM_CHAT_ID)),
         webhookSecretConfigured: Boolean(text(env.KK_TELEGRAM_WEBHOOK_SECRET)),
         modularXWorkersEnabled: isModularXWorkersEnabled(env),
+        liveSalesAgentsEnabled: isLiveSalesAgentsEnabled(env),
         llmProviders: llmRouter.availableProviders(),
         topicsConfigured
       }
@@ -197,14 +216,19 @@ function createAgentsOsRuntime(options = {}) {
     sheetsReader,
     growthSheetsReader,
     opsSheetsReader,
+    salesSheetsReader,
     workerRunner,
     watchdog,
     growthPipeline,
     opsPipeline,
+    salesPipeline,
     knowledgeSync: opsPipeline.knowledgeSync,
     bookingOps: opsPipeline.bookingOps,
     assetMaintenance: opsPipeline.assetMaintenance,
     financeRecon: opsPipeline.financeRecon,
+    salesInquiry: salesPipeline.salesInquiry,
+    bookingOnboarding: salesPipeline.onboarding,
+    afterSalesReview: salesPipeline.afterSales,
     killSwitch,
     copilotAgent,
     telegramRouter,
