@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const { isUuid } = require('../shared/supabase-client');
 const { escapeHtml } = require('../shared/telegram-client');
 
-const KNOWN_COMMANDS = Object.freeze(new Set(['/status', '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog']));
+const KNOWN_COMMANDS = Object.freeze(new Set(['/status', '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog', '/growth', '/approvals']));
 
 function text(value) {
   return String(value == null ? '' : value).trim();
@@ -58,7 +58,7 @@ function formatAgentState(hb) {
   return 'ACTIVE';
 }
 
-function createKillSwitch({ supabase, healthCheck = null, runWatchdog = null, env = process.env, now = () => new Date() } = {}) {
+function createKillSwitch({ supabase, healthCheck = null, runWatchdog = null, runGrowthPipeline = null, env = process.env, now = () => new Date() } = {}) {
   if (!supabase) throw new Error('createKillSwitch requires a supabase client');
 
   async function handleCommand({ userId, rawText } = {}) {
@@ -289,6 +289,59 @@ function createKillSwitch({ supabase, healthCheck = null, runWatchdog = null, en
         status: 'OK',
         command,
         data: d,
+        replyText: lines.join('\n')
+      };
+    }
+
+    if (command === '/approvals') {
+      const pending = await supabase.listPendingApprovals({ limit: 20 });
+      const lines = [`<b>KK Agents OS — Pending Approvals (${pending.length})</b>`];
+      if (!pending.length) {
+        lines.push('<i>No pending approvals right now.</i>');
+      } else {
+        for (const a of pending) {
+          lines.push(`• <code>${escapeHtml(a.id)}</code> [${escapeHtml(a.approval_tier)}] — ${escapeHtml(a.summary)}`);
+        }
+      }
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: { pending },
+        replyText: lines.join('\n')
+      };
+    }
+
+    if (command === '/growth') {
+      if (typeof runGrowthPipeline !== 'function') {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'GROWTH_NOT_ATTACHED',
+          command,
+          replyText: 'Growth pipeline is not attached.'
+        };
+      }
+      const modeArg = text(args[0]).toLowerCase();
+      const dryRun = modeArg === 'dry' || modeArg === 'dry-run' || modeArg === 'dryrun';
+      const out = await runGrowthPipeline({ maxJobs: 2, dryRun, useLlm: false, includePublish: true });
+      const st = (out && out.stages) || {};
+      const lines = [
+        `<b>KK Growth Pipeline ${dryRun ? '(Dry Run)' : '(Live Approval Queue)'}</b>`,
+        `• Event Radar: <b>${st.eventRadar ? st.eventRadar.qualifiedLeads || 0 : 0}</b> leads (${st.eventRadar ? st.eventRadar.inserted || 0 : 0} new)`,
+        `• Strategist Briefed: <b>${st.marketingStrategist ? st.marketingStrategist.processed || 0 : 0}</b>`,
+        `• Design Composited: <b>${st.imageCompositor ? st.imageCompositor.processed || 0 : 0}</b>`,
+        `• X Copywriter Drafts: <b>${st.xCopywriter ? st.xCopywriter.processed || 0 : 0}</b>`,
+        `• Manager QC: <b>${st.managerQc ? st.managerQc.passed || 0 : 0}</b> passed / <b>${st.managerQc ? st.managerQc.failed || 0 : 0}</b> failed`,
+        `• X Publisher: <b>${st.xPublisher ? st.xPublisher.published || 0 : 0}</b> published (${out && out.modularPublishEnabled ? 'ACTIVE' : 'SHADOW MODE'})`
+      ];
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: out,
         replyText: lines.join('\n')
       };
     }
