@@ -16,7 +16,7 @@ const PromoCard = require('./kk-promo-card-renderer');
 const AlertHub = require('./kk-agent-alert-hub');
 const { bangkokDateKey, formatDateDisplay } = require('./kk-bangkok-date-utils');
 
-const CONTRACT_VERSION = 'KK_ADMIN_GROWTH_STUDIO_V1';
+const CONTRACT_VERSION = 'KK_ADMIN_GROWTH_STUDIO_V2';
 const X_WEIGHTED_CHAR_LIMIT = 1024;
 const X_WEEKLY_CALENDAR_CHAR_LIMIT = 280;
 
@@ -27,7 +27,6 @@ function captionLimitForItem(item) {
 const ALLOWED_KINDS = new Set(['promo_x', 'scan_event']);
 const ALLOWED_STATUSES = new Set(['pending', 'scheduled', 'published', 'skipped', 'failed']);
 const ALLOWED_TEMPLATES = new Set(['canva', 'editorial']);
-const STALE_LOCK_MS = 5 * 60 * 1000;
 const MIN_SCHEDULE_LEAD_MS = 60 * 1000;
 const MAX_SCHEDULE_HORIZON_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -54,12 +53,16 @@ function safeVariant(v) {
   return ((Math.trunc(n) % 4) + 4) % 4;
 }
 
-function isItemActivelyLocked(item, nowMs = Date.now()) {
-  if (item && item.meta && item.meta.buffer_reconciliation_required === true) return true;
-  if (!item || !item.meta || !text(item.meta.executing_lock)) return false;
-  const lockedAtMs = Date.parse(text(item.meta.executing_locked_at));
-  if (!Number.isFinite(lockedAtMs)) return true;
-  return (nowMs - lockedAtMs) <= STALE_LOCK_MS;
+function isItemActivelyLocked(item) {
+  return GrowthStore.isHeld(item);
+}
+
+function checkReview(payload, existing) {
+  const revision = GrowthStore.reviewRevision(existing);
+  if (!revision || revision !== payload.expected_revision) {
+    return errResult(409, 'REVIEW_REVISION_REQUIRED', 'ข้อมูลอาจเปลี่ยนแล้ว กรุณาเปิดรายการล่าสุดและตรวจสอบใหม่');
+  }
+  return null;
 }
 
 function withMetaPatch(existingMeta, auditEvent, patch = {}, auditDetail = {}) {
@@ -101,6 +104,8 @@ function sanitizeQueueItem(row, nowMs = Date.now()) {
   const locked = isItemActivelyLocked(row, nowMs);
   const caption = String(row.caption_text || '');
   const weightedLength = XPublisher.estimateXWeightedLength(caption);
+  const charLimit = captionLimitForItem(row);
+  const validCaption = Boolean(caption.trim()) && weightedLength <= charLimit;
   const auditTrail = Array.isArray(meta.audit_trail)
     ? meta.audit_trail.slice(-15).map(entry => ({
         at: text(entry && entry.at),
@@ -135,6 +140,7 @@ function sanitizeQueueItem(row, nowMs = Date.now()) {
     error_message: text(row.error_message) || null,
     created_at: text(row.created_at) || null,
     updated_at: text(row.updated_at) || null,
+    review_revision: GrowthStore.reviewRevision(row),
     card_type: text(meta.card_type) || (kind === 'promo_x' ? 'promo_event' : 'scan_candidate'),
     template_style: safeTemplate(meta.template_style),
     lifecycle_state: text(meta.lifecycle_state) || status.toUpperCase(),
@@ -147,9 +153,9 @@ function sanitizeQueueItem(row, nowMs = Date.now()) {
     days_away: Number.isFinite(Number(meta.days_away)) ? Number(meta.days_away) : null,
     card_preview_url: isWeekly ? '' : buildCardPreviewUrl(row),
     is_locked: locked,
-    can_edit: !locked && kind === 'promo_x' && !isPricing && status !== 'published',
-    can_schedule: !locked && kind === 'promo_x' && !isPricing && ['pending', 'scheduled', 'failed'].includes(status),
-    can_approve_publish: !locked && kind === 'promo_x' && !isPricing && ['pending', 'scheduled'].includes(status),
+    can_edit: !locked && kind === 'promo_x' && !isPricing && ['pending', 'scheduled'].includes(status),
+    can_schedule: validCaption && !locked && kind === 'promo_x' && !isPricing && ['pending', 'scheduled'].includes(status),
+    can_approve_publish: validCaption && !locked && kind === 'promo_x' && !isPricing && ['pending', 'scheduled'].includes(status),
     can_reject: !locked && status !== 'published' && status !== 'skipped',
     can_retry: !locked && ['failed', 'skipped'].includes(status),
     audit_trail: auditTrail
@@ -222,8 +228,10 @@ function errResult(httpStatus, errorCode, error, extra = {}) {
 async function readPauseStateFailClosed(store) {
   try {
     const state = await store.getPauseState();
+    if (typeof state?.paused !== 'boolean' || state.uncertain) throw new Error('PAUSE_INVALID');
     return {
-      paused: Boolean(state && state.paused === true),
+      paused: state.paused,
+      revision: text(state.revision) || null,
       updated_at: text(state && state.updated_at) || null,
       actor: text(state && state.actor) || null,
       reason: text(state && state.reason) || null,
@@ -236,33 +244,28 @@ async function readPauseStateFailClosed(store) {
       actor: 'system',
       reason: 'PAUSE_STATE_UNREADABLE',
       uncertain: true,
-      error: text(err && err.message).slice(0, 160)
+      error: 'PAUSE_STATE_UNREADABLE'
     };
   }
 }
 
 async function claimExecution(store, item, allowedStatuses, lifecycleState) {
-  if (item && item.meta && item.meta.buffer_reconciliation_required === true) return null;
-  if (store && typeof store.claimForExecution === 'function') {
-    return store.claimForExecution(item.id, allowedStatuses, {
-      lifecycle_state: lifecycleState,
-      actor: 'admin_web_studio'
-    });
-  }
-  const allowed = Array.isArray(allowedStatuses) ? allowedStatuses : ['pending'];
-  if (!allowed.includes(text(item && item.status))) return null;
-  if (isItemActivelyLocked(item)) return null;
-  return Object.assign({}, item, {
-    meta: withMetaPatch(item.meta, 'EXECUTION_CLAIMED', {
-      executing_lock: 'fallback-lock',
-      executing_locked_at: new Date().toISOString(),
-      lifecycle_state: lifecycleState,
-      actor: 'admin_web_studio'
-    }, { actor: 'admin_web_studio' })
-  });
+  if (!item || isItemActivelyLocked(item) || typeof store?.claimForExecution !== 'function') return null;
+  return store.claimForExecution(item.id, allowedStatuses, {
+    lifecycle_state: lifecycleState, actor: 'admin_web_studio'
+  }, item);
 }
 
 async function handleAdminAction(payload = {}, options = {}) {
+  try {
+    return await handleCheckedAdminAction(payload, options);
+  } catch (err) {
+    if (err?.status === 409) return errResult(409, 'GROWTH_VERSION_CONFLICT', 'รายการเปลี่ยนแล้ว กรุณาตรวจสอบใหม่');
+    return errResult(503, 'GROWTH_READBACK_UNVERIFIED', 'ยังยืนยันผลไม่ได้ กรุณาตรวจสถานะก่อนทำรายการใหม่');
+  }
+}
+
+async function handleCheckedAdminAction(payload, options) {
   const env = options.env || process.env;
   const now = options.now instanceof Date ? options.now : new Date();
   const nowMs = now.getTime();
@@ -297,10 +300,11 @@ async function handleAdminAction(payload = {}, options = {}) {
       x_durable_tokens_stored: false,
       x_username: '',
       telegram_configured: Boolean(GrowthBot.resolveBotToken(env) && GrowthBot.resolveOwnerChatId(env)),
-      paused: false,
+      paused: true,
+      pause_revision: null,
       pause_reason: null,
       pause_updated_at: null,
-      pause_uncertain: false
+      pause_uncertain: true
     };
 
     let allRows = [];
@@ -314,6 +318,7 @@ async function handleAdminAction(payload = {}, options = {}) {
         allRows = Array.isArray(rows) ? rows : [];
         statusObj.supabase_reachable = true;
         statusObj.paused = pauseState.paused;
+        statusObj.pause_revision = pauseState.revision;
         statusObj.pause_reason = pauseState.reason;
         statusObj.pause_updated_at = pauseState.updated_at;
         statusObj.pause_uncertain = Boolean(pauseState.uncertain);
@@ -322,8 +327,7 @@ async function handleAdminAction(payload = {}, options = {}) {
         statusObj.pause_uncertain = true;
         statusObj.pause_reason = 'QUEUE_READ_FAILED';
         queueError = {
-          code: text(err && err.code) || 'QUEUE_READ_FAILED',
-          message: text(err && err.message).slice(0, 180)
+          code: 'QUEUE_READ_FAILED', message: 'อ่านสถานะคิวไม่ได้'
         };
       }
       try {
@@ -344,8 +348,7 @@ async function handleAdminAction(payload = {}, options = {}) {
         events = list.map(sanitizeEventCandidate).filter(Boolean).slice(0, 80);
       } catch (err) {
         eventsError = {
-          code: text(err && err.code) || 'EVENTS_READ_FAILED',
-          message: text(err && err.message).slice(0, 180)
+          code: 'EVENTS_READ_FAILED', message: 'อ่านข้อมูลงานไม่ได้'
         };
       }
     }
@@ -380,15 +383,20 @@ async function handleAdminAction(payload = {}, options = {}) {
       return errResult(400, 'PAUSED_BOOLEAN_REQUIRED', 'กรุณาระบุค่า paused เป็น true หรือ false');
     }
     const reason = text(payload.reason).slice(0, 160);
+    if (!payload.paused && !/^[0-9a-f]{64}$/.test(payload.expected_revision || '')) {
+      return errResult(409, 'REVIEW_REVISION_REQUIRED', 'กรุณาอ่านสถานะพักระบบล่าสุด');
+    }
     try {
       const updated = await store.setPauseState({
         paused: payload.paused,
+        expectedRevision: payload.paused ? undefined : payload.expected_revision,
         actor: 'admin_web_studio',
         reason: reason || (payload.paused ? 'Paused from Admin AI Content Studio' : 'Resumed from Admin AI Content Studio')
       });
+      if (updated?.paused !== payload.paused) throw new Error('PAUSE_UNVERIFIED');
       return okResult({ action, pause_state: updated });
     } catch (err) {
-      return errResult(503, text(err && err.code) || 'PAUSE_UPDATE_FAILED', text(err && err.message).slice(0, 200));
+      return errResult(err?.status === 409 ? 409 : 503, 'PAUSE_UPDATE_FAILED', 'ยังยืนยันสถานะพักระบบไม่ได้');
     }
   }
 
@@ -406,7 +414,7 @@ async function handleAdminAction(payload = {}, options = {}) {
     try {
       ds = await fetchDatasetFn({ env, now });
     } catch (err) {
-      return errResult(503, 'EVENTS_READ_FAILED', `ไม่สามารถดึงข้อมูลงานหน้าร้านล่าสุดได้: ${text(err && err.message).slice(0, 160)}`);
+      return errResult(503, 'EVENTS_READ_FAILED', 'ไม่สามารถดึงข้อมูลงานหน้าร้านล่าสุดได้');
     }
     const candidates = Array.isArray(ds && ds.social_candidates) ? ds.social_candidates : [];
     const candidate = candidates.find(c => text(c.event_id) === eventId);
@@ -432,7 +440,11 @@ async function handleAdminAction(payload = {}, options = {}) {
         item: sanitizeQueueItem(existing, nowMs)
       });
     }
-
+    if (existing) {
+      const stale = checkReview(payload, existing);
+      if (stale) return stale;
+      if (existing.status !== 'pending') return errResult(409, 'DRAFT_REVIEW_REQUIRED', 'ต้องตรวจรายการเดิมก่อนสร้างร่างใหม่');
+    }
     const captionText = XPublisher.buildPromoCaption(candidate, { lang, variantIndex });
     const phones = Number(candidate.available_phones ?? candidate.phones ?? 0) || 0;
     const lenses = Number(candidate.available_lenses ?? candidate.lenses ?? 0) || 0;
@@ -465,7 +477,8 @@ async function handleAdminAction(payload = {}, options = {}) {
         conflict_code: null,
         conflict_reason: null
       }, { actor: 'admin_web_studio', lang, variant_index: variantIndex, template_style: templateStyle })
-    });
+    }, existing);
+    if (!saved?.id || saved.status !== 'pending') throw new Error('DRAFT_UNVERIFIED');
 
     return okResult({ action, item: sanitizeQueueItem(saved, nowMs) }, 201);
   }
@@ -479,6 +492,9 @@ async function handleAdminAction(payload = {}, options = {}) {
   if (!existing) {
     return errResult(404, 'QUEUE_ITEM_NOT_FOUND', 'ไม่พบรายการนี้ใน kk_growth_queue');
   }
+  if (existing.dedup_key?.startsWith('control:')) return errResult(400, 'CONTROL_NOT_QUEUE_ITEM', 'รายการควบคุมไม่ใช่รายการคิว');
+  const stale = checkReview(payload, existing);
+  if (stale) return stale;
 
   // 4) Edit Caption / Switch Lang / Regenerate Variant / Switch Template
   if (action === 'studioUpdateDraft') {
@@ -533,7 +549,11 @@ async function handleAdminAction(payload = {}, options = {}) {
       ownerCustom = true;
     }
 
-    const updated = await store.updateById(existing.id, {
+    if (!['pending','scheduled'].includes(existing.status)) {
+      return errResult(409, 'INVALID_STATUS_FOR_EDIT', 'กรุณากลับไปตรวจสอบฉบับร่างก่อน');
+    }
+    const updated = await GrowthStore.persist(store, existing, {
+      status: 'pending', scheduled_for: null, telegram_message_id: null,
       lang: nextLang,
       variant_index: nextVariant,
       caption_text: nextCaption,
@@ -557,7 +577,7 @@ async function handleAdminAction(payload = {}, options = {}) {
     if (existing.status === 'published') {
       return errResult(409, 'ALREADY_PUBLISHED', 'รายการนี้ถูกโพสต์ลง X ไปแล้ว');
     }
-    if (!['pending', 'scheduled', 'failed'].includes(existing.status)) {
+    if (!['pending', 'scheduled'].includes(existing.status)) {
       return errResult(409, 'INVALID_STATUS_FOR_SCHEDULE', `ไม่สามารถตั้งเวลารายการที่มีสถานะ ${existing.status} ได้ (กรุณากด Retry กลับเป็น pending ก่อน)`);
     }
     if (isItemActivelyLocked(existing, nowMs)) {
@@ -599,7 +619,7 @@ async function handleAdminAction(payload = {}, options = {}) {
       slotLabel = slot.label || '';
     }
 
-    const updated = await store.updateById(existing.id, {
+    const updated = await GrowthStore.persist(store, existing, {
       status: 'scheduled',
       scheduled_for: scheduledIso,
       error_message: null,
@@ -679,8 +699,8 @@ async function handleAdminAction(payload = {}, options = {}) {
         readValuesFn: options.readValuesFn
       });
     } catch (revalErr) {
-      const errMsg = text(revalErr && revalErr.message).slice(0, 200);
-      await store.updateById(existing.id, {
+      const errMsg = 'LIVE_DATA_UNAVAILABLE';
+      await GrowthStore.persist(store, claimed, {
         error_message: `REVALIDATION_READ_ERROR: ${errMsg}`,
         meta: withMetaPatch(claimed.meta, 'ADMIN_STUDIO_REVALIDATION_ERROR', {
           executing_lock: null,
@@ -690,12 +710,14 @@ async function handleAdminAction(payload = {}, options = {}) {
       return errResult(503, 'REVALIDATION_READ_ERROR', `ไม่สามารถตรวจสต็อกหน้าร้านล่าสุดได้ชั่วคราว: ${errMsg}`);
     }
 
+    recheck = GrowthBot.checkedCalendar(claimed, recheck);
     if (!recheck || !recheck.ok) {
       const code = text(recheck && recheck.code) || 'REVALIDATION_BLOCKED';
       const reason = text(recheck && recheck.reason) || 'ข้อมูลงานหน้าร้านเปลี่ยนแปลง';
       const isPriceDrift = code === 'PRICE_CHANGED';
-      const updated = await store.updateById(existing.id, {
-        status: isPriceDrift ? 'pending' : 'skipped',
+      const updated = await GrowthStore.persist(store, claimed, {
+        status: isPriceDrift || code === 'CALENDAR_REVIEW_REQUIRED' ? 'pending' : 'skipped',
+        scheduled_for: null, telegram_message_id: null,
         min_price: isPriceDrift && Number(recheck.new_price) > 0 ? Number(recheck.new_price) : existing.min_price,
         error_message: `REVALIDATION_${code}`,
         meta: withMetaPatch(claimed.meta, 'ADMIN_STUDIO_REVALIDATION_BLOCKED', {
@@ -714,14 +736,11 @@ async function handleAdminAction(payload = {}, options = {}) {
 
     const receiptGuard = createReceiptGuard(store, claimed, env);
     let pub;
-    let captionToPost = captionToCheck;
+    const captionToPost = existing.caption_text;
     try {
       const isCalendar = Boolean(existing.meta && existing.meta.card_type === 'weekly_calendar');
       const liveCand = recheck.live || null;
-      const freshCalEvents = recheck.calendar_events || (existing.meta && existing.meta.calendar_events) || [];
-      captionToPost = (isCalendar && Array.isArray(recheck.calendar_events) && recheck.calendar_events.length && !(existing.meta && existing.meta.owner_custom_caption === true))
-        ? XPublisher.buildWeeklyCalendarCaption(freshCalEvents, { lang: safeLang(existing.lang), variantIndex: safeVariant(existing.variant_index) })
-        : captionToCheck;
+      const freshCalEvents = recheck.calendar_events;
 
       const pngBuffer = isCalendar
         ? await renderWeeklyPngFn({
@@ -744,27 +763,15 @@ async function handleAdminAction(payload = {}, options = {}) {
             fetchImpl
           });
 
+      await GrowthStore.assertClaimCurrent(store, claimed);
       pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl, ...receiptGuard.hooks });
+      if (!GrowthStore.validXReceipt(pub) || !receiptGuard.matches(pub)) throw new Error('X_RECEIPT_INVALID');
     } catch (err) {
-      const errMsg = text(err && err.message).slice(0, 240);
-      const isOAuthErr = !isBufferConfigured(env) && /oauth|refresh|401|unauthorized|token/i.test(errMsg);
-      let saved = null;
-      try {
-        saved = await store.updateById(existing.id, {
-          status: 'failed',
-          error_message: errMsg,
-          meta: withMetaPatch(claimed.meta, 'ADMIN_STUDIO_X_PUBLISH_FAILED', {
-            executing_lock: null,
-            lifecycle_state: 'FAILED',
-            ...receiptGuard.failureMeta(err)
-          }, { actor: 'admin_web_studio' })
-        });
-      } catch (_) {
-        // Best-effort status update only; fail closed without losing original error.
-      }
-      return errResult(502, 'X_PUBLISH_FAILED', `โพสต์ลง X ไม่สำเร็จ: ${errMsg}`, {
-        x_reauth_needed: isOAuthErr,
-        item: sanitizeQueueItem(saved || existing, nowMs)
+      const isOAuthErr = !isBufferConfigured(env) && /oauth|refresh|401|unauthorized|token/i.test(text(err?.message));
+      const saved = await GrowthStore.markUnconfirmed(store, claimed, 'ADMIN_X_OUTCOME_UNCONFIRMED', receiptGuard.failureMeta(err)).catch(() => null);
+      return errResult(502, 'X_PUBLISH_UNCONFIRMED', 'ยังยืนยันผลการโพสต์ไม่ได้ ห้ามสั่งซ้ำจนกว่าจะตรวจผล', {
+        x_reauth_needed: isOAuthErr, reconciliation_required: true,
+        item: sanitizeQueueItem(saved || claimed, nowMs)
       });
     }
 
@@ -789,7 +796,9 @@ async function handleAdminAction(payload = {}, options = {}) {
     let persistErr = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        saved = await store.updateById(existing.id, persistPatch);
+        // Retry this database acknowledgement only while the exact claim is still present.
+        if (attempt) await GrowthStore.assertClaimCurrent(store, claimed);
+        saved = await GrowthStore.persist(store, claimed, persistPatch);
         persistErr = null;
         break;
       } catch (e) {
@@ -800,7 +809,7 @@ async function handleAdminAction(payload = {}, options = {}) {
       return errResult(
         500,
         'PUBLISH_PERSIST_FAILED',
-        `โพสต์ลง X สำเร็จแล้ว (${pub.post_id}) แต่บันทึกสถานะลงฐานข้อมูลไม่สำเร็จ กรุณาอย่ากดโพสต์ซ้ำ`,
+        'X ส่งรหัสโพสต์กลับมาแล้ว แต่ยังยืนยันการบันทึกคิวไม่ได้ ห้ามกดโพสต์ซ้ำ',
         {
           published_on_x: true,
           post_id: pub.post_id,
@@ -828,7 +837,7 @@ async function handleAdminAction(payload = {}, options = {}) {
       return errResult(409, 'ITEM_LOCKED_IN_FLIGHT', 'รายการนี้กำลังประมวลผลอยู่ กรุณารอสักครู่');
     }
     const reason = text(payload.reason).slice(0, 160);
-    const updated = await store.updateById(existing.id, {
+    const updated = await GrowthStore.persist(store, existing, {
       status: 'skipped',
       scheduled_for: null,
       meta: withMetaPatch(existing.meta, 'ADMIN_STUDIO_REJECTED', {
@@ -850,7 +859,7 @@ async function handleAdminAction(payload = {}, options = {}) {
     if (isItemActivelyLocked(existing, nowMs)) {
       return errResult(409, 'ITEM_LOCKED_IN_FLIGHT', 'รายการนี้กำลังประมวลผลอยู่ กรุณารอสักครู่');
     }
-    const updated = await store.updateById(existing.id, {
+    const updated = await GrowthStore.persist(store, existing, {
       status: 'pending',
       scheduled_for: null,
       error_message: null,

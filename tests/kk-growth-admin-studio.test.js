@@ -6,14 +6,18 @@ const { Readable } = require('node:stream');
 const crypto = require('node:crypto');
 
 const Studio = require('../server/kk-growth-admin-studio');
+const { reviewRevision } = require('../server/kk-growth-store');
+const viewed = (store, id) => reviewRevision(store.rows.get(id));
 const AdminSecurity = require('../server/admin-session');
 const apiHandler = require('../api/kk-telegram-growth');
 
 function makeMemoryStore(initialRows = [], { paused = false, failPauseRead = false } = {}) {
   const rows = new Map();
+  const owned = new WeakSet();
   let pauseState = {
     paused,
     updated_at: '2026-12-15T07:00:00.000Z',
+    revision: '1'.repeat(64),
     actor: 'owner',
     reason: paused ? 'maintenance' : ''
   };
@@ -53,10 +57,11 @@ function makeMemoryStore(initialRows = [], { paused = false, failPauseRead = fal
     async updateById(id, patch) {
       const existing = rows.get(id);
       if (!existing) return null;
-      const merged = Object.assign({}, existing, patch, { updated_at: new Date().toISOString() });
+      const merged = Object.assign({}, existing, patch, { queue_revision: crypto.randomUUID(), updated_at: new Date().toISOString() });
       rows.set(id, merged);
       return merged;
     },
+    ownsClaim(row) { return owned.has(row); },
     async claimForExecution(id, allowedStatuses = ['pending', 'scheduled'], metaPatch = {}) {
       const current = rows.get(id);
       if (!current) return null;
@@ -69,7 +74,9 @@ function makeMemoryStore(initialRows = [], { paused = false, failPauseRead = fal
       });
       const updated = Object.assign({}, current, { meta: nextMeta });
       rows.set(id, updated);
-      return Object.assign({}, updated, { _claim_lock_id: lockId });
+      const claim = Object.assign({}, updated, { _claim_lock_id: lockId });
+      owned.add(claim);
+      return claim;
     },
     async getPauseState() {
       if (failPauseRead) throw new Error('Supabase timeout');
@@ -78,6 +85,7 @@ function makeMemoryStore(initialRows = [], { paused = false, failPauseRead = fal
     async setPauseState({ paused: p, actor = 'owner', reason = '' }) {
       pauseState = {
         paused: Boolean(p),
+        revision: crypto.randomBytes(32).toString('hex'),
         updated_at: new Date().toISOString(),
         actor,
         reason
@@ -276,12 +284,12 @@ test('AG-06 studioCreateDraft creates pending draft only (0 auto-publish), respe
   assert.equal(publishCalls, 0);
   // 2027-02-14 must NOT mention X300 Pro (Jan 2027 X300 sunset rule)
   assert.doesNotMatch(created.body.item.caption_text, /X300/i);
-  assert.ok(created.body.item.weighted_length <= 1024, `5-block draft must fit <=1024 weighted chars, got ${created.body.item.weighted_length}`);
+  assert.ok(created.body.item.weighted_length <= 1024, `Promo draft must fit <=1024 weighted chars, got ${created.body.item.weighted_length}`);
   assert.equal(created.body.item.x_char_limit, 1024);
 
-  // Newly created 5-block draft (~580 chars) MUST be schedulable without hitting CAPTION_EXCEEDS_X_LIMIT
+  // Newly created promo draft MUST be schedulable when expected_revision matches
   const sched = await Studio.handleAdminAction(
-    { action: 'studioScheduleItem', id: created.body.item.id },
+    { action: 'studioScheduleItem', id: created.body.item.id, expected_revision: created.body.item.review_revision },
     { store, now: new Date('2026-12-15T07:10:00.000Z') }
   );
   assert.equal(sched.httpStatus, 200);
@@ -320,7 +328,7 @@ test('AG-06 studioUpdateDraft enforces 1024 weighted-char limit (X Premium/Buffe
 
   // Over 1024 weighted chars (emojis count as 2 -> 520 * 2 = 1040 > 1024)
   const overLimit = await Studio.handleAdminAction(
-    { action: 'studioUpdateDraft', id, caption_text: '🔥'.repeat(520) },
+    { action: 'studioUpdateDraft', expected_revision: viewed(store, id), id, caption_text: '🔥'.repeat(520) },
     { store }
   );
   assert.equal(overLimit.httpStatus, 400);
@@ -329,7 +337,7 @@ test('AG-06 studioUpdateDraft enforces 1024 weighted-char limit (X Premium/Buffe
 
   // Valid custom edit
   const edited = await Studio.handleAdminAction(
-    { action: 'studioUpdateDraft', id, caption_text: 'พร้อมลุยคอนเสิร์ต! ซูมชัดทุกโซน #KKPhoneRental', template_style: 'editorial' },
+    { action: 'studioUpdateDraft', expected_revision: viewed(store, id), id, caption_text: 'พร้อมลุยคอนเสิร์ต! ซูมชัดทุกโซน #KKPhoneRental', template_style: 'editorial' },
     { store }
   );
   assert.equal(edited.httpStatus, 200);
@@ -338,7 +346,7 @@ test('AG-06 studioUpdateDraft enforces 1024 weighted-char limit (X Premium/Buffe
 
   // Regenerate EN variant
   const regened = await Studio.handleAdminAction(
-    { action: 'studioUpdateDraft', id, lang: 'en', regenerate: true },
+    { action: 'studioUpdateDraft', expected_revision: viewed(store, id), id, lang: 'en', regenerate: true },
     { store }
   );
   assert.equal(regened.httpStatus, 200);
@@ -349,7 +357,7 @@ test('AG-06 studioUpdateDraft enforces 1024 weighted-char limit (X Premium/Buffe
   // Published cannot be edited
   await store.updateById(id, { status: 'published' });
   const blocked = await Studio.handleAdminAction(
-    { action: 'studioUpdateDraft', id, caption_text: 'Should fail' },
+    { action: 'studioUpdateDraft', expected_revision: viewed(store, id), id, caption_text: 'Should fail' },
     { store }
   );
   assert.equal(blocked.httpStatus, 409);
@@ -377,12 +385,12 @@ test('AG-06 studioApprovePublish enforces explicit approval gate, pause lock, at
   const mockRender = async () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const mockPublish = async () => {
     publishCalls += 1;
-    return { post_id: '1999888777', post_url: 'https://x.com/KK_PhoneRental/status/1999888777', media_attached: true };
+    return { ok: true, post_id: '1999888777', post_url: 'https://x.com/KK_PhoneRental/status/1999888777', media_attached: true };
   };
 
   // 1) Without confirm_publish=true -> 400 EXPLICIT_APPROVAL_REQUIRED, 0 publish calls
   const noConfirm = await Studio.handleAdminAction(
-    { action: 'studioApprovePublish', id },
+    { action: 'studioApprovePublish', expected_revision: viewed(store, id), id },
     { store, renderPngFn: mockRender, publishXFn: mockPublish, revalidateFn: async () => ({ ok: true }) }
   );
   assert.equal(noConfirm.httpStatus, 400);
@@ -392,17 +400,18 @@ test('AG-06 studioApprovePublish enforces explicit approval gate, pause lock, at
   // 2) While Emergency Pause ON -> 409 GROWTH_STUDIO_PAUSED, 0 publish calls
   await Studio.handleAdminAction({ action: 'studioSetPause', paused: true, reason: 'Owner hold' }, { store });
   const whilePaused = await Studio.handleAdminAction(
-    { action: 'studioApprovePublish', id, confirm_publish: true },
+    { action: 'studioApprovePublish', expected_revision: viewed(store, id), id, confirm_publish: true },
     { store, renderPngFn: mockRender, publishXFn: mockPublish, revalidateFn: async () => ({ ok: true }) }
   );
   assert.equal(whilePaused.httpStatus, 409);
   assert.equal(whilePaused.body.error_code, 'GROWTH_STUDIO_PAUSED');
   assert.equal(publishCalls, 0);
-  await Studio.handleAdminAction({ action: 'studioSetPause', paused: false }, { store });
+  const resumed = await Studio.handleAdminAction({ action: 'studioSetPause', paused: false, expected_revision: (await store.getPauseState()).revision }, { store });
+  assert.equal(resumed.body.pause_state.paused, false);
 
   // 3) Revalidation conflict (PRICE_CHANGED) -> 409 REVALIDATION_CONFLICT, lock released, 0 publish calls
   const priceConflict = await Studio.handleAdminAction(
-    { action: 'studioApprovePublish', id, confirm_publish: true },
+    { action: 'studioApprovePublish', expected_revision: viewed(store, id), id, confirm_publish: true },
     {
       store,
       renderPngFn: mockRender,
@@ -419,7 +428,7 @@ test('AG-06 studioApprovePublish enforces explicit approval gate, pause lock, at
 
   // 4) Happy path with confirm_publish: true -> publishes once & persists receipt
   const published = await Studio.handleAdminAction(
-    { action: 'studioApprovePublish', id, confirm_publish: true },
+    { action: 'studioApprovePublish', expected_revision: viewed(store, id), id, confirm_publish: true },
     {
       store,
       renderPngFn: mockRender,
@@ -437,7 +446,7 @@ test('AG-06 studioApprovePublish enforces explicit approval gate, pause lock, at
 
   // 5) Second approve click on already-published row -> idempotent, 0 extra X API calls
   const repeat = await Studio.handleAdminAction(
-    { action: 'studioApprovePublish', id, confirm_publish: true },
+    { action: 'studioApprovePublish', expected_revision: viewed(store, id), id, confirm_publish: true },
     { store, renderPngFn: mockRender, publishXFn: mockPublish, revalidateFn: async () => ({ ok: true }) }
   );
   assert.equal(repeat.httpStatus, 200);
@@ -465,7 +474,7 @@ test('AG-06 studioScheduleItem, studioRejectItem, and studioRetryItem preserve s
 
   // Past time rejected
   const past = await Studio.handleAdminAction(
-    { action: 'studioScheduleItem', id, scheduled_for: '2026-12-15T06:00:00.000Z' },
+    { action: 'studioScheduleItem', expected_revision: viewed(store, id), id, scheduled_for: '2026-12-15T06:00:00.000Z' },
     { store, now }
   );
   assert.equal(past.httpStatus, 400);
@@ -473,7 +482,7 @@ test('AG-06 studioScheduleItem, studioRejectItem, and studioRetryItem preserve s
 
   // Prime slot default schedule
   const sched = await Studio.handleAdminAction(
-    { action: 'studioScheduleItem', id },
+    { action: 'studioScheduleItem', expected_revision: viewed(store, id), id },
     { store, now }
   );
   assert.equal(sched.httpStatus, 200);
@@ -482,7 +491,7 @@ test('AG-06 studioScheduleItem, studioRejectItem, and studioRetryItem preserve s
 
   // Reject -> skipped & clears scheduled_for
   const rej = await Studio.handleAdminAction(
-    { action: 'studioRejectItem', id, reason: 'เปลี่ยนแผนโปรโมต' },
+    { action: 'studioRejectItem', expected_revision: viewed(store, id), id, reason: 'เปลี่ยนแผนโปรโมต' },
     { store, now }
   );
   assert.equal(rej.httpStatus, 200);
@@ -492,7 +501,7 @@ test('AG-06 studioScheduleItem, studioRejectItem, and studioRetryItem preserve s
   // Retry -> moves back to pending for human review (never auto-publishes)
   let publishCalls = 0;
   const retry = await Studio.handleAdminAction(
-    { action: 'studioRetryItem', id },
+    { action: 'studioRetryItem', expected_revision: viewed(store, id), id },
     { store, now, publishXFn: async () => { publishCalls += 1; return {}; } }
   );
   assert.equal(retry.httpStatus, 200);
@@ -500,7 +509,7 @@ test('AG-06 studioScheduleItem, studioRejectItem, and studioRetryItem preserve s
   assert.equal(publishCalls, 0);
 });
 
-test('AG-06 studioApprovePublish records failed status & x_reauth_needed on X OAuth failure and releases lock', async () => {
+test('AG-06 studioApprovePublish puts an unconfirmed X outcome on hold for reconciliation', async () => {
   const id = crypto.randomUUID();
   const store = makeMemoryStore([{
     id,
@@ -518,7 +527,7 @@ test('AG-06 studioApprovePublish records failed status & x_reauth_needed on X OA
   }]);
 
   const failRes = await Studio.handleAdminAction(
-    { action: 'studioApprovePublish', id, confirm_publish: true },
+    { action: 'studioApprovePublish', expected_revision: viewed(store, id), id, confirm_publish: true },
     {
       store,
       revalidateFn: async () => ({ ok: true }),
@@ -527,10 +536,11 @@ test('AG-06 studioApprovePublish records failed status & x_reauth_needed on X OA
     }
   );
   assert.equal(failRes.httpStatus, 502);
-  assert.equal(failRes.body.error_code, 'X_PUBLISH_FAILED');
+  assert.equal(failRes.body.error_code, 'X_PUBLISH_UNCONFIRMED');
   assert.equal(failRes.body.x_reauth_needed, true);
   assert.equal(failRes.body.item.status, 'failed');
-  assert.equal(failRes.body.item.is_locked, false);
+  assert.equal(failRes.body.item.is_locked, true);
+  assert.equal(failRes.body.reconciliation_required, true);
 });
 
 test('AG-06 P1/P2 hardening: strips non-HTTPS x_post_url, fails closed on queue read error, and never downgrades live X post on DB persist failure', async () => {
@@ -575,12 +585,12 @@ test('AG-06 P1/P2 hardening: strips non-HTTPS x_post_url, fails closed on queue 
     throw new Error('Supabase transient 503');
   };
   const persistFail = await Studio.handleAdminAction(
-    { action: 'studioApprovePublish', id, confirm_publish: true },
+    { action: 'studioApprovePublish', expected_revision: viewed(store, id), id, confirm_publish: true },
     {
       store,
       revalidateFn: async () => ({ ok: true }),
       renderPngFn: async () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-      publishXFn: async () => ({ post_id: '555666777', post_url: 'https://x.com/KK_PhoneRental/status/555666777', media_attached: true })
+      publishXFn: async () => ({ ok: true, post_id: '555666777', post_url: 'https://x.com/KK_PhoneRental/status/555666777', media_attached: true })
     }
   );
   assert.equal(persistFail.httpStatus, 500);
@@ -602,7 +612,7 @@ test('AG-31 Codex review — weekly_calendar keeps strict 280 weighted-char cap 
       id: calId,
       kind: 'promo_x',
       status: 'pending',
-      dedup_key: 'calendar:2026-12-18',
+      dedup_key: 'promo:WEEKLY_CALENDAR:2026-12-18',
       event_id: 'WEEKLY-2026-12-18',
       event_name: 'Weekly Calendar',
       event_date: '2026-12-18',
@@ -636,25 +646,25 @@ test('AG-31 Codex review — weekly_calendar keeps strict 280 weighted-char cap 
   assert.equal(boot.body.queue.find(q => q.id === promoId).x_char_limit, 1024);
 
   // Calendar: 280 accepted, 281 rejected on update
-  const ok280 = await Studio.handleAdminAction({ action: 'studioUpdateDraft', id: calId, caption_text: 'a'.repeat(280) }, { store });
+  const ok280 = await Studio.handleAdminAction({ action: 'studioUpdateDraft', expected_revision: viewed(store, calId), id: calId, caption_text: 'a'.repeat(280) }, { store });
   assert.equal(ok280.httpStatus, 200);
   assert.equal(ok280.body.item.x_char_limit, 280);
 
-  const bad281 = await Studio.handleAdminAction({ action: 'studioUpdateDraft', id: calId, caption_text: 'a'.repeat(281) }, { store });
+  const bad281 = await Studio.handleAdminAction({ action: 'studioUpdateDraft', expected_revision: viewed(store, calId), id: calId, caption_text: 'a'.repeat(281) }, { store });
   assert.equal(bad281.httpStatus, 400);
   assert.equal(bad281.body.error_code, 'CAPTION_EXCEEDS_X_LIMIT');
   assert.equal(bad281.body.x_char_limit, 280);
 
   // Force an oversized 281-char custom caption in DB -> schedule & approvePublish MUST both reject with 0 publisher calls
-  await store.updateById(calId, { caption_text: 'a'.repeat(281) });
-  const schedBad = await Studio.handleAdminAction({ action: 'studioScheduleItem', id: calId }, { store, now: new Date('2026-12-18T07:00:00Z') });
+  await store.updateById(calId, { caption_text: 'a'.repeat(281) }, await store.getById(calId));
+  const schedBad = await Studio.handleAdminAction({ action: 'studioScheduleItem', expected_revision: viewed(store, calId), id: calId }, { store, now: new Date('2026-12-18T07:00:00Z') });
   assert.equal(schedBad.httpStatus, 400);
   assert.equal(schedBad.body.error_code, 'CAPTION_EXCEEDS_X_LIMIT');
   assert.equal(schedBad.body.x_char_limit, 280);
 
   let publishCalls = 0;
   const pubBad = await Studio.handleAdminAction(
-    { action: 'studioApprovePublish', id: calId, confirm_publish: true },
+    { action: 'studioApprovePublish', expected_revision: viewed(store, calId), id: calId, confirm_publish: true },
     {
       store,
       revalidateFn: async () => ({ ok: true }),
@@ -668,17 +678,43 @@ test('AG-31 Codex review — weekly_calendar keeps strict 280 weighted-char cap 
   assert.equal(publishCalls, 0);
 
   // Promo item with 600 chars succeeds through schedule & approvePublish
-  const promoSched = await Studio.handleAdminAction({ action: 'studioScheduleItem', id: promoId }, { store, now: new Date('2026-12-18T07:00:00Z') });
+  const promoSched = await Studio.handleAdminAction({ action: 'studioScheduleItem', expected_revision: viewed(store, promoId), id: promoId }, { store, now: new Date('2026-12-18T07:00:00Z') });
   assert.equal(promoSched.httpStatus, 200);
   const promoPub = await Studio.handleAdminAction(
-    { action: 'studioApprovePublish', id: promoId, confirm_publish: true },
+    { action: 'studioApprovePublish', expected_revision: viewed(store, promoId), id: promoId, confirm_publish: true },
     {
       store,
       revalidateFn: async () => ({ ok: true }),
       renderPngFn: async () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-      publishXFn: async () => { publishCalls += 1; return { post_id: '777', post_url: 'https://x.com/KK_PhoneRental/status/777', media_attached: true }; }
+      publishXFn: async () => { publishCalls += 1; return { ok: true, post_id: '777', post_url: 'https://x.com/KK_PhoneRental/status/777', media_attached: true }; }
     }
   );
   assert.equal(promoPub.httpStatus, 200);
   assert.equal(publishCalls, 1);
+});
+
+test('approval cannot authorize a replacement calendar even when a custom revalidator returns ok', async () => {
+  const id = crypto.randomUUID();
+  const approved = { event_id:'EVT-TEST', event_date:'2026-12-26', event_name:'Synthetic', venue:'Test Hall',
+    date_display:'26 ธ.ค.', min_price:990, phones:2, lenses:1, open_packages:[{package_id:'T1',price:990}] };
+  for (const change of [{event_name:'Changed'},{event_date:'2026-12-28'},{venue:'Another venue'},
+      {min_price:1000},{phones:1},{lenses:0},{open_packages:[]},{event_id:'EVT-OTHER'}]) {
+    const store = makeMemoryStore([{ id, kind:'promo_x', status:'scheduled', scheduled_for:'2026-12-17T03:00:00.000Z',
+      dedup_key:'promo:WEEKLY_CALENDAR:2026-12-17', caption_text:'Approved', event_name:'Calendar',
+      meta:{card_type:'weekly_calendar', calendar_events:[approved]} }]);
+    let effects = 0;
+    const result = await Studio.handleAdminAction(
+      { action:'studioApprovePublish', expected_revision:viewed(store,id), id, confirm_publish:true },
+      {store, env:{}, now:new Date('2026-12-17T01:00:00Z'),
+        revalidateFn:async()=>({ok:true, calendar_events:[{...approved,...change}]}),
+        renderWeeklyPngFn:async()=>{effects++;return Buffer.from('test');}, publishXFn:async()=>{effects++;}}
+    );
+    assert.equal(result.body.conflict_code,'CALENDAR_REVIEW_REQUIRED');
+    const row=await store.getById(id);
+    assert.equal(row.status,'pending');
+    assert.equal(row.scheduled_for,null);
+    assert.equal(row.caption_text,'Approved');
+    assert.deepEqual(row.meta.calendar_events,[approved]);
+    assert.equal(effects,0);
+  }
 });

@@ -14,6 +14,7 @@ const XPublisher = require('./kk-x-publisher');
 const { createReceiptGuard, isBufferConfigured } = require('./kk-buffer-publisher');
 const XTokenStore = require('./kk-x-token-store');
 const GrowthStore = require('./kk-growth-store');
+const { isDeepStrictEqual } = require('node:util');
 const CorePrivacy = require('./core-sheet-private-reader');
 const EventVisibilityGuard = require('./event-visibility-owner-guard');
 const DailyDigest = require('./line-daily-owner-digest');
@@ -219,38 +220,29 @@ function withMetaPatch(existingMeta, eventName, patch = {}) {
   return Object.assign(base, patch);
 }
 
-function isItemActivelyLocked(item) {
-  if (item && item.meta && item.meta.buffer_reconciliation_required === true) return true;
-  const lock = text(item && item.meta && item.meta.executing_lock);
-  if (!lock) return false;
-  const lockedAtMs = Date.parse(text(item && item.meta && item.meta.executing_locked_at));
-  return Number.isFinite(lockedAtMs) && (Date.now() - lockedAtMs) <= 5 * 60 * 1000;
-}
+const isItemActivelyLocked = GrowthStore.isHeld;
 
-async function checkSystemPaused(store, { failClosed = false } = {}) {
-  if (!store || typeof store.getPauseState !== 'function') return { paused: false };
+async function checkSystemPaused(store) {
   try {
-    return await store.getPauseState();
-  } catch (_) {
-    return failClosed ? { paused: true, error: 'PAUSE_STATE_UNVERIFIED' } : { paused: false };
-  }
+    const state = await store.getPauseState();
+    if (typeof state?.paused === 'boolean' && !state.uncertain) return state;
+  } catch (_) { /* Unknown authorization is a hold. */ }
+  return { paused: true, error: 'PAUSE_STATE_UNVERIFIED' };
 }
 
 async function claimItemExecution(store, item, allowedStatuses = ['pending', 'scheduled'], lifecycleState = 'EXECUTING') {
-  if (!item || !item.id || (item.meta && item.meta.buffer_reconciliation_required === true)) return null;
-  if (store && typeof store.claimForExecution === 'function') {
-    return store.claimForExecution(item.id, allowedStatuses, { lifecycle_state: lifecycleState });
+  if (!item?.id || typeof store?.claimForExecution !== 'function' || isItemActivelyLocked(item) ||
+      !allowedStatuses.includes(item.status)) return null;
+  return store.claimForExecution(item.id, allowedStatuses, { lifecycle_state: lifecycleState }, item);
+}
+
+async function notifyOwner(tg, ...args) {
+  try {
+    const result = await tg.sendMessage(...args);
+    return Number.isSafeInteger(result?.message_id) && result.message_id > 0;
+  } catch (_) {
+    return false;
   }
-  // Fallback for lightweight in-memory test stores without claimForExecution
-  if (!allowedStatuses.includes(text(item.status))) return null;
-  if (isItemActivelyLocked(item)) return null;
-  const lockId = crypto.randomUUID();
-  const nextMeta = withMetaPatch(item.meta, 'EXECUTION_CLAIMED', {
-    executing_lock: lockId,
-    executing_locked_at: new Date().toISOString(),
-    lifecycle_state: lifecycleState
-  });
-  return store.updateById(item.id, { meta: nextMeta });
 }
 
 function makeTelegramClient({ env = process.env, fetchImpl = fetch } = {}) {
@@ -542,19 +534,19 @@ async function mirrorPosterToDriveViaGas(
 ) {
   const rawPoster = text(posterUrl);
   if (!rawPoster) {
-    return { ok: false, skipped: true, poster_url: '', reason: 'NO_POSTER_URL' };
+    return { upload_dispatched: false, ok: false, skipped: true, poster_url: '', reason: 'NO_POSTER_URL' };
   }
   const driveKind = driveUrlKind(rawPoster);
   if (driveKind === 'file') {
-    return { ok: false, skipped: true, poster_url: rawPoster, reason: 'ALREADY_GOOGLE_DRIVE' };
+    return { upload_dispatched: false, ok: false, skipped: true, poster_url: rawPoster, reason: 'ALREADY_GOOGLE_DRIVE' };
   }
   if (driveKind === 'folder' || driveKind === 'invalid') {
-    return { ok: false, skipped: false, poster_url: '', reason: driveKind === 'folder' ? 'DRIVE_FOLDER_NOT_POSTER' : 'DRIVE_URL_NOT_FILE' };
+    return { upload_dispatched: false, ok: false, skipped: false, poster_url: '', reason: driveKind === 'folder' ? 'DRIVE_FOLDER_NOT_POSTER' : 'DRIVE_URL_NOT_FILE' };
   }
   const scriptUrl = text(env.KK_ADMIN_SCRIPT_URL);
   const apiKey = text(env.KK_ADMIN_API_KEY);
   if (!scriptUrl || !apiKey) {
-    return { ok: false, skipped: true, poster_url: rawPoster, reason: 'GAS_CONFIG_MISSING' };
+    return { upload_dispatched: false, ok: false, skipped: true, poster_url: rawPoster, reason: 'GAS_CONFIG_MISSING' };
   }
 
   let loaded = null;
@@ -570,19 +562,19 @@ async function mirrorPosterToDriveViaGas(
       'POSTER_FETCH_TIMEOUT'
     );
   } catch (err) {
-    return { ok: false, skipped: false, poster_url: rawPoster, reason: `POSTER_FETCH_ERROR: ${scrubSecret(err && err.message, apiKey).slice(0, 120)}` };
+    return { upload_dispatched: false, ok: false, skipped: false, poster_url: rawPoster, reason: `POSTER_FETCH_ERROR: ${scrubSecret(err && err.message, apiKey).slice(0, 120)}` };
   }
 
   const imgBuf = loaded && (Buffer.isBuffer(loaded.buf) ? loaded.buf : (Buffer.isBuffer(loaded.buffer) ? loaded.buffer : null));
   if (!imgBuf || imgBuf.length === 0) {
-    return { ok: false, skipped: false, poster_url: rawPoster, reason: 'POSTER_FETCH_UNAVAILABLE' };
+    return { upload_dispatched: false, ok: false, skipped: false, poster_url: rawPoster, reason: 'POSTER_FETCH_UNAVAILABLE' };
   }
   if (imgBuf.length > POSTER_MIRROR_MAX_BYTES) {
-    return { ok: false, skipped: false, poster_url: rawPoster, reason: 'POSTER_TOO_LARGE' };
+    return { upload_dispatched: false, ok: false, skipped: false, poster_url: rawPoster, reason: 'POSTER_TOO_LARGE' };
   }
   const mime = text(loaded.mime || 'image/jpeg').toLowerCase();
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
-    return { ok: false, skipped: false, poster_url: rawPoster, reason: `POSTER_MIME_UNSUPPORTED:${mime}` };
+    return { upload_dispatched: false, ok: false, skipped: false, poster_url: rawPoster, reason: `POSTER_MIME_UNSUPPORTED:${mime}` };
   }
 
   const fileName = buildSafePosterFilename(eventName, eventDate, mime);
@@ -603,35 +595,30 @@ async function mirrorPosterToDriveViaGas(
       })
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok || body.ok === false) {
-      return {
-        ok: false,
-        skipped: false,
-        poster_url: rawPoster,
-        reason: `GAS_UPLOAD_POSTER_FAILED(${res.status}): ${scrubSecret(body.error || body.message, apiKey).slice(0, 140)}`
-      };
+    if (!res.ok || body?.ok !== true || body.mutation_outcome_uncertain === true ||
+        body.data?.mutation_outcome_uncertain === true || body.data?.ok === false) {
+      return { ok:false, skipped:false, poster_url:rawPoster, upload_dispatched:true,
+        mutation_outcome_uncertain:true, reason:'GAS_UPLOAD_POSTER_UNCONFIRMED' };
     }
     const data = body.data || body;
     const driveUrl = text(data.poster_url || data.url);
     const fileId = text(data.file_id);
-    if (!isStrictDrivePosterUrl(driveUrl)) {
-      return { ok: false, skipped: false, poster_url: rawPoster, reason: 'INVALID_DRIVE_POSTER_URL' };
+    if (!isStrictDrivePosterUrl(driveUrl) || fileId !== new URL(driveUrl).searchParams.get('id')) {
+      return { ok:false, skipped:false, upload_dispatched:true, mutation_outcome_uncertain:true,
+        poster_url:rawPoster, reason:'INVALID_DRIVE_POSTER_URL' };
     }
     return {
       ok: true,
+      upload_dispatched: true,
       skipped: false,
       poster_url: driveUrl,
       file_id: fileId,
       view_url: text(data.view_url),
       original_poster_url: rawPoster
     };
-  } catch (err) {
-    return {
-      ok: false,
-      skipped: false,
-      poster_url: rawPoster,
-      reason: `GAS_UPLOAD_POSTER_ERROR: ${scrubSecret(err && err.message, apiKey).slice(0, 120)}`
-    };
+  } catch (_) {
+    return { ok:false, skipped:false, poster_url:rawPoster, upload_dispatched:true,
+      mutation_outcome_uncertain:true, reason:'GAS_UPLOAD_POSTER_UNCONFIRMED' };
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -736,9 +723,9 @@ async function upsertEventOverrideViaGas(
     body: JSON.stringify(payload)
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok || body.ok === false) {
+  if (!res.ok || body?.ok !== true) {
     throw Object.assign(
-      new Error(`GAS upsertEventOverride failed (${res.status}): ${scrubSecret(body.error || body.message, apiKey).slice(0, 180)}`),
+      new Error('GAS_OVERRIDE_UNCONFIRMED'),
       { code: 'GAS_UPSERT_OVERRIDE_FAILED', status: res.status }
     );
   }
@@ -875,6 +862,38 @@ async function fetchLiveEventsIndex({ env = process.env, readValuesFn, readValue
   return ctx.existingAll;
 }
 
+function calendarProjection(events) {
+  if (!Array.isArray(events) || events.length < 1 || events.length > 6 ||
+      events.some(ev => !ev || !text(ev.event_id) || !text(ev.event_name) ||
+        !normalizeDateKey(ev.event_date) || !text(ev.venue) || !(Number(ev.min_price) > 0) ||
+        candidatePhones(ev) <= 0 || ev.has_active_booking_on_date === true) ||
+      new Set(events.map(ev => ev.event_id)).size !== events.length) return null;
+  return events.map(ev => ({
+    event_id: ev.event_id,
+    event_name: ev.event_name,
+    event_date: ev.event_date,
+    date_display: formatShortDayMonth(ev.event_date),
+    venue: ev.venue,
+    min_price: ev.min_price,
+    phones: candidatePhones(ev),
+    lenses: candidateLenses(ev),
+    open_packages: Array.isArray(ev.open_packages) ? ev.open_packages : []
+  }));
+}
+
+function checkedCalendar(item, result) {
+  if (item?.meta?.card_type !== 'weekly_calendar') return result;
+  const saved = item.meta.calendar_events;
+  const fresh = result?.ok === true ? calendarProjection(result.calendar_events) : null;
+  // Compare the complete rendered input in original order. Storefront data
+  // may veto a publication but may never substitute an unreviewed creative.
+  if (!fresh || !isDeepStrictEqual(saved, fresh) || !text(item.caption_text)) {
+    return { ok:false, code:'CALENDAR_REVIEW_REQUIRED',
+      reason:'ปฏิทินเปลี่ยนหรือยืนยันรายการเดิมไม่ได้ กรุณาสร้าง /calendar และอนุมัติใหม่' };
+  }
+  return { ok:true, calendar_events:saved };
+}
+
 async function revalidatePromoItemBeforePublish(item, { env = process.env, now = new Date(), readValuesBatchFn, readValuesFn } = {}) {
   if (item && item.meta && item.meta.card_type === 'pricing_approval') {
     return { ok: false, code: 'NOT_PROMO_CARD', reason: 'รายการนี้เป็นการ์ดอนุมัติราคา ไม่ใช่โพสต์ X' };
@@ -890,16 +909,13 @@ async function revalidatePromoItemBeforePublish(item, { env = process.env, now =
     typeof readValuesFn === 'function' ||
     CorePrivacy.state(env).configured;
   if (!hasReader || (!isCalendar && !text(item && item.event_id))) {
-    return { ok: true, skipped_remote: true };
+    return checkedCalendar(item, { ok: true, skipped_remote: true });
   }
 
   const dataset = await AlertHub.fetchAlertDataset({ env, now, readValuesBatchFn, readValuesFn });
   if (isCalendar) {
     const openUnbooked = (dataset.social_candidates || []).filter(c => !c.has_active_booking_on_date);
-    if (!openUnbooked.length) {
-      return { ok: false, code: 'CALENDAR_NO_OPEN_EVENTS', reason: 'ไม่มีงานคิวว่างเหลือสำหรับโพสต์ปฏิทินแล้ว' };
-    }
-    return { ok: true, calendar_events: openUnbooked.slice(0, 6) };
+    return checkedCalendar(item, { ok:true, calendar_events:openUnbooked.slice(0,6) });
   }
   const allOpen = AlertHub.extractSocialPromoCandidates({
     webReadyValues: dataset.web_ready_values || [],
@@ -1000,7 +1016,7 @@ async function sendPromoPreviewForCandidate({
       creative_version: (Number(existing && existing.meta && existing.meta.creative_version) || 0) + 1,
       open_packages: Array.isArray(candidate.open_packages) ? candidate.open_packages : []
     })
-  });
+  }, existing);
 
   const pngBuffer = await renderPngFn({
     eventId: candidate.event_id,
@@ -1023,7 +1039,7 @@ async function sendPromoPreviewForCandidate({
   const previewCaption = `${captionText}\n\n${liveStockLine}\n💡 Reply รูปนี้พร้อมข้อความใหม่ได้ทันทีเพื่อแก้แคปชันก่อนโพสต์`.slice(0, 1020);
   const sentMsg = await tgClient.sendPhoto(chatId, pngBuffer, previewCaption, promoKeyboard(item.id, nextIdx));
   if (sentMsg && sentMsg.message_id) {
-    await store.updateById(item.id, {
+    await GrowthStore.persist(store, item, {
       telegram_chat_id: String(chatId),
       telegram_message_id: Number(sentMsg.message_id),
       meta: withMetaPatch(item.meta, 'TELEGRAM_PREVIEW_DELIVERED', {
@@ -1516,17 +1532,8 @@ async function sendWeeklyCalendarPreview({
     await tg.sendMessage(chatId, '🎉 ไม่มีงานคิวว่าง (ที่ไม่ชนวันจอง) สำหรับทำรูปปฏิทินใน 14 วันข้างหน้าครับ', menuKeyboard());
     return { ok: true, sent: false, reason: 'NO_CALENDAR_EVENTS' };
   }
-  const calendarRows = openEvents.map(ev => ({
-    event_id: ev.event_id,
-    event_name: ev.event_name,
-    event_date: ev.event_date,
-    date_display: formatShortDayMonth(ev.event_date),
-    venue: ev.venue,
-    min_price: ev.min_price,
-    phones: candidatePhones(ev),
-    lenses: candidateLenses(ev),
-    open_packages: Array.isArray(ev.open_packages) ? ev.open_packages : []
-  }));
+  const calendarRows = calendarProjection(openEvents);
+  if (!calendarRows) return { ok:false, sent:false, reason:'CALENDAR_DATA_INCOMPLETE' };
   const todayKey = bangkokDateKey(now, 0);
   const dedupKey = `promo:WEEKLY_CALENDAR:${todayKey}`;
   const existing = typeof store.getByDedupKey === 'function' ? await store.getByDedupKey(dedupKey) : null;
@@ -1559,7 +1566,7 @@ async function sendWeeklyCalendarPreview({
       creative_version: (Number(existing && existing.meta && existing.meta.creative_version) || 0) + 1,
       calendar_events: calendarRows
     })
-  });
+  }, existing);
   const pngBuffer = await renderWeeklyPngFn({ events: calendarRows, lang: 'th' });
   const sentMsg = await tg.sendPhoto(
     chatId,
@@ -1568,7 +1575,7 @@ async function sendWeeklyCalendarPreview({
     promoKeyboard(item.id, 1, { isCalendar: true })
   );
   if (sentMsg && sentMsg.message_id) {
-    await store.updateById(item.id, { telegram_chat_id: String(chatId), telegram_message_id: Number(sentMsg.message_id) });
+    await GrowthStore.persist(store, item, { telegram_chat_id: String(chatId), telegram_message_id: Number(sentMsg.message_id) });
   }
   return { ok: true, action: 'calendar', sent: true, item_id: item.id, event_count: calendarRows.length };
 }
@@ -1694,6 +1701,9 @@ async function sendPricingApprovalCard({
   const todayKey = bangkokDateKey(now, 0);
   const dedupKey = `pricing:${target.event_id}:${todayKey}`;
   const existing = typeof store.getByDedupKey === 'function' ? await store.getByDedupKey(dedupKey) : null;
+  if (existing && (isItemActivelyLocked(existing) || existing.status !== 'pending')) {
+    return { ok: true, sent: false, already_committed: true, item_id: existing.id };
+  }
   const item = await store.upsertItem({
     kind: 'promo_x',
     status: 'pending',
@@ -1718,7 +1728,7 @@ async function sendPricingApprovalCard({
       competitor_median: scopedMedian,
       competitor_max: scopedMax
     })
-  });
+  }, existing);
 
   const compSummary = scopedCount > 0
     ? `📊 ราคาคู่แข่ง (${scopedCount} ร้าน${useExactMarketMedian ? ' · ครบเกณฑ์ ≥3 ร้าน' : ' · ข้อมูลบางส่วน ใช้ Preset เป็นฐาน'}): ต่ำสุด ${scopedMin}฿ · กลาง ${scopedMedian}฿ · สูงสุด ${scopedMax}฿`
@@ -1743,7 +1753,7 @@ async function sendPricingApprovalCard({
 
   const sentMsg = await tg.sendMessage(chatId, cardText, pricingApprovalKeyboard(item.id));
   if (sentMsg && sentMsg.message_id) {
-    await store.updateById(item.id, { telegram_chat_id: String(chatId), telegram_message_id: Number(sentMsg.message_id) });
+    await GrowthStore.persist(store, item, { telegram_chat_id: String(chatId), telegram_message_id: Number(sentMsg.message_id) });
   }
   return { ok: true, action: 'pricing', sent: true, item_id: item.id, event_id: target.event_id, recommended_price: recommendedPrice };
 }
@@ -1974,14 +1984,14 @@ async function handleTelegramUpdate(update, options = {}) {
     if (data.startsWith('p:style:')) {
       const itemId = data.slice('p:style:'.length);
       const item = await store.getById(itemId);
-      if (!item || isItemActivelyLocked(item) || item.status === 'published') {
+      if (!item || isItemActivelyLocked(item) || item.status !== 'pending') {
         return { ok: true, action: 'promo_not_editable' };
       }
       const styles = ['canva', 'spotlight', 'urgency'];
       const curStyle = text(item.meta && item.meta.template_style) || 'canva';
       const nextStyle = styles[((styles.indexOf(curStyle) >= 0 ? styles.indexOf(curStyle) : 0) + 1) % styles.length];
       const nextVer = (Number(item.meta && item.meta.creative_version) || 1) + 1;
-      await store.updateById(item.id, {
+      const edited = await GrowthStore.persist(store, item, {
         meta: withMetaPatch(item.meta, 'CREATIVE_STYLE_SWITCHED', {
           template_style: nextStyle,
           creative_version: nextVer,
@@ -2011,7 +2021,7 @@ async function handleTelegramUpdate(update, options = {}) {
         promoKeyboard(item.id, 1)
       );
       if (sentMsg && sentMsg.message_id) {
-        await store.updateById(item.id, { telegram_message_id: Number(sentMsg.message_id) });
+        await GrowthStore.persist(store, edited, { telegram_message_id: Number(sentMsg.message_id) });
       }
       return { ok: true, action: 'p:style', item_id: item.id, template_style: nextStyle, creative_version: nextVer };
     }
@@ -2023,7 +2033,7 @@ async function handleTelegramUpdate(update, options = {}) {
         await tg.sendMessage(chatId, 'ไม่พบฉบับร่างนี้แล้วครับ กด /promo เพื่อสร้างใหม่ได้เลย', menuKeyboard());
         return { ok: true, action: 'promo_not_found' };
       }
-      if (isItemActivelyLocked(item) || item.status === 'published') {
+      if (isItemActivelyLocked(item) || item.status !== 'pending') {
         return { ok: true, action: 'promo_not_editable' };
       }
       const isCalendar = Boolean(item.meta && item.meta.card_type === 'weekly_calendar');
@@ -2032,7 +2042,7 @@ async function handleTelegramUpdate(update, options = {}) {
       const newCaption = isCalendar
         ? XPublisher.buildWeeklyCalendarCaption((item.meta && item.meta.calendar_events) || [], { lang: nextLang, variantIndex: nextVar })
         : XPublisher.buildPromoCaption(item, { lang: nextLang, variantIndex: nextVar });
-      await store.updateById(item.id, {
+      const edited = await GrowthStore.persist(store, item, {
         lang: nextLang,
         variant_index: nextVar,
         caption_text: newCaption,
@@ -2044,9 +2054,9 @@ async function handleTelegramUpdate(update, options = {}) {
       const preview = `${newCaption}\n\n💡 Reply รูปนี้พร้อมข้อความใหม่ได้ทันทีเพื่อแก้แคปชันก่อนโพสต์`;
       const kb = promoKeyboard(item.id, 1, { isCalendar });
       if (messageId) {
-        await tg.editMessageCaption(chatId, messageId, preview, kb).catch(async () => {
-          await tg.sendMessage(chatId, preview, kb);
-        });
+        const sent = await tg.editMessageCaption(chatId, messageId, preview, kb)
+          .catch(() => tg.sendMessage(chatId, preview, kb));
+        if (sent?.message_id) await GrowthStore.persist(store, edited, { telegram_message_id: sent.message_id });
       }
       return { ok: true, action: isLang ? 'p:lang' : 'p:regen', item_id: item.id, lang: nextLang, variant_index: nextVar };
     }
@@ -2059,8 +2069,10 @@ async function handleTelegramUpdate(update, options = {}) {
         await tg.sendMessage(chatId, `✅ โพสต์นี้ถูกโพสต์ลง X ไปแล้วครับ:\n${item.x_post_url || ''}`, menuKeyboard());
         return { ok: true, action: 'p:already_published' };
       }
+      if (item.status !== 'pending' || item.kind !== 'promo_x' || item.meta?.card_type === 'pricing_approval' ||
+          (await checkSystemPaused(store)).paused) return { ok: false, action: 'p:schedule_blocked' };
       const slot = XPublisher.nextBangkokPrimeSlot(now);
-      await store.updateById(item.id, {
+      await GrowthStore.persist(store, item, {
         status: 'scheduled',
         scheduled_for: slot.iso,
         meta: withMetaPatch(item.meta, 'APPROVED_FOR_SCHEDULE', {
@@ -2104,8 +2116,8 @@ async function handleTelegramUpdate(update, options = {}) {
           readValuesFn: options.readValuesFn
         });
       } catch (revalErr) {
-        const errMsg = text(revalErr && revalErr.message).slice(0, 200);
-        await store.updateById(item.id, {
+        const errMsg = 'LIVE_DATA_UNAVAILABLE';
+        await GrowthStore.persist(store, claimed, {
           error_message: `REVALIDATION_READ_ERROR: ${errMsg}`,
           meta: withMetaPatch(claimed.meta, 'REVALIDATION_TRANSIENT_ERROR', {
             executing_lock: null,
@@ -2118,8 +2130,9 @@ async function handleTelegramUpdate(update, options = {}) {
 
       if (!recheck.ok) {
         const isPriceDrift = recheck.code === 'PRICE_CHANGED';
-        await store.updateById(item.id, {
-          status: isPriceDrift ? 'pending' : 'skipped',
+        await GrowthStore.persist(store, claimed, {
+          status: isPriceDrift || recheck.code === 'CALENDAR_REVIEW_REQUIRED' ? 'pending' : 'skipped',
+          scheduled_for: null, telegram_message_id: null,
           min_price: isPriceDrift ? recheck.new_price : item.min_price,
           error_message: `REVALIDATION_${recheck.code}`,
           meta: withMetaPatch(claimed.meta, 'REVALIDATION_BLOCKED', {
@@ -2139,13 +2152,12 @@ async function handleTelegramUpdate(update, options = {}) {
       }
 
       const receiptGuard = createReceiptGuard(store, claimed, env);
+      let persisting = false;
       try {
         const isCalendar = Boolean(item.meta && item.meta.card_type === 'weekly_calendar');
         const liveCand = recheck.live || null;
-        const freshCalEvents = recheck.calendar_events || (item.meta && item.meta.calendar_events) || [];
-        const captionToPost = (isCalendar && Array.isArray(recheck.calendar_events) && recheck.calendar_events.length && !(item.meta && item.meta.owner_custom_caption === true))
-          ? XPublisher.buildWeeklyCalendarCaption(freshCalEvents, { lang: item.lang || 'th', variantIndex: Number(item.variant_index) || 0 })
-          : item.caption_text;
+        const freshCalEvents = recheck.calendar_events;
+        const captionToPost = item.caption_text;
         const pngBuffer = isCalendar
           ? await renderWeeklyPngFn({
               events: freshCalEvents,
@@ -2169,9 +2181,11 @@ async function handleTelegramUpdate(update, options = {}) {
               env,
               fetchImpl
             });
+        await GrowthStore.assertClaimCurrent(store, claimed);
         const pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl, ...receiptGuard.hooks });
-        // Persist provider receipt IMMEDIATELY before sending Telegram notification so retries can never double-post.
-        await store.updateById(item.id, {
+        if (!GrowthStore.validXReceipt(pub) || !receiptGuard.matches(pub)) throw new Error('X_RECEIPT_INVALID');
+        persisting = true;
+        await GrowthStore.persist(store, claimed, {
           status: 'published',
           caption_text: captionToPost,
           x_post_id: pub.post_id,
@@ -2188,26 +2202,12 @@ async function handleTelegramUpdate(update, options = {}) {
         const mediaNote = pub.media_attached
           ? '🖼️ แนบรูป Promo Card สำเร็จ'
           : '🔗 แสดงภาพโปสเตอร์ผ่านการ์ด OG ลิงก์ /event/... (บัญชี X ยังไม่เปิดสิทธิ์ media.write)';
-        await tg.sendMessage(chatId, `🚀 โพสต์ลง X (@KK_PhoneRental) สำเร็จแล้ว!\n${mediaNote}\n🔗 ${pub.post_url}`, menuKeyboard()).catch(() => {});
-        return { ok: true, action: 'p:post', post_id: pub.post_id, post_url: pub.post_url, media_attached: pub.media_attached };
+        const notified = await notifyOwner(tg, chatId, `🚀 โพสต์ลง X (@KK_PhoneRental) สำเร็จแล้ว!\n${mediaNote}\n🔗 ${pub.post_url}`, menuKeyboard());
+        return { ok: true, notification_confirmed: notified, action: 'p:post', post_id: pub.post_id, post_url: pub.post_url, media_attached: pub.media_attached };
       } catch (err) {
-        const errMsg = text(err && err.message).slice(0, 240);
-        await store.updateById(item.id, {
-          status: 'failed',
-          error_message: errMsg,
-          meta: withMetaPatch(claimed.meta, 'X_PUBLISH_FAILED', {
-            executing_lock: null,
-            lifecycle_state: 'FAILED',
-            ...receiptGuard.failureMeta(err)
-          })
-        });
-        const isOAuthErr = !isBufferConfigured(env) && /oauth|refresh|401|unauthorized|token/i.test(errMsg);
-        await tg.sendMessage(
-          chatId,
-          `❌ โพสต์ลง X ไม่สำเร็จ: ${errMsg.slice(0, 220)}${isOAuthErr ? '\n\nกดปุ่มด้านล่างเพื่อต่ออายุ X Token ใหม่ใน 1 คลิก แล้วกดโพสต์ซ้ำได้เลยครับ:' : ''}`,
-          isOAuthErr ? xAuthKeyboard(env, now) : menuKeyboard()
-        );
-        return { ok: false, action: 'p:post_failed', error: errMsg };
+        if (!persisting) await GrowthStore.markUnconfirmed(store, claimed, 'X_PUBLISH_UNCONFIRMED', receiptGuard.failureMeta(err)).catch(() => null);
+        await tg.sendMessage(chatId, '⚠️ ยังยืนยันผลไม่ได้ กรุณาตรวจหลังบ้านก่อนดำเนินการต่อ ห้ามสั่งซ้ำ', menuKeyboard()).catch(() => {});
+        return { ok: false, action: 'p:post_unconfirmed', reconciliation_required: true };
       }
     }
     if (data.startsWith('p:skip:')) {
@@ -2215,7 +2215,7 @@ async function handleTelegramUpdate(update, options = {}) {
       const existing = await store.getById(itemId);
       if (isItemActivelyLocked(existing)) return { ok: true, action: 'p:locked_in_flight' };
       if (existing && existing.status === 'published') return { ok: true, action: 'p:already_published' };
-      await store.updateById(itemId, {
+      await GrowthStore.persist(store, existing, {
         status: 'skipped',
         meta: withMetaPatch(existing && existing.meta, 'OWNER_REJECTED', { lifecycle_state: 'REJECTED' })
       });
@@ -2234,7 +2234,7 @@ async function handleTelegramUpdate(update, options = {}) {
       const isForce = data.startsWith('s:force:');
       const itemId = data.slice(isForce ? 's:force:'.length : 's:approve:'.length);
       const item = await store.getById(itemId);
-      if (!item) return { ok: true, action: 'scan_not_found' };
+      if (!item || item.kind !== 'scan_event') return { ok: true, action: 'scan_not_found' };
       if (item.status === 'published' && item.published_event_id) {
         await tg.sendMessage(chatId, `✅ งานนี้ขึ้นหน้าเว็บไปแล้วครับ:\n${eventOrigin}/event/${encodeURIComponent(item.published_event_id)}`);
         return { ok: true, action: 's:already_published', event_id: item.published_event_id };
@@ -2242,7 +2242,7 @@ async function handleTelegramUpdate(update, options = {}) {
 
       if (item.kind !== 'scan_event' || item.status !== 'pending') {
         if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
-        await tg.sendMessage(chatId, 'การ์ดนี้ไม่อยู่ในคิวอนุมัติแล้วครับ', menuKeyboard());
+        await tg.sendMessage(chatId, 'การ์ดนี้ไม่อยู่ในคิวอนุมัติแล้วครับ', menuKeyboard()).catch(() => {});
         return { ok: true, action: 's:closed_card' };
       }
 
@@ -2269,6 +2269,12 @@ async function handleTelegramUpdate(update, options = {}) {
       if (govCtx && (govCtx.ownerLocked.has(fp) || hold === 'OWNER_VISIBILITY_LOCKED')) {
         if (typeof store.skipScanIfIdle === 'function') {
           await store.skipScanIfIdle(item, 'BLOCKED_BY_OWNER_LOCK', 'OWNER_VISIBILITY_LOCKED');
+        } else {
+          await GrowthStore.persist(store, item, {
+            status: 'skipped',
+            error_message: 'OWNER_VISIBILITY_LOCKED',
+            meta: withMetaPatch(item.meta, 'BLOCKED_BY_OWNER_LOCK', { lifecycle_state: 'CONFLICT' })
+          });
         }
         if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
         await tg.sendMessage(chatId, `🔒 ระงับการเปิดงาน "${item.event_name}" เนื่องจากตรงกับงานที่เจ้าของสั่งปิด/ซ่อนไว้ (Owner Lock)`, menuKeyboard());
@@ -2315,7 +2321,10 @@ async function handleTelegramUpdate(update, options = {}) {
         return { ok: true, action: 's:duplicate_callback_fenced', item_id: item.id };
       }
 
+      let persisting = false;
+      let stage = 'GAS_POSTER_UPLOAD_UNCONFIRMED';
       try {
+        await GrowthStore.assertClaimCurrent(store, claimed);
         const rawPosterUrl = text(item.poster_url);
         let finalPosterUrl = rawPosterUrl;
         let posterMirror = null;
@@ -2328,10 +2337,21 @@ async function handleTelegramUpdate(update, options = {}) {
           posterMirror = await Promise.resolve(mirrorPosterFn(
             { posterUrl: rawPosterUrl, eventName: item.event_name, eventDate: item.event_date },
             { env, fetchImpl, loadPosterBufferFn }
-          )).catch(err => ({ ok: false, skipped: false, poster_url: rawPosterUrl, reason: scrubSecret(err && err.message, env.KK_ADMIN_API_KEY).slice(0, 120) }));
+          ));
+          // After uploadPoster is attempted, any missing, partial or conflicting
+          // receipt must stop the chain. Only a pre-dispatch miss can fall back.
+          if (!posterMirror || posterMirror.mutation_outcome_uncertain === true ||
+              (posterMirror.ok === true
+                ? !isStrictDrivePosterUrl(posterMirror.poster_url) ||
+                  posterMirror.file_id !== new URL(posterMirror.poster_url).searchParams.get('id')
+                : posterMirror.upload_dispatched !== false)) {
+            throw new Error('GAS_POSTER_UPLOAD_UNCONFIRMED');
+          }
         }
+        stage = 'GAS_CREATE_EVENT_UNCONFIRMED';
         const posterMirrored = Boolean(posterMirror && posterMirror.ok && isStrictDrivePosterUrl(posterMirror.poster_url));
         if (posterMirrored) finalPosterUrl = posterMirror.poster_url;
+        await GrowthStore.assertClaimCurrent(store, claimed);
         const created = await createEventFn({
           event_name: item.event_name,
           event_date: item.event_date,
@@ -2340,6 +2360,7 @@ async function handleTelegramUpdate(update, options = {}) {
           source_url: item.meta && item.meta.source_url
         }, { env, fetchImpl });
         const newEventId = created.event_id;
+        if (created.ok !== true || !/^EVT-[A-Z0-9-]+$/i.test(newEventId)) throw new Error('GAS_EVENT_ID_MISSING');
 
         // Post-write readback verification when Core reader is configured
         let readbackVerified = null;
@@ -2350,8 +2371,9 @@ async function handleTelegramUpdate(update, options = {}) {
             readValuesBatchFn: options.readValuesBatchFn
           }).catch(() => null);
           if (postCtx) {
-            readbackVerified = Boolean((newEventId && postCtx.eventIds.has(newEventId)) || postCtx.existingAll.has(fp));
+            readbackVerified = postCtx.eventIds.has(newEventId);
           }
+          if (!readbackVerified) throw new Error('GAS_EVENT_READBACK_UNVERIFIED');
         }
 
         const mirrorPatch = posterMirrored
@@ -2366,7 +2388,8 @@ async function handleTelegramUpdate(update, options = {}) {
                   poster_mirror_warning: scrubSecret(posterMirror.reason, env.KK_ADMIN_API_KEY).slice(0, 160)
                 }
               : {});
-        await store.updateById(item.id, {
+        persisting = true;
+        await GrowthStore.persist(store, claimed, {
           status: 'published',
           published_event_id: newEventId,
           poster_url: finalPosterUrl,
@@ -2391,13 +2414,13 @@ async function handleTelegramUpdate(update, options = {}) {
                   ? '\n🖼️ โปสเตอร์: ใช้ลิงก์ต้นทางชั่วคราว (อัปโหลดลง Drive ไม่สำเร็จ)'
                   : '\n🖼️ โปสเตอร์: ลิงก์เดิมเป็นโฟลเดอร์/ไม่ใช่ไฟล์รูป — เปิดงานแบบไม่มีโปสเตอร์ กรุณาอัปโหลดโปสเตอร์ในหลังบ้าน')
               : '');
-        await tg.sendMessage(
+        const notified = await notifyOwner(tg,
           chatId,
           `✅ อนุมัติขึ้นหน้าเว็บเรียบร้อย!\n🎤 ${item.event_name}\n📅 ${formatDateDisplay(item.event_date)}\n🆔 ${newEventId || '(บันทึกใน 01_Events แล้ว)'}${posterLine}${readbackLine}\n🔗 ${link}`,
           kb
         );
         return {
-          ok: true,
+          ok: true, notification_confirmed: notified,
           action: 's:approve',
           event_id: newEventId,
           poster_url: finalPosterUrl,
@@ -2405,24 +2428,9 @@ async function handleTelegramUpdate(update, options = {}) {
           readback_verified: readbackVerified
         };
       } catch (err) {
-        const errMsg = scrubSecret(err && err.message, env.KK_ADMIN_API_KEY).slice(0, 240);
-        const unconfirmed = Boolean(err && err.code === 'GAS_CREATE_EVENT_UNCONFIRMED');
-        await store.updateById(item.id, {
-          status: 'failed',
-          error_message: errMsg,
-          meta: withMetaPatch(claimed.meta, unconfirmed ? 'GAS_CREATE_EVENT_UNCONFIRMED' : 'GAS_CREATE_EVENT_FAILED', {
-            executing_lock: null,
-            lifecycle_state: unconfirmed ? 'UNCONFIRMED' : 'FAILED'
-          })
-        });
-        await tg.sendMessage(
-          chatId,
-          unconfirmed
-            ? `⚠️ ส่งคำสั่งเพิ่มงานแล้วแต่ยังยืนยันผลไม่ได้ (${errMsg.slice(0, 160)})\nกรุณาเช็คในหลังบ้าน/01_Events ก่อนสั่งเพิ่มซ้ำ เพื่อป้องกันงานซ้ำ`
-            : `❌ เพิ่มงานลง Core Sheet ไม่สำเร็จ: ${errMsg.slice(0, 220)}`,
-          menuKeyboard()
-        );
-        return { ok: false, action: unconfirmed ? 's:approve_unconfirmed' : 's:approve_failed', error: errMsg };
+        if (!persisting) await GrowthStore.markUnconfirmed(store, claimed, stage).catch(() => null);
+        await tg.sendMessage(chatId, '⚠️ ยังยืนยันผลไม่ได้ กรุณาตรวจหลังบ้านก่อนดำเนินการต่อ ห้ามสั่งซ้ำ', menuKeyboard()).catch(() => {});
+        return { ok: false, action: 's:approve_unconfirmed', reconciliation_required: true };
       }
     }
     if (data.startsWith('s:skip:')) {
@@ -2432,7 +2440,7 @@ async function handleTelegramUpdate(update, options = {}) {
       if (isItemActivelyLocked(existing) || existing.meta?.scan_delivery_attempt) return { ok: true, action: 's:locked_in_flight' };
       const skipped = typeof store.skipScanIfIdle === 'function'
         ? await store.skipScanIfIdle(existing, 'OWNER_REJECTED_SCAN')
-        : await store.updateById(itemId, {
+        : await GrowthStore.persist(store, existing, {
           status: 'skipped', meta: withMetaPatch(existing.meta, 'OWNER_REJECTED_SCAN', { lifecycle_state: 'REJECTED' })
         });
       if (!skipped) return { ok: true, action: 's:locked_in_flight' };
@@ -2480,7 +2488,7 @@ async function handleTelegramUpdate(update, options = {}) {
         return { ok: false, action: 'prc:governance_read_failed', error: errMsg };
       }
       if (govCtx.ownerLocked.has(item.event_id) || govCtx.ownerLocked.has(normalizeEventFingerprint(item.event_name, item.event_date))) {
-        await store.updateById(item.id, {
+        await GrowthStore.persist(store, item, {
           status: 'skipped',
           error_message: 'OWNER_VISIBILITY_LOCKED',
           meta: withMetaPatch(item.meta, 'PRICING_BLOCKED_BY_OWNER_LOCK', { lifecycle_state: 'CONFLICT' })
@@ -2512,10 +2520,14 @@ async function handleTelegramUpdate(update, options = {}) {
           overridePayload.use_case_override = text(existingOv.use_case_override);
         }
       }
+      let persisting = false;
       try {
+        await GrowthStore.assertClaimCurrent(store, claimed);
         const applied = await upsertOverrideFn(overridePayload, { env, fetchImpl });
-
-        await store.updateById(item.id, {
+        if (!applied?.ok || applied.event_id !== item.event_id || applied.template_id !== templateId ||
+            applied.override_price !== targetPrice) throw new Error('OVERRIDE_ACK_INVALID');
+        persisting = true;
+        await GrowthStore.persist(store, claimed, {
           status: 'published',
           error_message: null,
           meta: withMetaPatch(claimed.meta, 'PRICING_OVERRIDE_COMPLETED', {
@@ -2525,21 +2537,16 @@ async function handleTelegramUpdate(update, options = {}) {
           })
         });
         if (messageId) await tg.editMessageReplyMarkup(chatId, messageId, { inline_keyboard: [] }).catch(() => {});
-        await tg.sendMessage(
+        const notified = await notifyOwner(tg,
           chatId,
           `✅ อัปเดตราคาหน้าเว็บสำเร็จ! (ไม่กระทบราคา Booking ลูกค้าเดิม)\n🎤 ${item.event_name}\n📦 ${templateId} → ${applied.override_price.toLocaleString('en-US')}฿`,
           menuKeyboard()
         );
-        return { ok: true, action: 'prc:approve', event_id: item.event_id, template_id: templateId, override_price: applied.override_price };
+        return { ok: true, notification_confirmed: notified, action: 'prc:approve', event_id: item.event_id, template_id: templateId, override_price: applied.override_price };
       } catch (err) {
-        const errMsg = text(err && err.message).slice(0, 220);
-        await store.updateById(item.id, {
-          status: 'failed',
-          error_message: errMsg,
-          meta: withMetaPatch(claimed.meta, 'PRICING_OVERRIDE_FAILED', { executing_lock: null, lifecycle_state: 'FAILED' })
-        });
-        await tg.sendMessage(chatId, `❌ อัปเดตราคาไม่สำเร็จ: ${errMsg}`, menuKeyboard());
-        return { ok: false, action: 'prc:approve_failed', error: errMsg };
+        if (!persisting) await GrowthStore.markUnconfirmed(store, claimed, 'PRICING_OVERRIDE_UNCONFIRMED').catch(() => null);
+        await tg.sendMessage(chatId, '⚠️ ยังยืนยันผลไม่ได้ กรุณาตรวจหลังบ้านก่อนดำเนินการต่อ ห้ามสั่งซ้ำ', menuKeyboard()).catch(() => {});
+        return { ok: false, action: 'prc:approve_unconfirmed', reconciliation_required: true };
       }
     }
     if (data.startsWith('prc:skip:')) {
@@ -2548,7 +2555,7 @@ async function handleTelegramUpdate(update, options = {}) {
       if (isItemActivelyLocked(existing) || (existing && existing.status === 'published')) {
         return { ok: true, action: 'prc:not_editable' };
       }
-      await store.updateById(itemId, {
+      await GrowthStore.persist(store, existing, {
         status: 'skipped',
         meta: withMetaPatch(existing && existing.meta, 'OWNER_REJECTED_PRICING', { lifecycle_state: 'REJECTED' })
       });
@@ -2571,7 +2578,7 @@ async function handleTelegramUpdate(update, options = {}) {
   // Reply-to-card custom caption edit OR numeric price override edit!
   if (msg.reply_to_message && rawText && !rawText.startsWith('/')) {
     const target = await store.findByTelegramMessage(chatId, msg.reply_to_message.message_id);
-    if (target && target.kind === 'promo_x' && target.status !== 'published' && !isItemActivelyLocked(target)) {
+    if (target && target.kind === 'promo_x' && target.status === 'pending' && !isItemActivelyLocked(target)) {
       if (target.meta && target.meta.card_type === 'pricing_approval') {
         const numTokens = rawText.replace(/,/g, '').match(/\d+/g) || [];
         const newPrice = numTokens.length === 1 ? Number(numTokens[0]) : NaN;
@@ -2579,7 +2586,7 @@ async function handleTelegramUpdate(update, options = {}) {
           await tg.sendMessage(chatId, '⚠️ กรุณาตอบกลับเป็นตัวเลขราคา 300–5,000 บาทเพียงค่าเดียว (เช่น 1190) ครับ');
           return { ok: false, action: 'pricing_reply_invalid' };
         }
-        await store.updateById(target.id, {
+        await GrowthStore.persist(store, target, {
           min_price: newPrice,
           meta: withMetaPatch(target.meta, 'OWNER_EDITED_PRICE', {
             recommended_price: newPrice,
@@ -2594,7 +2601,7 @@ async function handleTelegramUpdate(update, options = {}) {
         return { ok: true, action: 'reply_price_updated', item_id: target.id, override_price: newPrice };
       }
 
-      await store.updateById(target.id, {
+      await GrowthStore.persist(store, target, {
         caption_text: rawText,
         meta: withMetaPatch(target.meta, 'OWNER_REPLY_CAPTION_EDITED', {
           owner_custom_caption: true,
@@ -2935,7 +2942,6 @@ async function handleCronTask(payload = {}, options = {}) {
       } catch (err) {
         const errMsg = text(err && err.message).slice(0, 200);
         deliveryErrors.push({ id: item.id, error: errMsg });
-
       }
     }
 
@@ -2990,8 +2996,8 @@ async function handleCronTask(payload = {}, options = {}) {
           readValuesFn: options.readValuesFn
         });
       } catch (revalErr) {
-        const errMsg = text(revalErr && revalErr.message).slice(0, 200);
-        await store.updateById(item.id, {
+        const errMsg = 'LIVE_DATA_UNAVAILABLE';
+        await GrowthStore.persist(store, claimed, {
           error_message: `REVALIDATION_READ_ERROR: ${errMsg}`,
           meta: withMetaPatch(claimed.meta, 'SCHEDULED_REVALIDATION_TRANSIENT_ERROR', {
             executing_lock: null,
@@ -3004,8 +3010,9 @@ async function handleCronTask(payload = {}, options = {}) {
 
       if (!recheck.ok) {
         const isPriceDrift = recheck.code === 'PRICE_CHANGED';
-        await store.updateById(item.id, {
-          status: isPriceDrift ? 'pending' : 'skipped',
+        await GrowthStore.persist(store, claimed, {
+          status: isPriceDrift || recheck.code === 'CALENDAR_REVIEW_REQUIRED' ? 'pending' : 'skipped',
+          scheduled_for: null, telegram_message_id: null,
           min_price: isPriceDrift ? recheck.new_price : item.min_price,
           error_message: `REVALIDATION_${recheck.code}`,
           meta: withMetaPatch(claimed.meta, 'SCHEDULED_REVALIDATION_BLOCKED', {
@@ -3024,13 +3031,12 @@ async function handleCronTask(payload = {}, options = {}) {
       }
 
       const receiptGuard = createReceiptGuard(store, claimed, env);
+      let persisting = false;
       try {
         const isCalendar = Boolean(item.meta && item.meta.card_type === 'weekly_calendar');
         const liveCand = recheck.live || null;
-        const freshCalEvents = recheck.calendar_events || (item.meta && item.meta.calendar_events) || [];
-        const captionToPost = (isCalendar && Array.isArray(recheck.calendar_events) && recheck.calendar_events.length && !(item.meta && item.meta.owner_custom_caption === true))
-          ? XPublisher.buildWeeklyCalendarCaption(freshCalEvents, { lang: item.lang || 'th', variantIndex: Number(item.variant_index) || 0 })
-          : item.caption_text;
+        const freshCalEvents = recheck.calendar_events;
+        const captionToPost = item.caption_text;
         const pngBuffer = isCalendar
           ? await renderWeeklyPngFn({
               events: freshCalEvents,
@@ -3054,8 +3060,11 @@ async function handleCronTask(payload = {}, options = {}) {
               env,
               fetchImpl
             });
+        await GrowthStore.assertClaimCurrent(store, claimed);
         const pub = await publishXFn({ caption: captionToPost, pngBuffer, env, fetchImpl, ...receiptGuard.hooks });
-        await store.updateById(item.id, {
+        if (!GrowthStore.validXReceipt(pub) || !receiptGuard.matches(pub)) throw new Error('X_RECEIPT_INVALID');
+        persisting = true;
+        await GrowthStore.persist(store, claimed, {
           status: 'published',
           caption_text: captionToPost,
           x_post_id: pub.post_id,
@@ -3068,27 +3077,15 @@ async function handleCronTask(payload = {}, options = {}) {
             ...receiptGuard.successMeta(pub)
           })
         });
-        await tg.sendMessage(
+        const notified = await notifyOwner(tg,
           ownerChatId,
           `⏰🚀 โพสต์คิวเวลาทองลง X สำเร็จแล้ว!\n🎤 ${item.event_name}\n🔗 ${pub.post_url}`
-        ).catch(() => {});
-        results.push({ id: item.id, ok: true, post_url: pub.post_url });
+        );
+        results.push({ id: item.id, ok: true, notification_confirmed: notified, post_url: pub.post_url });
       } catch (err) {
-        const errMsg = text(err && err.message).slice(0, 240);
-        await store.updateById(item.id, {
-          status: 'failed',
-          error_message: errMsg,
-          meta: withMetaPatch(claimed.meta, 'SCHEDULED_X_PUBLISH_FAILED', {
-            executing_lock: null,
-            lifecycle_state: 'FAILED',
-            ...receiptGuard.failureMeta(err)
-          })
-        });
-        await tg.sendMessage(
-          ownerChatId,
-          `❌ โพสต์คิวเวลาทองไม่สำเร็จ (${item.event_name}): ${errMsg.slice(0, 200)}`
-        ).catch(() => {});
-        results.push({ id: item.id, ok: false, error: errMsg });
+        if (!persisting) await GrowthStore.markUnconfirmed(store, claimed, 'SCHEDULED_X_UNCONFIRMED', receiptGuard.failureMeta(err)).catch(() => null);
+        await notifyOwner(tg, ownerChatId, '⚠️ ยังยืนยันผลการโพสต์ตามเวลาไม่ได้ กรุณาตรวจหลังบ้าน ห้ามสั่งซ้ำ');
+        results.push({ id: item.id, ok: false, reconciliation_required: true });
       }
     }
     return { ok: true, task: 'post_scheduled', processed: results.length, results };
@@ -3113,6 +3110,7 @@ module.exports = {
   fetchGovernanceContext,
   fetchLiveEventsIndex,
   revalidatePromoItemBeforePublish,
+  checkedCalendar,
   buildScanApprovalCaption,
   deliverScanApprovalCard,
   handleTelegramUpdate,

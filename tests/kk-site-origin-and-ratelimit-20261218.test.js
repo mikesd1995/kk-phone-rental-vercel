@@ -251,17 +251,21 @@ test('Telegram approval pins a valid domain before acknowledgment, claim, poster
   }
   assert.deepEqual(calls,[]);
   env.KK_SITE_ORIGIN=site;
-  const item={id:'queued',kind:'scan_event',status:'pending',event_name:'Synthetic',event_date:'2027-12-20',meta:{}};
+  const item={id:'queued',kind:'scan_event',status:'pending',event_name:'Synthetic',event_date:'2027-12-20',updated_at:'2026-12-18T00:00:00.000Z',queue_revision:null,meta:{}};
+  let created=false;
+  const claimLock='11111111-1111-4111-8111-111111111111';
   const result=await bot.handleTelegramUpdate(callback('approve'),{
     env,fetchImpl:unexpected,
-    readValuesBatchFn:async()=>[[['event_id','event_name','event_date']],[['booking_id','booking_status','event_id']]],
+    readValuesBatchFn:async()=>[[['event_id','event_name','event_date','venue','poster_url','status','is_public'],...(created?[['EVT-TEST-1',item.event_name,item.event_date,'','','open','TRUE']]:[])],[['booking_id','booking_status','event_id']]],
     store:{getPauseState:async()=>({paused:false}),getById:async()=>item,
-      claimForExecution:async()=>({...item,meta:{executing_lock:'synthetic'}}),
-      updateById:async(id,patch)=>{calls.push([id,patch.status]);}},
+      ownsClaim:row=>row&&row._claim_lock_id===claimLock,
+      claimForExecution:async()=>{item.meta={executing_lock:claimLock};return {...item,_claim_lock_id:claimLock};},
+      updateById:async(id,patch)=>{calls.push([id,patch.status]);Object.assign(item,patch);return {...item};}},
     tg:{answerCallbackQuery:async()=>{},sendMessage:async(_,message)=>{calls.push(message);}},
     createEventFn:async()=>{
       env.KK_SITE_ORIGIN='https://changed.example.test/path';
-      return {event_id:'EVT-TEST-1'};
+      created=true;
+      return {ok:true,event_id:'EVT-TEST-1'};
     }
   });
   assert.equal(result.ok,true);

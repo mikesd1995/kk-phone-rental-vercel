@@ -17,8 +17,10 @@ const NOW_BKK = new Date('2026-12-09T10:30:00Z'); // 2026-12-09 17:30 ICT
 
 function makeMemoryStore() {
   const rows = new Map();
+  const owned = new WeakSet();
   let seq = 1;
   const toUuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const { randomUUID } = require('node:crypto');
   return {
     rows,
     async upsertItem(rec) {
@@ -43,6 +45,17 @@ function makeMemoryStore() {
         if (String(r.telegram_chat_id) === String(chatId) && Number(r.telegram_message_id) === Number(msgId)) return r;
       }
       return null;
+    },
+    async getPauseState() { return { paused: false }; },
+    ownsClaim(row) { return owned.has(row); },
+    async claimForExecution(id, statuses, meta, expected) {
+      const row = rows.get(id);
+      if (!row || row !== expected || row.meta?.executing_lock || !statuses.includes(row.status)) return null;
+      const lock = randomUUID();
+      row.meta = { ...row.meta, ...meta, executing_lock: lock };
+      const claim = { ...row, _claim_lock_id: lock };
+      owned.add(claim);
+      return claim;
     },
     async updateById(id, patch) {
       const r = rows.get(id);
@@ -302,7 +315,14 @@ test('Telegram Growth Bot enforces secret header & owner lock, handles /promo ->
       env,
       store,
       tg,
-      now: NOW_BKK, readValuesBatchFn: emptyGovernance,
+      now: NOW_BKK,
+      readValuesBatchFn: async () => [
+        [
+          ['event_id', 'event_name', 'event_date', 'venue', 'poster_url', 'status', 'is_public'],
+          ...(createdPayloads.length ? [['EVT-20270125-BRAND-NEW', 'Brand New K-Pop Tour 2027', '2027-01-25', 'IMPACT Arena', '', 'open', 'TRUE']] : [])
+        ],
+        [['booking_id', 'booking_status', 'event_id']]
+      ],
       createEventFn: async cand => {
         createdPayloads.push(cand);
         return { ok: true, event_id: 'EVT-20270125-BRAND-NEW' };
@@ -362,7 +382,7 @@ test('GrowthStore supports opaque sb_secret_ keys, JWT service_role keys, atomic
     serviceKey: 'sb_secret_opaque_key_123',
     fetchImpl: async (url, opts) => {
       seenCalls.push({ url, headers: opts.headers, method: opts.method, body: opts.body ? JSON.parse(opts.body) : null });
-      return { ok: true, status: 200, text: async () => JSON.stringify([{ id: '00000000-0000-4000-8000-000000000099', status: 'pending', meta: {} }]) };
+      return { ok: true, status: 200, text: async () => JSON.stringify([{ id: '00000000-0000-4000-8000-000000000099', status: 'pending', kind: 'scan_event', dedup_key: 'scan:test', updated_at: NOW_BKK.toISOString(), queue_revision: null, meta: {} }]) };
     }
   });
   await sbSecretStore.listQueue({ kind: 'scan_event' });
@@ -372,6 +392,8 @@ test('GrowthStore supports opaque sb_secret_ keys, JWT service_role keys, atomic
 
   let locked = false;
   const rowId = '00000000-0000-4000-8000-000000000077';
+  let current = { id: rowId, status: 'pending', kind: 'promo_x', meta: {}, dedup_key: 'promo:dummy',
+    updated_at: NOW_BKK.toISOString(), queue_revision: null };
   const jwtStore = GrowthStore.createGrowthStore({
     url: 'https://demo.supabase.co',
     serviceKey: 'eyJhbGciOiJIUzI1NiJ9.jwt.sig',
@@ -380,7 +402,7 @@ test('GrowthStore supports opaque sb_secret_ keys, JWT service_role keys, atomic
         return {
           ok: true,
           status: 200,
-          text: async () => JSON.stringify([{ id: rowId, status: 'pending', meta: locked ? { executing_lock: 'held' } : {} }])
+          text: async () => JSON.stringify([current])
         };
       }
       if (opts.method === 'PATCH' && url.includes('meta->>executing_lock=is.null')) {
@@ -388,14 +410,16 @@ test('GrowthStore supports opaque sb_secret_ keys, JWT service_role keys, atomic
         if (locked) return { ok: true, status: 200, text: async () => '[]' };
         locked = true;
         const body = JSON.parse(opts.body);
-        return { ok: true, status: 200, text: async () => JSON.stringify([{ id: rowId, status: 'pending', meta: body.meta }]) };
+        current = { ...current, meta: body.meta, queue_revision: require('node:crypto').randomUUID() };
+        return { ok: true, status: 200, text: async () => JSON.stringify([current]) };
       }
       throw new Error('Unexpected store call: ' + url);
     }
   });
 
-  const firstClaim = await jwtStore.claimForExecution(rowId, ['pending']);
-  const duplicateClaim = await jwtStore.claimForExecution(rowId, ['pending']);
+  const snapshot = await jwtStore.getById(rowId);
+  const firstClaim = await jwtStore.claimForExecution(rowId, ['pending'], {}, snapshot);
+  const duplicateClaim = await jwtStore.claimForExecution(rowId, ['pending'], {}, snapshot);
   assert.ok(firstClaim && firstClaim._claim_lock_id);
   assert.equal(duplicateClaim, null, 'second concurrent callback must be fenced');
 });
@@ -883,7 +907,7 @@ test('Wave 2 — Keyword Promo Lookup, Creative Style Switcher, Weekly Calendar 
   assert.equal(styledRow.meta.template_style, 'spotlight');
   assert.equal(styledRow.meta.creative_version, 2);
 
-  // 2) Weekly Calendar 1080x1350 PNG + p:lang/p:regen calendar preservation + X Publish live caption refresh
+  // 2) Weekly Calendar 1080x1350 PNG + p:lang/p:regen calendar preservation + X publish exact reviewed content
   const calRes = await GrowthBot.handleTelegramUpdate(
     { message: { chat: { id: OWNER_CHAT }, text: '/calendar' } },
     { env, store, tg, now: NOW_BKK, readValuesBatchFn: readBatch }
@@ -914,7 +938,8 @@ test('Wave 2 — Keyword Promo Lookup, Creative Style Switcher, Weekly Calendar 
 
   let publishedCalendarBytes = 0;
   let publishedCalendarCaption = '';
-  // Simulate Winter Showcase getting booked before p:post -> live revalidation must refresh caption too!
+  // The owner reviewed two entries. A new booking must stop publication and request fresh approval.
+  const originalCalendar = structuredClone(calItem);
   const tablesAfterWinterBooked = [
     [
       ...tables[0],
@@ -936,13 +961,49 @@ test('Wave 2 — Keyword Promo Lookup, Creative Style Switcher, Weekly Calendar 
         publishedCalendarCaption = caption;
         publishedCalendarBytes = pngBuffer.length;
         assert.equal(pngBuffer.subarray(0, 4).toString('hex'), '89504e47');
-        return { ok: true, post_id: 'x-cal-1', post_url: 'https://x.com/KK_PhoneRental/status/x-cal-1', media_attached: true };
+        return { ok: true, post_id: '9000000123', post_url: 'https://x.com/KK_PhoneRental/status/9000000123', media_attached: true };
       }
     }
   );
-  assert.equal(calPub.ok, true);
+  assert.equal(calPub.ok, false);
+  assert.equal(calPub.code, 'CALENDAR_REVIEW_REQUIRED');
+  assert.equal(publishedCalendarBytes, 0);
+  assert.equal(publishedCalendarCaption, '');
+  assert.equal(calItem.status, 'pending');
+  assert.equal(calItem.telegram_message_id, null);
+  assert.equal(calItem.caption_text, originalCalendar.caption_text);
+  assert.deepEqual(calItem.meta.calendar_events, originalCalendar.meta.calendar_events);
+  const scheduledStore = makeMemoryStore();
+  const {id: previousId, ...scheduledView} = originalCalendar;
+  const scheduled = await scheduledStore.upsertItem({...scheduledView,status:'scheduled',scheduled_for:'2026-12-09T10:00:00Z'});
+  assert.ok(previousId && scheduled.id);
+  const cronResult = await GrowthBot.handleCronTask({task:'post_scheduled'},{
+    env, store:scheduledStore, tg, now:NOW_BKK, readValuesBatchFn:async()=>tablesAfterWinterBooked,
+    publishXFn:async()=>{ throw new Error('unexpected dispatch'); }
+  });
+  assert.equal(cronResult.results[0].skipped_conflict,'CALENDAR_REVIEW_REQUIRED');
+  assert.equal(scheduled.status,'pending');
+  assert.equal(scheduled.scheduled_for,null);
+  assert.equal(scheduled.caption_text,originalCalendar.caption_text);
+  const redraft = await GrowthBot.handleTelegramUpdate(
+    {message:{chat:{id:OWNER_CHAT},text:'/calendar'}},
+    {env,store,tg,now:NOW_BKK,readValuesBatchFn:async()=>tablesAfterWinterBooked});
+  assert.equal(redraft.event_count,1);
+  const reviewed = await store.getById(redraft.item_id);
+  const approvedText = reviewed.caption_text;
+  const republished = await GrowthBot.handleTelegramUpdate(
+    {callback_query:{id:'cq-fresh-cal',message:{chat:{id:OWNER_CHAT},message_id:reviewed.telegram_message_id},data:'p:post:'+reviewed.id}},
+    {env,store,tg,now:NOW_BKK,readValuesBatchFn:async()=>tablesAfterWinterBooked,
+      publishXFn:async({caption,pngBuffer})=>{
+        publishedCalendarCaption=caption;
+        publishedCalendarBytes=pngBuffer.length;
+        assert.equal(pngBuffer.subarray(0,4).toString('hex'),'89504e47');
+        return {ok:true,post_id:'9000000123',post_url:'https://x.com/KK_PhoneRental/status/9000000123',media_attached:true};
+      }});
+  assert.equal(republished.ok,true);
+  assert.equal(publishedCalendarCaption,approvedText);
   assert.ok(publishedCalendarBytes > 15000, 'Published Weekly Calendar PNG must be a real rendered PNG buffer');
-  assert.doesNotMatch(publishedCalendarCaption, /Winter Showcase/, 'Live-revalidated calendar caption must drop newly booked date');
+  assert.doesNotMatch(publishedCalendarCaption, /Winter Showcase/, 'Only the new approval may publish the revised calendar');
   assert.match(publishedCalendarCaption, /JASP\.ER/);
 
   // 3) Pricing Intelligence Card (/pricing Jasper) -> canonical 3-competitor median distinct from 1290 preset -> 5-digit reject -> 1190 edit -> preserve existing 04_Event_Overrides columns
@@ -1604,7 +1665,16 @@ test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rent
       env,
       store,
       tg,
-      now: NOW_BKK, readValuesBatchFn: emptyGovernance,
+      now: NOW_BKK,
+      readValuesBatchFn: async () => [
+        [
+          ['event_id', 'event_name', 'event_date', 'venue', 'poster_url', 'status', 'is_public'],
+          ...(sequence.some(p => p.action === 'createEvent')
+            ? [['EVT-20270228-ULLAVEE', 'ULLAVEE LOVE BEYOND TIME', '2027-02-28', 'BITEC Bangna', 'https://drive.google.com/thumbnail?id=1DriveMirroredId99999&sz=w1200', 'open', 'TRUE']]
+            : [])
+        ],
+        [['booking_id', 'booking_status', 'event_id']]
+      ],
       loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' }),
       fetchImpl: async (_url, init) => {
         const payload = JSON.parse(init.body);
@@ -1645,7 +1715,7 @@ test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rent
   assert.ok(receipt);
   assert.match(receipt.text, /บันทึกลง Google Drive/);
 
-  // 5) Graceful fallback: if uploadPoster fails, s:approve still succeeds with original external poster_url
+  // 5) A lost upload response requires reconciliation before any createEvent call
   const storeFail = makeMemoryStore();
   const itemFail = await storeFail.upsertItem({
     kind: 'scan_event',
@@ -1665,7 +1735,16 @@ test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rent
       env,
       store: storeFail,
       tg: tgFail,
-      now: NOW_BKK, readValuesBatchFn: emptyGovernance,
+      now: NOW_BKK,
+      readValuesBatchFn: async () => [
+        [
+          ['event_id', 'event_name', 'event_date', 'venue', 'poster_url', 'status', 'is_public'],
+          ...(sequence.some(p => p.action === 'createEvent')
+            ? [['EVT-20270228-ULLAVEE', 'ULLAVEE LOVE BEYOND TIME', '2027-02-28', 'BITEC Bangna', 'https://drive.google.com/thumbnail?id=1DriveMirroredId99999&sz=w1200', 'open', 'TRUE']]
+            : [])
+        ],
+        [['booking_id', 'booking_status', 'event_id']]
+      ],
       loadPosterBufferFn: async () => ({ buf: fakeJpeg, mime: 'image/jpeg' }),
       fetchImpl: async (_url, init) => {
         const payload = JSON.parse(init.body);
@@ -1677,13 +1756,11 @@ test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rent
       }
     }
   );
-  assert.equal(resFail.ok, true);
-  assert.equal(resFail.poster_mirrored, false);
-  assert.equal(seqFail[1].action, 'createEvent');
-  assert.equal(seqFail[1].poster_url, 'https://www.thaiticketmajor.com/img/fallback.jpg');
-  const fbReceipt = tgFail.log.find(m => m.method === 'sendMessage' && /อนุมัติขึ้นหน้าเว็บเรียบร้อย/.test(m.text));
-  assert.ok(fbReceipt);
-  assert.match(fbReceipt.text, /ใช้ลิงก์ต้นทางชั่วคราว/);
+  assert.equal(resFail.ok, false);
+  assert.equal(resFail.reconciliation_required,true);
+  assert.deepEqual(seqFail.map(x => x.action),['uploadPoster']);
+  assert.equal((await storeFail.getById(itemFail.id)).meta.lifecycle_state,'UNCONFIRMED');
+  assert.equal(tgFail.log.some(m => m.method === 'sendMessage' && /อนุมัติขึ้นหน้าเว็บเรียบร้อย/.test(m.text)),false);
 
   // 6) Review fixes: Drive folder/non-file links are never treated as posters; only strict Drive file links skip mirroring
   assert.equal(GrowthBot.isGoogleDriveUrl('https://drive.google.com/drive/folders/1m6sOf1vl6l_tHscb-tNkTUjlEy82ELHl'), false);
@@ -1707,7 +1784,16 @@ test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rent
   const resFolder = await GrowthBot.handleTelegramUpdate(
     { callback_query: { id: 'cq-ag30-fd', data: `s:force:${itemFolder.id}`, message: { chat: { id: OWNER_CHAT }, message_id: 503 } } },
     {
-      env, store: storeFolder, tg: tgFolder, now: NOW_BKK, readValuesBatchFn: emptyGovernance,
+      env, store: storeFolder, tg: tgFolder, now: NOW_BKK,
+      readValuesBatchFn: async () => [
+        [
+          ['event_id', 'event_name', 'event_date', 'venue', 'poster_url', 'status', 'is_public'],
+          ...(seqFolder.some(p => p.action === 'createEvent')
+            ? [['EVT-20270306-FOLDER', 'FOLDER LINK SHOW', '2027-03-06', 'Union Hall', '', 'open', 'TRUE']]
+            : [])
+        ],
+        [['booking_id', 'booking_status', 'event_id']]
+      ],
       fetchImpl: async (_url, init) => {
         const payload = JSON.parse(init.body);
         seqFolder.push(payload);
@@ -1739,8 +1825,8 @@ test('AG-30 — Telegram scan approval mirrors external posters to KK Phone Rent
       }
     }
   );
-  assert.equal(resFake.poster_mirrored, false);
-  assert.equal(seqFake[0].poster_url, 'https://www.thaiticketmajor.com/img/fake.jpg');
+  assert.equal(resFake.reconciliation_required,true);
+  assert.equal(seqFake.length,0);
   assert.notEqual((await storeFake.getById(itemFake.id)).meta.poster_mirrored_to_drive, true);
 
   // 8) Error reasons never leak the GAS api key
