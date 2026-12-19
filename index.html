@@ -82,7 +82,7 @@
 <link rel="preload" as="image" href="/assets/kk-hero-reference-20261016.svg" fetchpriority="high">
 <link rel="stylesheet" href="style.css?v=clear-filter-containment-20260930">
 <link rel="stylesheet" href="/assets/kk-storefront-v5.css?v=20261017-hero-v102-align">
-<link rel="stylesheet" href="/assets/kk-storefront-polish-20261209.css?v=20261216-ag28-p2b-uxw3-award8-w9a">
+<link rel="stylesheet" href="/assets/kk-storefront-polish-20261209.css?v=20261216-ag28-p2b-uxw3-award8-w9a-w10">
 <link rel="stylesheet" href="/assets/kk-legal.css?v=20261219-w9a">
 <link rel="stylesheet" href="/assets/kk-booking-agreement.css?v=20261215-footer-clarity-w8">
 <script>(function(){try{if(location.protocol==="file:")return;var p=new URLSearchParams(location.search);if(p.get("direct")==="1")return;var sp=p.get("showPast")==="1"?"&showPast=1":"";var t=Date.now();function early(url){var c=new AbortController(),timer=setTimeout(function(){c.abort();},15000);return fetch(url,{cache:"no-store",signal:c.signal}).then(function(r){return r.ok?r.text():null;}).catch(function(){return null;}).finally(function(){clearTimeout(timer);});}window.__kkEarlyFeed={web:early("/api/kk-data?sheet=08_Web_Ready&range=A4:K&compact=1&t="+t+sp),pkg:early("/api/kk-data?sheet=09_Web_Packages&range=A4:N&compact=1&t="+t+sp)};}catch(e){}})();</script>
@@ -95,6 +95,12 @@
     <span class="v3-brand-mark">KK</span>
     <span class="v3-brand-copy"><strong>KK Phone Rental</strong><small>Concert Phone Rental</small></span>
   </a>
+  <nav class="kk-desktop-app-nav" id="kk-desktop-app-nav" aria-label="เมนูหลัก">
+    <a class="kk-desk-nav-item is-active" id="kk-desk-explore" href="#event-browser" aria-current="page">คอนเสิร์ต</a>
+    <a class="kk-desk-nav-item" id="kk-desk-queue" href="/portal/">คิวของฉัน</a>
+    <a class="kk-desk-nav-item" id="kk-desk-drive" href="/portal/#drive">ไฟล์ Drive</a>
+    <button class="kk-desk-nav-item" id="kk-desk-guide" type="button" data-open-faq="1">เลนส์ &amp; คู่มือ</button>
+  </nav>
   <div class="v3-header-actions">
     <a class="mini-btn header-portal-btn" id="header-portal-btn" href="/portal/">เช็กคิว</a>
     <button class="mini-btn header-faq-btn" id="faq-open-btn" type="button">FAQ</button>
@@ -168,7 +174,33 @@
   <span class="kk-venue-chips" id="kk-venue-chips" role="group" aria-label="กรองตามสถานที่จัดงาน" hidden></span>
 </div>
 
-<div class="v3-events-heading"><div><span>UPCOMING EVENTS</span><h2>เลือกงานของคุณ<br><em>แล้วเช็กคิวว่างได้เลย</em></h2></div><p>กดโปสเตอร์ → ดูแพ็กเกจและราคา → จองคิว</p></div>
+<section class="kk-urgent-strip" id="kk-urgent-strip" aria-labelledby="kk-urgent-title" hidden>
+  <div class="kk-urgent-head">
+    <div class="kk-urgent-title-wrap">
+      <span class="kk-urgent-dot" aria-hidden="true"></span>
+      <h2 id="kk-urgent-title">งานด่วนใกล้ถึงวันงาน</h2>
+    </div>
+    <span class="kk-urgent-sub" id="kk-urgent-sub">แตะโปสเตอร์เช็กคิวทันที</span>
+  </div>
+  <div class="kk-urgent-track" id="kk-urgent-track" role="list"></div>
+</section>
+
+<div class="v3-events-heading">
+  <div><span>UPCOMING EVENTS</span><h2>เลือกงานของคุณ<br><em>แล้วเช็กคิวว่างได้เลย</em></h2></div>
+  <div class="kk-events-heading-tools">
+    <p>กดโปสเตอร์ → ดูแพ็กเกจและราคา → จองคิว</p>
+    <div class="kk-view-toggle" id="kk-view-toggle" role="group" aria-label="สลับมุมมองรายการงาน">
+      <button class="kk-view-btn is-active" id="kk-view-grid-btn" type="button" data-view="grid" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span id="kk-view-grid-label">กริด</span>
+      </button>
+      <button class="kk-view-btn" id="kk-view-list-btn" type="button" data-view="list" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+        <span id="kk-view-list-label">รายการ</span>
+      </button>
+    </div>
+  </div>
+</div>
 
 <div class="kk-catalogue-rule" aria-hidden="true"><span>EVENT INDEX</span><span>POSTER · AVAILABILITY · PRICE</span></div>
 <div class="update-note" id="update-note">อัปเดตล่าสุด: -</div>
@@ -246,6 +278,10 @@
         <input id="kk-modal-phone" class="kk-modal-input" type="tel" maxlength="20" autocomplete="tel" placeholder="เบอร์โทร (ไม่บังคับ)" aria-label="เบอร์โทร (ไม่บังคับ)">
       </div>
     </div>
+    <div class="kk-smart-lens-rec" id="kk-smart-lens-rec" hidden>
+      <span class="kk-smart-lens-badge" id="kk-smart-lens-badge">แนะนำ 400mm</span>
+      <span class="kk-smart-lens-reason" id="kk-smart-lens-reason"></span>
+    </div>
     <div class="phone-list" id="phone-list"></div>
     <details class="kk-lens-guide" id="kk-lens-guide">
       <summary class="kk-lens-guide-summary" id="kk-lens-guide-summary">📸 เลือกเลนส์ยังไงให้ตรงโซน? · ดูรีวิวซูมจริง</summary>
@@ -289,6 +325,29 @@
     <div class="modal-handle"></div>
     <div class="modal-header"><div class="modal-title" id="faq-title">FAQ · คำถามที่พบบ่อย</div></div>
     <div class="modal-divider"></div>
+    <div class="kk-guide-lens-card" id="kk-guide-lens-card" aria-label="คู่มือเลือกเลนส์ตามขนาดสนาม">
+      <div class="kk-guide-lens-head">
+        <strong id="kk-guide-lens-title">เลือกเลนส์ให้เหมาะกับโซนที่นั่ง</strong>
+        <a id="kk-guide-lens-x" href="https://x.com/KK_PhoneRental" target="_blank" rel="noopener noreferrer">รีวิวจริง @KK_PhoneRental ↗</a>
+      </div>
+      <div class="kk-guide-lens-grid">
+        <div class="kk-guide-lens-pill">
+          <span class="kk-guide-lens-tag">1×–3×</span>
+          <strong id="kk-guide-l1-title">เฉพาะเครื่อง</strong>
+          <small id="kk-guide-l1-sub">หลุม / แถวหน้า / แฟนมีต</small>
+        </div>
+        <div class="kk-guide-lens-pill">
+          <span class="kk-guide-lens-tag">200mm</span>
+          <strong id="kk-guide-l2-title">+เลนส์ 200mm</strong>
+          <small id="kk-guide-l2-sub">ฮอลล์กลาง · QSNCC / UOB LIVE</small>
+        </div>
+        <div class="kk-guide-lens-pill is-highlight">
+          <span class="kk-guide-lens-tag">400mm</span>
+          <strong id="kk-guide-l3-title">+เลนส์ 400mm</strong>
+          <small id="kk-guide-l3-sub">สนามใหญ่ · ราชมังฯ / IMPACT</small>
+        </div>
+      </div>
+    </div>
     <div class="faq-list">
       <div class="faq-item active">
         <button class="faq-q" type="button" aria-expanded="true">Q: เช่ามือถือยังไง? <span class="faq-plus">+</span></button>
@@ -343,8 +402,27 @@
   </section>
 </div>
 
+<nav class="kk-app-bottom-nav" id="kk-app-bottom-nav" aria-label="เมนูหลัก">
+  <a class="kk-bnav-item is-active" id="kk-bnav-explore" href="#event-browser" aria-current="page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <span id="kk-bnav-explore-label">คอนเสิร์ต</span>
+  </a>
+  <a class="kk-bnav-item" id="kk-bnav-queue" href="/portal/">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M8 10h8M8 14h5"/></svg>
+    <span id="kk-bnav-queue-label">คิวของฉัน</span>
+  </a>
+  <a class="kk-bnav-item" id="kk-bnav-drive" href="/portal/#drive">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .7-7.9A6 6 0 0 0 6.4 8.2 4.5 4.5 0 0 0 7 18Z"/><path d="M12 11v5m0 0-2-2m2 2 2-2"/></svg>
+    <span id="kk-bnav-drive-label">ไฟล์ Drive</span>
+  </a>
+  <button class="kk-bnav-item" id="kk-bnav-guide" type="button" data-open-faq="1">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/></svg>
+    <span id="kk-bnav-guide-label">เลนส์ &amp; คู่มือ</span>
+  </button>
+</nav>
+
 <script src="config.js" defer></script>
-<script src="script.js?v=first-visit-terms-20261111-phase2-ux-pro-20261216-ag21-uxw3-w7" defer></script>
+<script src="script.js?v=first-visit-terms-20261111-phase2-ux-pro-20261216-ag21-uxw3-w7-w10" defer></script>
 <script src="/assets/kk-booking-agreement.js?v=identity-consent-20261111" defer></script>
 </body>
 </html>

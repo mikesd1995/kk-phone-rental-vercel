@@ -94,19 +94,20 @@
       "id": "OPS-TECH-PIN-STORE",
       "title": "Persistent Admin PIN Rate Store (KK_ADMIN_PIN_RATE_STORE=supabase/kv)",
       "category": "release_gate",
-      "status": "checking",
+      "status": "passed",
       "priority": "P1",
       "owner": "Owner + Agents",
       "date": "2026-12-19",
-      "updated_at": "2026-12-19T14:05:00+07:00",
+      "updated_at": "2026-12-19T16:15:00+07:00",
       "mode_boundary": "gated_write",
-      "must_close": true,
+      "must_close": false,
       "platforms": ["vercel", "supabase"],
-      "summary": "รัน SQL migration (supabase/kk_admin_pin_rate_limit_v1.sql) และตรวจ catalog_verify ผ่านครบ 5/5 บน Production Supabase (mxjnjujqjybqughsnqbz) แล้ว เหลือเพียงตั้งค่า env 3 ตัว (KK_ADMIN_PIN_RATE_STORE=supabase, KK_ADMIN_PIN_RATE_URL, KK_ADMIN_PIN_RATE_TOKEN) ใน Vercel Production",
-      "next_action": "Owner เพิ่ม KK_ADMIN_PIN_RATE_STORE=supabase, KK_ADMIN_PIN_RATE_URL และ KK_ADMIN_PIN_RATE_TOKEN (service_role key) ใน Vercel Production แล้ว redeploy เพื่อยืนยัน /api/health adminPinRateStore=supabase",
+      "summary": "เปิดใช้งาน Persistent Admin PIN Rate Store โหมด supabase สำเร็จบน Production แล้ว (SQL migration 5/5 PASS บน mxjnjujqjybqughsnqbz + Vercel Production env ครบ 3 ตัว + /api/health ยืนยัน adminPinRateStore=supabase)",
+      "next_action": "ไม่มีงานค้าง — ติดตามผลลัพธ์ผ่าน /api/health และ Admin login ปกติ",
       "safety_gates": [
         "ยืนยัน RPC kk_admin_pin_attempt_v1 ผ่าน catalog_verify (service_role only, RLS enabled, search_path='') — PASS 5/5",
-        "ตรวจ env-contract.md และไม่เปิดเผย secret"
+        "ตรวจ env-contract.md และไม่เปิดเผย secret",
+        "ตรวจ /api/health บน Vercel Production (dpl_4EKkQRd23aQdjMfGGDkuyWiEeUeU) คืน adminPinRateStore=supabase — PASS"
       ],
       "evidence_links": [
         { "label": "PR #912 Admin PIN Hardening", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pull/912" },
@@ -115,7 +116,8 @@
       "history": [
         { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "checking", "note": "รองรับ pluggable store แล้วบน Production; รอเปิดโหมด persistent" },
         { "at": "2026-12-19T03:00:00+07:00", "actor": "Phase 2 Wave 1", "status": "checking", "note": "สร้าง supabase/kk_admin_pin_rate_limit_v1.sql + catalog_verify พร้อมรอ Owner รัน SQL" },
-        { "at": "2026-12-19T14:05:00+07:00", "actor": "Phase 2 Cutover", "status": "checking", "note": "Applied kk_admin_pin_rate_limit_v1 on mxjnjujqjybqughsnqbz and verified 5/5 catalog checks; awaiting Vercel Production env token" }
+        { "at": "2026-12-19T14:05:00+07:00", "actor": "Phase 2 Cutover", "status": "checking", "note": "Applied kk_admin_pin_rate_limit_v1 on mxjnjujqjybqughsnqbz and verified 5/5 catalog checks; awaiting Vercel Production env token" },
+        { "at": "2026-12-19T16:15:00+07:00", "actor": "Phase 2 Closure", "status": "passed", "note": "Vercel Production env configured & redeployed (dpl_4EKkQRd23aQdjMfGGDkuyWiEeUeU); /api/health verified adminPinRateStore=supabase" }
       ]
     },
     {
