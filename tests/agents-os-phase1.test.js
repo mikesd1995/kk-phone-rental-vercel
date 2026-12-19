@@ -702,14 +702,14 @@ test('Live runtime bridge routes War Room, appr:/cb: callbacks, and /os /ask /wa
   assert.equal(wdRes.ok, true);
   assert.match(telegram.sentMessages[2].text, /Watchdog SRE On-Demand Check/);
 
-  // Vercel rewrites preserve <= 10 Hobby API slots
+  // Vercel rewrites preserve <= 12 Hobby API limit (currently 11 with api/portal/media.js)
   const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
   const rewrites = vercel.rewrites || [];
   assert.ok(rewrites.some(r => r.source === '/api/kk-agents-os' && r.destination === '/api/kk-telegram-growth?mode=agents_os'));
   assert.ok(rewrites.some(r => r.source === '/api/kk-agents-os/health' && r.destination === '/api/kk-telegram-growth?mode=agents_os_health'));
   assert.ok(rewrites.some(r => r.source === '/api/kk-agents-os/watchdog' && r.destination === '/api/kk-telegram-growth?mode=agents_os_watchdog'));
   const apiJs = fs.readdirSync(path.join(ROOT, 'api')).filter(f => f.endsWith('.js'));
-  assert.ok(apiJs.length <= 10, `Expected <= 10 API functions, got ${apiJs.length}`);
+  assert.ok(apiJs.length <= 10, `Expected <= 10 root API functions, got ${apiJs.length}`);
 });
 
 test('Owner operations group chat (-5405977132) supports /os, /agent, /ask for verified owner only and Watchdog ignores INFO sheet rows', async () => {
