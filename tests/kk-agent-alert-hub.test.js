@@ -127,7 +127,7 @@ test('KKPhoneAgent webhook serves social, risk, and drive Flex Cards ONLY to ver
   assert.match(replies[2].messages[0].altText, /Google Drive ครบ 30 วัน \(2 โฟลเดอร์\)/);
 });
 
-test('Technical Debt Zero: api/ contains <= 10 real endpoints (2 Hobby slots spare) and package.json pins Node 24.x', () => {
+test('Technical Debt Zero: api/ contains <= 11 real endpoints (1 Hobby slot spare) and package.json pins Node 24.x', () => {
   const apiEntries = [];
   (function walk(dir) {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -136,7 +136,7 @@ test('Technical Debt Zero: api/ contains <= 10 real endpoints (2 Hobby slots spa
       else if (/\.(js|mjs|cjs|ts)$/.test(e.name)) apiEntries.push(path.relative(ROOT, full));
     }
   })(path.join(ROOT, 'api'));
-  assert.ok(apiEntries.length <= 10, `Expected <= 10 functions in api/, found ${apiEntries.length}: ${apiEntries.join(', ')}`);
+  assert.ok(apiEntries.length <= 11, `Expected <= 11 functions in api/ (<=12 Vercel Hobby limit), found ${apiEntries.length}: ${apiEntries.join(', ')}`);
   assert.equal(fs.existsSync(path.join(ROOT, 'api', 'lib')), false, 'api/lib must be removed so Vercel does not count helpers as Serverless Functions');
   assert.equal(fs.existsSync(path.join(ROOT, 'server', 'lib', 'private-google-sheets.js')), true);
 

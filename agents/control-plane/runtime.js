@@ -17,7 +17,7 @@ const { createTelegramRouter } = require('./telegram-router');
 const { createWatchdogWorker } = require('../workers/sre/watchdog');
 
 const DM_AGENTS_OS_COMMANDS = Object.freeze(new Set([
-  '/os', '/agents', '/pause', '/resume', '/retry', '/cost', '/ask', '/watchdog'
+  '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/ask', '/watchdog'
 ]));
 
 function text(value) {

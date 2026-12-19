@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal/portal.css?v=20261218-v9-uxw3-w8-w10">
+  <link rel="stylesheet" href="/portal/portal.css?v=20261218-v9-uxw3-w9-w10">
 </head>
 <body>
   <a class="skip-link" href="#portal-main">ข้ามไปเนื้อหาหลัก</a>
@@ -224,6 +224,27 @@
       <p class="portal-footer-copy">© 2026 KK Phone Rental · Read-only Customer Portal</p>
     </footer>
   </div>
+  <!-- In-page Google Drive Video Preview Modal (zero proxy, iframe embed only) -->
+  <div id="portal-media-modal" class="media-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="portal-media-modal-title" hidden>
+    <div class="media-modal">
+      <div class="media-modal-head">
+        <div class="media-modal-title-wrap">
+          <strong id="portal-media-modal-title">พรีวิววิดีโอ</strong>
+          <small id="portal-media-modal-meta"></small>
+        </div>
+        <button id="portal-media-modal-close" class="portal-icon-btn" type="button" aria-label="ปิดหน้าต่างพรีวิว">✕</button>
+      </div>
+      <div class="media-player-wrap">
+        <iframe id="portal-media-iframe" class="media-player-iframe" title="Google Drive Video Preview" allow="autoplay; fullscreen" allowfullscreen loading="lazy" referrerpolicy="no-referrer"></iframe>
+      </div>
+      <div class="media-modal-actions">
+        <a id="portal-modal-dl-4k" class="portal-btn primary" href="#" target="_blank" rel="noopener noreferrer">🎬 โหลด 4K ต้นฉบับ</a>
+        <a id="portal-modal-dl-1080p" class="portal-btn secondary" href="#" target="_blank" rel="noopener noreferrer">⚡ โหลด 1080p คมชัดพิเศษ</a>
+        <button id="portal-modal-dl-1080p-pending" class="portal-btn secondary media-btn-pending" type="button" disabled hidden>กำลังเตรียมไฟล์ 1080p</button>
+      </div>
+      <p id="portal-modal-ios-note" class="media-ios-note">📱 ผู้ใช้ iPhone/Safari: ไฟล์ .mp4 จะบันทึกเข้าแอป Files (ไฟล์) ก่อน จากนั้นเปิดไฟล์แล้วกดแชร์ → Save Video เพื่อลงแอปรูปภาพ (Photos)</p>
+    </div>
+  </div>
   <nav class="portal-bottom-nav" id="portal-bottom-nav" aria-label="เมนูหลัก">
     <a class="portal-bnav-item" id="portal-bnav-explore" href="/">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -242,6 +263,6 @@
       <span id="portal-bnav-guide-label">เลนส์ &amp; คู่มือ</span>
     </a>
   </nav>
-  <script src="/portal/portal.js?v=20261218-v9-w10" defer></script>
+  <script src="/portal/portal.js?v=20261218-v9-w9-w10" defer></script>
 </body>
 </html>

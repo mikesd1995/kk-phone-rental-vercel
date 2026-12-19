@@ -2,11 +2,12 @@
 
 Read before starting; overwrite stale lines at end of every task (keep `< 50` lines).
 
-## Active Workstreams (Updated 2026-12-19 ICT · `฿0` Cost · `10/12` Vercel APIs)
+## Active Workstreams (Updated 2026-12-19 ICT · `฿0` Cost · `11/12` Vercel APIs)
 
 | Task | Owner | Branch/PR | Status | Weighted % | Next Step |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| Agents OS Phase 1 (Blueprint, State Bus SQL, Copilot, Kill-Switch, Watchdog + Live Wiring) | Owner + Antigravity | `feat/agents-os-phase1-20261219` | `IN_PROGRESS` | 95% | Merge PR -> apply `supabase/migrations/20261219_agents_os_core.sql` -> verify `/api/kk-agents-os/health` + `/os` `/ask` `/watchdog` in Telegram |
+| Portal 4K+1080p Drive Media Gallery + Local Windows FFmpeg Transcoder (`api/portal/media.js`, `portal/*`, `scripts/local-media-transcoder.ps1`, `vercel.json`, `tests/portal-media-gallery.test.js`) | Owner + Antigravity | PR `#939` | `DONE` | 100% | Merged; add Service Account Drive Viewer credentials in Vercel Production, run `scripts/local-media-transcoder.ps1 -WatchDir "<DriveSyncFolder>"` locally |
+| Agents OS Phase 1 (State Bus, Copilot, Kill-Switch, Watchdog + Owner Group & INFO Fix) | Owner + Antigravity | PR `#936` + `#938` | `DONE` | 100% | Live on `mxjnjujqjybqughsnqbz` + Vercel Production (`ok: true`, 16 agents, Gemini active); proceed to Phase 2 Growth Pipeline |
 | Persistent Admin PIN Rate Store (`supabase` RPC `kk_admin_pin_attempt_v1`) | Owner + Antigravity | Phase 2 Wave 1 | `DONE` | 100% | Live on Vercel Production (`dpl_4EKkQRd23aQdjMfGGDkuyWiEeUeU`) + Supabase `mxjnjujqjybqughsnqbz` (5/5 `catalog_verify` pass); `/api/health` verified `"adminPinRateStore":"supabase"` |
 | Growth Queue Fencing (`CDX-08` Postgres fencing SQL + runtime + Studio V2) | Owner + Antigravity + Codex | `PR #934` | `DONE` | 100% | Live on `mxjnjujqjybqughsnqbz` (5/5 `catalog_verify` pass + `control:growth_studio_pause` initialized) & `admin/growth-studio.js` V2 revision fencing |
 | Google Login Enablement (`AG-06` / `CDX-03`, Optional) | Owner + Codex | `codex/CDX-03-protected-google` | `WAITING_FOR_OWNER` | 45% | Owner creates Google OAuth Client ID & approves `supabase/kk_customer_google_link_v2.sql` (booking/Drive fencing commits ready to isolate) |

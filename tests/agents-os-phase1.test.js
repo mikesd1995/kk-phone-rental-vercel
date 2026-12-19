@@ -702,12 +702,70 @@ test('Live runtime bridge routes War Room, appr:/cb: callbacks, and /os /ask /wa
   assert.equal(wdRes.ok, true);
   assert.match(telegram.sentMessages[2].text, /Watchdog SRE On-Demand Check/);
 
-  // Vercel rewrites preserve <= 10 Hobby API slots
+  // Vercel rewrites preserve <= 12 Hobby API limit (currently 11 with api/portal/media.js)
   const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
   const rewrites = vercel.rewrites || [];
   assert.ok(rewrites.some(r => r.source === '/api/kk-agents-os' && r.destination === '/api/kk-telegram-growth?mode=agents_os'));
   assert.ok(rewrites.some(r => r.source === '/api/kk-agents-os/health' && r.destination === '/api/kk-telegram-growth?mode=agents_os_health'));
   assert.ok(rewrites.some(r => r.source === '/api/kk-agents-os/watchdog' && r.destination === '/api/kk-telegram-growth?mode=agents_os_watchdog'));
   const apiJs = fs.readdirSync(path.join(ROOT, 'api')).filter(f => f.endsWith('.js'));
-  assert.ok(apiJs.length <= 10, `Expected <= 10 API functions, got ${apiJs.length}`);
+  assert.ok(apiJs.length <= 10, `Expected <= 10 root API functions, got ${apiJs.length}`);
+});
+
+test('Owner operations group chat (-5405977132) supports /os, /agent, /ask for verified owner only and Watchdog ignores INFO sheet rows', async () => {
+  const env = {
+    KK_OWNER_TELEGRAM_CHAT_ID: '-5405977132',
+    KK_TELEGRAM_OWNER_ID: '514394525',
+    KK_TELEGRAM_BOT_TOKEN: 'bot-token'
+  };
+
+  assert.equal(shouldRouteUpdateToAgentsOs({ message: { chat: { id: -5405977132 }, text: '/agent' } }, env), true);
+  assert.equal(shouldRouteUpdateToAgentsOs({ message: { chat: { id: -5405977132 }, text: '/os' } }, env), true);
+
+  const supabase = createInMemorySupabase();
+  const telegram = createMockTelegram();
+  const runtime = createAgentsOsRuntime({
+    env,
+    supabase,
+    telegram,
+    llmRouter: { availableProviders: () => [] },
+    sheetsReader: {
+      readWebReady: async () => [],
+      readMasterBookings: async () => [],
+      readAdminHealthCheck: async () => [
+        { Check: 'Source count — Events', Count: '396', Status: 'INFO' },
+        { Check: 'Spreadsheet timezone', Count: 'Asia/Bangkok', Status: 'INFO' },
+        { Check: 'Booking integrity', Count: '0', Status: 'OK' }
+      ]
+    },
+    healthCheck: async () => ({ ok: true })
+  });
+
+  // Non-owner in the owner group is ignored (fail-closed)
+  const denied = await runtime.telegramRouter.handleUpdate({
+    message: { from: { id: 123456 }, chat: { id: -5405977132 }, text: '/os' }
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.status, 'IGNORED_CHAT');
+
+  // Verified owner in the owner group gets full /os and /agent responses
+  const okOs = await runtime.telegramRouter.handleUpdate({
+    message: { from: { id: 514394525 }, chat: { id: -5405977132 }, text: '/os' }
+  });
+  assert.equal(okOs.ok, true);
+  assert.equal(telegram.sentMessages[0].chatId, -5405977132);
+  assert.match(telegram.sentMessages[0].text, /KK Agents OS — Live Status/);
+
+  const okAgent = await runtime.telegramRouter.handleUpdate({
+    message: { from: { id: 514394525 }, chat: { id: -5405977132 }, text: '/agent' }
+  });
+  assert.equal(okAgent.ok, true);
+  assert.match(telegram.sentMessages[1].text, /KK Agents OS — Live Status/);
+
+  // Watchdog ignores INFO / OK rows and does NOT fire false alerts
+  const wd = await runtime.watchdog.run();
+  assert.equal(wd.ok, true);
+  assert.equal(wd.result.healthy, true);
+  assert.equal(wd.result.sheetIssues.length, 0);
+  assert.equal(wd.result.alertSent, false);
 });

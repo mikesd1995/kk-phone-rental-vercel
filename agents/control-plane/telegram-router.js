@@ -36,8 +36,11 @@ function verifyWebhookSecret(req, env = process.env) {
 
 function isAllowedChat(chatId, userId, env = process.env) {
   const warRoomChatId = text(env.KK_TELEGRAM_WAR_ROOM_CHAT_ID);
+  const ownerChatId = text(env.KK_OWNER_TELEGRAM_CHAT_ID);
   const actualChatId = text(chatId);
   if (warRoomChatId && actualChatId === warRoomChatId) return true;
+  // Allow existing owner operations group/chat when triggered by the verified owner user.
+  if (ownerChatId && actualChatId === ownerChatId && isOwnerUser(userId, env)) return true;
   // Also allow private DM directly with the owner.
   if (actualChatId && actualChatId === text(userId) && isOwnerUser(userId, env)) return true;
   return false;

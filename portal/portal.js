@@ -2,6 +2,7 @@
   'use strict';
 
   const AUTH_API = '/api/kk-customer-auth';
+  const MEDIA_API = '/api/portal/media';
   const TERMS_VERSION = 'KK-TERMS-2026-11-06';
   const $ = id => document.getElementById(id);
 
@@ -14,6 +15,7 @@
     termsVersion: TERMS_VERSION,
     alertKey: '',
     alertRetry: null,
+    mediaByBooking: {},
     bookings: { active_bookings: [], past_bookings: [], summary: { active_count: 0, completed_count: 0, files_ready_count: 0, total_count: 0 } }
   };
 
@@ -85,7 +87,21 @@
       payUnpaid: 'ชำระตอนรับเครื่องหน้างาน',
       payPartial: 'ชำระบางส่วน',
       payRefunded: 'คืนเงินแล้ว',
-      openDrive: 'เปิดไฟล์ Google Drive ↗',
+      openDrive: 'เปิดโฟลเดอร์ Drive ↗',
+      openMediaGallery: '🎬 ดูแกลเลอรีวิดีโอ 4K / 1080p',
+      hideMediaGallery: 'ซ่อนแกลเลอรีวิดีโอ',
+      mediaLoading: 'กำลังโหลดรายการวิดีโอจาก Google Drive...',
+      mediaLoadError: 'ไม่สามารถโหลดรายการวิดีโอได้ชั่วคราว สามารถกดเปิดโฟลเดอร์ Drive โดยตรงได้',
+      mediaEmpty: 'ยังไม่มีไฟล์วิดีโอในโฟลเดอร์นี้',
+      mediaRetryBtn: 'โหลดใหม่',
+      mediaPreviewBtn: 'พรีวิววิดีโอ',
+      mediaDownload4k: '🎬 โหลด 4K ต้นฉบับ',
+      mediaDownload1080p: '⚡ โหลด 1080p คมชัดพิเศษ',
+      mediaPending1080p: 'กำลังเตรียมไฟล์ 1080p',
+      mediaSize4kPrefix: '4K',
+      mediaSize1080pPrefix: '1080p',
+      mediaIosNote: '📱 ผู้ใช้ iPhone/Safari: ไฟล์ .mp4 จะบันทึกเข้าแอป Files (ไฟล์) ก่อน จากนั้นเปิดไฟล์แล้วกดแชร์ → Save Video เพื่อลงแอปรูปภาพ (Photos)',
+      mediaModalCloseAria: 'ปิดหน้าต่างพรีวิว',
       drivePending: 'รออัปโหลดไฟล์หลังจบงาน',
       driveKeepUntil: 'แนะนำเก็บไฟล์ภายใน',
       driveExpiringSoon: 'ใกล้ครบกำหนด 30 วัน',
@@ -202,7 +218,21 @@
       payUnpaid: 'Pay at venue handover',
       payPartial: 'Partially paid',
       payRefunded: 'Refunded',
-      openDrive: 'Open Google Drive ↗',
+      openDrive: 'Open Drive Folder ↗',
+      openMediaGallery: '🎬 View 4K / 1080p Video Gallery',
+      hideMediaGallery: 'Hide Video Gallery',
+      mediaLoading: 'Loading video list from Google Drive...',
+      mediaLoadError: 'Unable to load the video list right now. You can open the Drive folder directly.',
+      mediaEmpty: 'No video clips found in this folder yet.',
+      mediaRetryBtn: 'Retry',
+      mediaPreviewBtn: 'Preview clip',
+      mediaDownload4k: '🎬 โหลด 4K ต้นฉบับ',
+      mediaDownload1080p: '⚡ โหลด 1080p คมชัดพิเศษ',
+      mediaPending1080p: 'กำลังเตรียมไฟล์ 1080p',
+      mediaSize4kPrefix: '4K',
+      mediaSize1080pPrefix: '1080p',
+      mediaIosNote: '📱 iPhone / Safari tip: Downloaded .mp4 files save to the Files app first — open the file and tap Share → Save Video to add to Photos.',
+      mediaModalCloseAria: 'Close video preview',
       drivePending: 'Files will appear after event completion',
       driveKeepUntil: 'Download recommended by',
       driveExpiringSoon: 'Expiring soon (30-day window)',
@@ -734,8 +764,17 @@
     actions.className = 'booking-actions';
     const driveHref = safeDriveHref(b.drive_link);
     if (driveHref) {
+      if (bkId) {
+        const mediaEntry = state.mediaByBooking[bkId];
+        const galleryBtn = document.createElement('button');
+        galleryBtn.type = 'button';
+        galleryBtn.className = 'portal-btn primary';
+        galleryBtn.textContent = mediaEntry && mediaEntry.open ? t('hideMediaGallery') : t('openMediaGallery');
+        galleryBtn.addEventListener('click', () => loadBookingMedia(bkId));
+        actions.appendChild(galleryBtn);
+      }
       const a = document.createElement('a');
-      a.className = 'portal-btn primary';
+      a.className = 'portal-btn secondary';
       a.href = driveHref;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
@@ -755,7 +794,323 @@
       actions.appendChild(note);
     }
     if (actions.childNodes.length) card.appendChild(actions);
+    if (driveHref && bkId) {
+      const galleryWrap = renderMediaGallerySection(bkId);
+      if (galleryWrap) card.appendChild(galleryWrap);
+    }
     return card;
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+    if (n >= 1024 * 1024) return Math.round(n / (1024 * 1024)) + ' MB';
+    return Math.max(1, Math.round(n / 1024)) + ' KB';
+  }
+
+  function formatDuration(ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    const totalSec = Math.round(n / 1000);
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = v => String(v).padStart(2, '0');
+    return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+  }
+
+  function safeDriveMediaHref(raw, expectedPrefix) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    try {
+      const u = new URL(s);
+      if (u.protocol !== 'https:' || u.username || u.password) return '';
+      if (u.hostname.toLowerCase() !== 'drive.google.com') return '';
+      if (expectedPrefix && !u.href.startsWith(expectedPrefix)) return '';
+      return u.href;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function safeThumbHref(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    try {
+      const u = new URL(s);
+      if (u.protocol !== 'https:' || u.username || u.password) return '';
+      const host = u.hostname.toLowerCase();
+      if (host === 'drive.google.com' || host.endsWith('.googleusercontent.com')) return u.href;
+      return '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function closeMediaModal() {
+    const modal = $('portal-media-modal');
+    const iframe = $('portal-media-iframe');
+    if (iframe) iframe.setAttribute('src', 'about:blank');
+    if (modal) modal.hidden = true;
+    document.body.classList.remove('media-modal-open');
+  }
+
+  function openMediaModal(video) {
+    const previewHref = safeDriveMediaHref(video && video.previewUrl, 'https://drive.google.com/file/d/');
+    const modal = $('portal-media-modal');
+    const iframe = $('portal-media-iframe');
+    if (!modal || !iframe || !previewHref) return;
+
+    if ($('portal-media-modal-title')) $('portal-media-modal-title').textContent = String(video.name || t('mediaPreviewBtn'));
+    const metaParts = [];
+    const dur = formatDuration(video.durationMillis);
+    const sz4k = formatBytes(video.sizeBytes4k);
+    const sz1080 = formatBytes(video.sizeBytes1080p);
+    if (dur) metaParts.push(dur);
+    if (sz4k) metaParts.push(`${t('mediaSize4kPrefix')} ${sz4k}`);
+    if (sz1080) metaParts.push(`${t('mediaSize1080pPrefix')} ${sz1080}`);
+    if ($('portal-media-modal-meta')) $('portal-media-modal-meta').textContent = metaParts.join(' · ');
+
+    const dl4k = $('portal-modal-dl-4k');
+    const href4k = safeDriveMediaHref(video.download4kUrl, 'https://drive.google.com/uc?');
+    if (dl4k) {
+      dl4k.textContent = t('mediaDownload4k');
+      dl4k.href = href4k || '#';
+      dl4k.hidden = !href4k;
+    }
+
+    const dl1080 = $('portal-modal-dl-1080p');
+    const dl1080Pending = $('portal-modal-dl-1080p-pending');
+    const href1080 = safeDriveMediaHref(video.download1080pUrl, 'https://drive.google.com/uc?');
+    if (dl1080 && dl1080Pending) {
+      if (href1080) {
+        dl1080.textContent = t('mediaDownload1080p');
+        dl1080.href = href1080;
+        dl1080.hidden = false;
+        dl1080Pending.hidden = true;
+      } else {
+        dl1080.hidden = true;
+        dl1080Pending.textContent = t('mediaPending1080p');
+        dl1080Pending.hidden = false;
+      }
+    }
+
+    if ($('portal-modal-ios-note')) $('portal-modal-ios-note').textContent = t('mediaIosNote');
+    if ($('portal-media-modal-close')) $('portal-media-modal-close').setAttribute('aria-label', t('mediaModalCloseAria'));
+
+    iframe.setAttribute('src', previewHref);
+    modal.hidden = false;
+    document.body.classList.add('media-modal-open');
+    if ($('portal-media-modal-close')) $('portal-media-modal-close').focus();
+  }
+
+  async function loadBookingMedia(bookingId, { force = false } = {}) {
+    const id = String(bookingId || '').trim();
+    if (!id) return;
+    const existing = state.mediaByBooking[id];
+    if (existing && existing.loading) return;
+    if (existing && existing.loaded && !force) {
+      existing.open = !existing.open;
+      renderBookings();
+      return;
+    }
+
+    state.mediaByBooking[id] = { open: true, loading: true, loaded: false, error: false, videos: [] };
+    renderBookings();
+
+    try {
+      const res = await fetch(`${MEDIA_API}?booking_id=${encodeURIComponent(id)}`, {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' }
+      });
+      if (res.status === 401) {
+        clearBookingsDom();
+        state.csrf = '';
+        setView('guest');
+        showAlert('errSessionExpired');
+        return;
+      }
+      if (!res.ok) throw new Error('MEDIA_HTTP_' + res.status);
+      const data = await res.json();
+      if (!data || data.ok !== true) throw new Error('MEDIA_INVALID');
+      state.mediaByBooking[id] = {
+        open: true,
+        loading: false,
+        loaded: true,
+        error: false,
+        videos: Array.isArray(data.videos) ? data.videos : []
+      };
+    } catch (_) {
+      state.mediaByBooking[id] = {
+        open: true,
+        loading: false,
+        loaded: false,
+        error: true,
+        videos: []
+      };
+    }
+    renderBookings();
+  }
+
+  function renderMediaGallerySection(bookingId) {
+    const entry = state.mediaByBooking[bookingId];
+    if (!entry || !entry.open) return null;
+
+    const section = document.createElement('section');
+    section.className = 'media-gallery';
+    section.setAttribute('aria-label', `${t('openMediaGallery')} ${bookingId}`);
+
+    const iosNote = document.createElement('p');
+    iosNote.className = 'media-ios-note';
+    iosNote.textContent = t('mediaIosNote');
+    section.appendChild(iosNote);
+
+    if (entry.loading) {
+      const loadMsg = document.createElement('p');
+      loadMsg.className = 'media-status-msg';
+      loadMsg.textContent = t('mediaLoading');
+      section.appendChild(loadMsg);
+      return section;
+    }
+
+    if (entry.error) {
+      const errWrap = document.createElement('div');
+      errWrap.className = 'media-status-row';
+      const errMsg = document.createElement('span');
+      errMsg.className = 'media-status-msg';
+      errMsg.textContent = t('mediaLoadError');
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'portal-mini-btn';
+      retryBtn.textContent = t('mediaRetryBtn');
+      retryBtn.addEventListener('click', () => loadBookingMedia(bookingId, { force: true }));
+      errWrap.appendChild(errMsg);
+      errWrap.appendChild(retryBtn);
+      section.appendChild(errWrap);
+      return section;
+    }
+
+    if (!entry.videos.length) {
+      const emptyMsg = document.createElement('p');
+      emptyMsg.className = 'media-status-msg';
+      emptyMsg.textContent = t('mediaEmpty');
+      section.appendChild(emptyMsg);
+      return section;
+    }
+
+    const grid = document.createElement('div');
+    grid.className = 'media-grid';
+
+    entry.videos.forEach(video => {
+      const clip = document.createElement('article');
+      clip.className = 'media-clip-card';
+
+      const thumbBtn = document.createElement('button');
+      thumbBtn.type = 'button';
+      thumbBtn.className = 'media-thumb-btn';
+      thumbBtn.setAttribute('aria-label', `${t('mediaPreviewBtn')}: ${String(video.name || '')}`);
+      thumbBtn.addEventListener('click', () => openMediaModal(video));
+
+      const thumbSrc = safeThumbHref(video.thumbnailLink);
+      if (thumbSrc) {
+        const img = document.createElement('img');
+        img.className = 'media-thumb-img';
+        img.src = thumbSrc;
+        img.alt = String(video.name || '');
+        img.loading = 'lazy';
+        img.referrerPolicy = 'no-referrer';
+        thumbBtn.appendChild(img);
+      } else {
+        const ph = document.createElement('span');
+        ph.className = 'media-thumb-placeholder';
+        ph.textContent = '▶';
+        ph.setAttribute('aria-hidden', 'true');
+        thumbBtn.appendChild(ph);
+      }
+
+      const playBadge = document.createElement('span');
+      playBadge.className = 'media-play-badge';
+      playBadge.textContent = '▶';
+      playBadge.setAttribute('aria-hidden', 'true');
+      thumbBtn.appendChild(playBadge);
+
+      const durText = formatDuration(video.durationMillis);
+      if (durText) {
+        const durPill = document.createElement('span');
+        durPill.className = 'media-duration-pill';
+        durPill.textContent = durText;
+        thumbBtn.appendChild(durPill);
+      }
+      clip.appendChild(thumbBtn);
+
+      const body = document.createElement('div');
+      body.className = 'media-clip-body';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'media-clip-name';
+      nameEl.textContent = String(video.name || '');
+      body.appendChild(nameEl);
+
+      const badges = document.createElement('div');
+      badges.className = 'media-size-badges';
+      const sz4k = formatBytes(video.sizeBytes4k);
+      if (sz4k) {
+        const b4k = document.createElement('span');
+        b4k.className = 'media-size-badge';
+        b4k.textContent = `${t('mediaSize4kPrefix')} · ${sz4k}`;
+        badges.appendChild(b4k);
+      }
+      const sz1080 = formatBytes(video.sizeBytes1080p);
+      if (sz1080) {
+        const b1080 = document.createElement('span');
+        b1080.className = 'media-size-badge accent';
+        b1080.textContent = `${t('mediaSize1080pPrefix')} · ${sz1080}`;
+        badges.appendChild(b1080);
+      }
+      if (badges.childNodes.length) body.appendChild(badges);
+
+      const dlActions = document.createElement('div');
+      dlActions.className = 'media-dl-actions';
+
+      const href4k = safeDriveMediaHref(video.download4kUrl, 'https://drive.google.com/uc?');
+      if (href4k) {
+        const btn4k = document.createElement('a');
+        btn4k.className = 'portal-btn primary media-dl-btn';
+        btn4k.href = href4k;
+        btn4k.target = '_blank';
+        btn4k.rel = 'noopener noreferrer';
+        btn4k.textContent = t('mediaDownload4k');
+        dlActions.appendChild(btn4k);
+      }
+
+      const href1080 = safeDriveMediaHref(video.download1080pUrl, 'https://drive.google.com/uc?');
+      if (href1080) {
+        const btn1080 = document.createElement('a');
+        btn1080.className = 'portal-btn secondary media-dl-btn';
+        btn1080.href = href1080;
+        btn1080.target = '_blank';
+        btn1080.rel = 'noopener noreferrer';
+        btn1080.textContent = t('mediaDownload1080p');
+        dlActions.appendChild(btn1080);
+      } else {
+        const pendingBtn = document.createElement('button');
+        pendingBtn.type = 'button';
+        pendingBtn.className = 'portal-btn secondary media-dl-btn media-btn-pending';
+        pendingBtn.disabled = true;
+        pendingBtn.textContent = t('mediaPending1080p');
+        dlActions.appendChild(pendingBtn);
+      }
+
+      body.appendChild(dlActions);
+      clip.appendChild(body);
+      grid.appendChild(clip);
+    });
+
+    section.appendChild(grid);
+    return section;
   }
 
   function renderBookings() {
@@ -799,6 +1154,8 @@
   }
 
   function clearBookingsDom() {
+    state.mediaByBooking = {};
+    closeMediaModal();
     state.bookings = { active_bookings: [], past_bookings: [], summary: { active_count: 0, completed_count: 0, files_ready_count: 0, total_count: 0 } };
     if ($('portal-bookings-list')) $('portal-bookings-list').replaceChildren();
   }
@@ -1074,6 +1431,20 @@
     if ($('portal-header-logout-btn')) $('portal-header-logout-btn').addEventListener('click', logout);
     if ($('portal-logout-btn')) $('portal-logout-btn').addEventListener('click', logout);
     if ($('portal-refresh-btn')) $('portal-refresh-btn').addEventListener('click', fetchBookings);
+
+    if ($('portal-media-modal-close')) {
+      $('portal-media-modal-close').addEventListener('click', closeMediaModal);
+    }
+    if ($('portal-media-modal')) {
+      $('portal-media-modal').addEventListener('click', e => {
+        if (e.target === $('portal-media-modal')) closeMediaModal();
+      });
+    }
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && $('portal-media-modal') && !$('portal-media-modal').hidden) {
+        closeMediaModal();
+      }
+    });
 
     document.querySelectorAll('.portal-tab').forEach(btn => {
       btn.addEventListener('click', () => {
