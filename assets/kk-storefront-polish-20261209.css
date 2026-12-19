@@ -6078,3 +6078,20 @@ html #overlay :is(.inquiry-line-btn,.waitlist-line-btn){
 html #overlay .inquiry-line-btn:focus-visible{outline:2px solid var(--aw-ink);outline-offset:3px}
 html #overlay .inquiry-line-btn:hover{background:#05652e!important}
 html #faqOverlay #kk-guide-lens-x{min-height:44px!important;min-width:44px!important}
+/* kk-faq-multi-open-scroll-fix-20261220 */
+#faqOverlay .faq-list {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  overflow-y: auto !important;
+  min-height: 0 !important;
+}
+#faqOverlay .faq-item {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  min-height: max-content !important;
+}
+#faqOverlay .faq-item.active .faq-a {
+  overflow: visible !important;
+  max-height: none !important;
+}
