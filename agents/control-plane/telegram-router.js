@@ -130,6 +130,48 @@ function createTelegramRouter({
       return { ok: res.status === 'OK', status: res.status, type: 'cb_resume' };
     }
 
+    // Agents OS quick-action panel callbacks: os:<action>
+    const osMatch = data.match(/^os:([a-z0-9_]{2,32})$/i);
+    if (osMatch) {
+      const action = osMatch[1].toLowerCase();
+      const cmdMap = {
+        status: '/os',
+        watchdog: '/watchdog',
+        growth_dry: '/growth dry',
+        growth_live: '/growth',
+        approvals: '/approvals',
+        cost: '/cost'
+      };
+      if (cmdMap[action]) {
+        await telegram.answerCallbackQuery(cbId, { text: 'กำลังดำเนินการ...' });
+        const res = await killSwitch.handleCommand({ userId, rawText: cmdMap[action] });
+        if (chatId && res.replyText) {
+          await telegram.sendMessage({
+            chatId,
+            messageThreadId: threadId,
+            text: res.replyText,
+            replyMarkup: res.replyMarkup
+          });
+        }
+        return { ok: res.status === 'OK', status: res.status, type: `os_${action}` };
+      }
+      if (action === 'ask_week' || action === 'ask_overview') {
+        await telegram.answerCallbackQuery(cbId, { text: 'กำลังให้ Chief of Staff วิเคราะห์...' });
+        if (!copilotAgent) {
+          if (chatId) await telegram.sendMessage({ chatId, messageThreadId: threadId, text: 'Chief of Staff agent is not attached.' });
+          return { ok: false, status: 'COPILOT_NOT_ATTACHED', type: `os_${action}` };
+        }
+        const q = action === 'ask_week'
+          ? 'สรุปคิวเช่า 7-14 วันข้างหน้า แยกตามวัน งาน สถานะการจ่ายเงิน และจุดที่ต้องระวัง'
+          : 'สรุปภาพรวมร้าน KK Phone Rental วันนี้: สุขภาพระบบ คิวเช่าที่ใกล้ถึง งานคอนเสิร์ตที่ยังเปิดว่าง และคิวรออนุมัติ';
+        const reply = await copilotAgent.answer({ question: q });
+        if (chatId) {
+          await telegram.sendMessage({ chatId, messageThreadId: threadId, text: reply.replyText || 'No response generated.' });
+        }
+        return { ok: reply.ok, status: reply.ok ? 'OK' : 'COPILOT_ERROR', type: `os_${action}` };
+      }
+    }
+
     await telegram.answerCallbackQuery(cbId, { text: 'Unsupported callback action.' });
     return { ok: false, status: 'UNKNOWN_CALLBACK', type: 'callback_query' };
   }
@@ -152,7 +194,8 @@ function createTelegramRouter({
         await telegram.sendMessage({
           chatId,
           messageThreadId: threadId,
-          text: cmdResult.replyText
+          text: cmdResult.replyText,
+          replyMarkup: cmdResult.replyMarkup
         });
       }
       return {

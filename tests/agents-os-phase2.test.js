@@ -414,3 +414,134 @@ test('Telegram /growth and /approvals commands route cleanly to Phase 2 runtime 
   const rootApiJs = fs.readdirSync(path.join(ROOT, 'api')).filter(f => f.endsWith('.js'));
   assert.ok(rootApiJs.length <= 10);
 });
+
+test('LLM Router auto-discovers live Gemini model on 404, Copilot falls back cleanly in Thai, and OS inline buttons + /groth alias work', async () => {
+  const { createLlmRouter } = require('../agents/shared/llm-router');
+  const { createCopilotAgent } = require('../agents/control-plane/copilot-agent');
+
+  // 1. Gemini 404 deprecation triggers automatic /v1beta/models discovery and succeeds
+  const calledUrls = [];
+  const mockFetch = async (url) => {
+    calledUrls.push(String(url));
+    if (String(url).includes('/v1beta/models?key=')) {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            models: [
+              { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+              { name: 'models/gemini-4.0-flash', supportedGenerationMethods: ['generateContent'] }
+            ]
+          };
+        }
+      };
+    }
+    if (String(url).includes('models/gemini-4.0-flash:generateContent')) {
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify({
+            candidates: [{ content: { parts: [{ text: '**สรุปคิวเช่าสัปดาห์หน้า**: มี 1 คิว (25 ธ.ค.)' }] } }],
+            usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 25 }
+          });
+        }
+      };
+    }
+    return {
+      ok: false,
+      status: 404,
+      async text() {
+        return JSON.stringify({ error: { code: 404, message: 'This model is no longer available to new users.' } });
+      }
+    };
+  };
+
+  const router = createLlmRouter({ env: { GEMINI_API_KEY: 'test-key' }, fetchImpl: mockFetch });
+  const gen = await router.generate({ tier: 'reasoning', userPrompt: 'test' });
+  assert.equal(gen.provider, 'gemini');
+  assert.equal(gen.modelUsed, 'gemini-4.0-flash');
+  assert.match(gen.text, /สรุปคิวเช่าสัปดาห์หน้า/);
+  assert.ok(calledUrls.some(u => u.includes('/v1beta/models?key=')));
+
+  // 2. Copilot falls back gracefully in Thai with real upcoming bookings if LLM fails (zero raw JSON dump)
+  const supabase = createInMemorySupabase();
+  const copilotFailingLlm = createCopilotAgent({
+    supabase,
+    llmRouter: {
+      availableProviders: () => ['gemini'],
+      async generate() {
+        throw Object.assign(new Error('Gemini HTTP 503'), { code: 'LLM_GEMINI_HTTP_ERROR', status: 503 });
+      }
+    },
+    sheetsReader: {
+      readWebReady: async () => [
+        { event_id: 'EVT-OLD', event_name: 'Old Concert', event_date_text: '2025-01-01', booking_status_for_web: 'CLOSED' },
+        { event_id: 'EVT-NEXT', event_name: 'Bangkok Live 2026', event_date_text: '2026-12-25', booking_status_for_web: 'AVAILABLE', available_phone_count: '3' }
+      ],
+      readMasterBookings: async () => [
+        { booking_id: 'BK-OLD', booking_status: 'completed', event_name: 'Old Show', event_date: '2025-01-01', return_status: 'complete', payment_status: 'paid' },
+        { booking_id: 'BK-NEXT', booking_status: 'confirmed', event_name: 'Bangkok Live 2026', event_date: '2026-12-25', return_status: '', payment_status: 'paid', customer_phone: '089-999-9999' }
+      ]
+    },
+    healthCheck: async () => ({ ok: true }),
+    now: () => new Date('2026-12-19T10:00:00.000Z')
+  });
+
+  const fallbackRes = await copilotFailingLlm.answer({ question: 'สรุปคิวเช่าอาทิดหน้า' });
+  assert.equal(fallbackRes.ok, true);
+  assert.equal(fallbackRes.usedLlm, false);
+  assert.match(fallbackRes.replyText, /Bangkok Live 2026/);
+  assert.match(fallbackRes.replyText, /โหมด AI ขัดข้องชั่วคราว/);
+  assert.doesNotMatch(fallbackRes.replyText, /089-999-9999/);
+  assert.doesNotMatch(fallbackRes.replyText, /"error":/);
+
+  // 3. Typo alias /groth dry + os:* inline control buttons work in owner group (-5405977132)
+  const env = {
+    KK_OWNER_TELEGRAM_CHAT_ID: '-5405977132',
+    KK_TELEGRAM_OWNER_ID: '514394525',
+    KK_TELEGRAM_BOT_TOKEN: 'bot-token'
+  };
+  assert.equal(shouldRouteUpdateToAgentsOs({ message: { chat: { id: -5405977132 }, text: '/groth dry' } }, env), true);
+  assert.equal(shouldRouteUpdateToAgentsOs({ callback_query: { data: 'os:ask_week' } }, env), true);
+
+  const telegram = createMockTelegram();
+  const runtime = createAgentsOsRuntime({
+    env,
+    supabase,
+    telegram,
+    llmRouter: router,
+    growthSheetsReader: { readWebReady: async () => [], readWebPackages: async () => [] },
+    sheetsReader: { readWebReady: async () => [], readMasterBookings: async () => [], readAdminHealthCheck: async () => [] },
+    healthCheck: async () => ({ ok: true })
+  });
+
+  const grothRes = await runtime.telegramRouter.handleUpdate({
+    message: { from: { id: 514394525 }, chat: { id: -5405977132 }, text: '/groth dry' }
+  });
+  assert.equal(grothRes.ok, true);
+  assert.match(telegram.sent[0].text, /KK Growth Pipeline \(Dry Run\)/);
+
+  const osBtnRes = await runtime.telegramRouter.handleUpdate({
+    callback_query: {
+      id: 'cb-os-1',
+      from: { id: 514394525 },
+      data: 'os:status',
+      message: { chat: { id: -5405977132 } }
+    }
+  });
+  assert.equal(osBtnRes.ok, true);
+  assert.ok(telegram.sent[1].replyMarkup && Array.isArray(telegram.sent[1].replyMarkup.inline_keyboard));
+
+  const askBtnRes = await runtime.telegramRouter.handleUpdate({
+    callback_query: {
+      id: 'cb-os-2',
+      from: { id: 514394525 },
+      data: 'os:ask_week',
+      message: { chat: { id: -5405977132 } }
+    }
+  });
+  assert.equal(askBtnRes.ok, true);
+  assert.match(telegram.sent[2].text, /<b>สรุปคิวเช่าสัปดาห์หน้า<\/b>/);
+});
