@@ -150,12 +150,13 @@ function Get-VideoStreamProbe {
   $width = if ($s.PSObject.Properties['width'] -and $s.width) { [int]$s.width } else { 0 }
   $height = if ($s.PSObject.Properties['height'] -and $s.height) { [int]$s.height } else { 0 }
 
-  $isHdr = (
+  $hasHdrColor = (
     ($colorTransfer -match '^(smpte2084|arib-std-b67)$') -or
     ($colorPrimaries -ieq 'bt2020') -or
-    ($colorSpace -match '^bt2020') -or
-    ($pixFmt -match '(10le|10be|p010|yuv420p10|yuv422p10|yuv444p10)')
+    ($colorSpace -match '^bt2020')
   )
+  $is10Bit = ($pixFmt -match '(10le|10be|p010|yuv420p10|yuv422p10|yuv444p10)')
+  $isHdr = ($hasHdrColor -or $is10Bit)
 
   return [PSCustomObject]@{
     Width          = $width
@@ -164,23 +165,29 @@ function Get-VideoStreamProbe {
     ColorSpace     = $colorSpace
     ColorTransfer  = $colorTransfer
     ColorPrimaries = $colorPrimaries
+    HasHdrColor    = [bool]$hasHdrColor
+    Is10Bit        = [bool]$is10Bit
     IsHdrOr10Bit   = [bool]$isHdr
   }
 }
 
 function Build-VideoFilterGraph {
   param(
-    [bool]$IsHdrOr10Bit,
+    [psobject]$Probe,
     [bool]$HasZscale,
     [bool]$HasTonemap
   )
   # Preserve orientation cleanly while targeting 1920x1080 with lanczos and even yuv420p dimensions.
   $scaleChain = 'scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p'
-  if (-not $IsHdrOr10Bit) {
+  if ($null -eq $Probe -or -not $Probe.HasHdrColor) {
     return $scaleChain
   }
   if ($HasZscale -and $HasTonemap) {
-    return "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,$scaleChain"
+    # Provide explicit zscale input color tags so streams with partial/unknown container metadata never fail with code 3074.
+    $tin = if ($Probe.ColorTransfer -ieq 'arib-std-b67') { 'arib-std-b67' } else { 'smpte2084' }
+    $pin = if ($Probe.ColorPrimaries -ieq 'bt2020') { 'bt2020' } else { 'bt2020' }
+    $min = if ($Probe.ColorSpace -ieq 'bt2020c') { 'bt2020c' } else { 'bt2020nc' }
+    return "zscale=tin=${tin}:pin=${pin}:min=${min}:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,$scaleChain"
   }
   return $scaleChain
 }
@@ -217,7 +224,7 @@ function Invoke-TranscodeFile {
     return 'SKIPPED_LOW_RES'
   }
 
-  $vf = Build-VideoFilterGraph -IsHdrOr10Bit $probe.IsHdrOr10Bit -HasZscale $HasZscale -HasTonemap $HasTonemap
+  $vf = Build-VideoFilterGraph -Probe $probe -HasZscale $HasZscale -HasTonemap $HasTonemap
 
   $ffArgs = [System.Collections.Generic.List[string]]::new()
   $ffArgs.Add('-hide_banner')
@@ -254,13 +261,27 @@ function Invoke-TranscodeFile {
 
   $ffArgs.Add('-pix_fmt')
   $ffArgs.Add('yuv420p')
+  if ($probe.HasHdrColor) {
+    $ffArgs.Add('-color_primaries')
+    $ffArgs.Add('bt709')
+    $ffArgs.Add('-color_trc')
+    $ffArgs.Add('bt709')
+    $ffArgs.Add('-colorspace')
+    $ffArgs.Add('bt709')
+  }
   $ffArgs.Add('-c:a')
   $ffArgs.Add('copy')
   $ffArgs.Add('-movflags')
   $ffArgs.Add('+faststart')
   $ffArgs.Add($tmpPath)
 
-  $hdrTag = if ($probe.IsHdrOr10Bit) { "HDR/10-bit ($($probe.ColorTransfer)/$($probe.ColorPrimaries)/$($probe.PixFmt))" } else { 'SDR' }
+  $hdrTag = if ($probe.HasHdrColor) {
+    "HDR ($($probe.ColorTransfer)/$($probe.ColorPrimaries)/$($probe.PixFmt))"
+  } elseif ($probe.Is10Bit) {
+    "10-bit SDR ($($probe.PixFmt))"
+  } else {
+    'SDR'
+  }
   Write-Log -Level 'INFO' -Message "Transcoding [$SelectedEncoder | $hdrTag | $($probe.Width)x$($probe.Height)]: $($SourceFile.FullName) -> $finalPath"
 
   if ($DryRun) {
