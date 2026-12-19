@@ -994,8 +994,14 @@ html[data-theme="dark"] body {
   #portal-back-storefront {
     display: none;
   }
-  .portal-wrap {
+  html {
+    scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+  body {
     padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+  .portal-wrap {
+    padding-bottom: 24px;
   }
   .portal-bottom-nav {
     position: fixed;

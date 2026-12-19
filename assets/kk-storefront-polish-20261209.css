@@ -5082,8 +5082,14 @@ html .kk-benefit-grid>div .benefit-icon svg{
   html .v3-hero.kk-stage.kk-mock-hero .kk-hero-trust{
     display:none!important;
   }
-  html .wrap{
+  html{
+    scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px))!important;
+  }
+  html body{
     padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px))!important;
+  }
+  html .wrap{
+    padding-bottom:24px!important;
   }
   html a.sticky-line{
     display:none!important;
