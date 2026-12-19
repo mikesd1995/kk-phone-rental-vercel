@@ -11,7 +11,7 @@
 
 const { createSheetsReader } = require('../../shared/sheets-reader');
 const { escapeHtml } = require('../../shared/telegram-client');
-const FleetSunsetGuard = require('../../../server/kk-fleet-sunset-guard');
+const { resolveBookingDateIso } = require('../../shared/booking-date');
 
 const AGENT_NAME = 'ops-logistics';
 const DEPARTMENT = 'ops';
@@ -113,7 +113,7 @@ function evaluateBookingOps({
     if (!bookingId) continue;
     if (isBookingCancelled(row)) continue;
 
-    const eventDate = FleetSunsetGuard.normalizeDateIso(row.event_date || row.event_id);
+    const eventDate = resolveBookingDateIso(row);
     if (!eventDate) continue;
 
     const diff = daysBetween(todayKey, eventDate); // 0 = today, 1 = tomorrow, -1 = yesterday

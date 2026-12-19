@@ -749,3 +749,59 @@ test('Phase 3 runtime wiring: /sync-kb, /ops, /assets, /finance commands + inlin
   assert.ok(!vercelIgnoreLines.includes('ops/'), '.vercelignore must use /ops/ (root-anchored) so agents/workers/ops/ is not stripped');
   assert.ok(vercelIgnoreLines.includes('/ops/'), '.vercelignore must keep root /ops/ excluded');
 });
+
+test('Phase 3 live-sheet calibration: parses Thai BE dates + BK IDs, avoids ข้อตกลง false damage & historical completed +40 THB noise', () => {
+  const { parseFlexibleDateIso, resolveBookingDateIso } = require('../agents/shared/booking-date');
+
+  assert.equal(parseFlexibleDateIso('16 ธ.ค. 2569'), '2026-12-16');
+  assert.equal(parseFlexibleDateIso('20 พฤศจิกายน 2569'), '2026-11-20');
+  assert.equal(parseFlexibleDateIso('Dec 19, 2026'), '2026-12-19');
+  assert.equal(resolveBookingDateIso({ booking_id: 'BK-20261205-002', event_date: '' }), '2026-12-05');
+
+  // Asset maintenance: Thai agreement note "ยอมรับข้อตกลงแล้ว" must NOT trigger damage inspection,
+  // and already-inactive PHONE-002 must NOT trigger RETIREMENT_APPROACHING
+  const assetRep = evaluateAssetMaintenance({
+    assets: [
+      { asset_id: 'PHONE-001', asset_type: 'phone', model_group: 'VIVO_X300_PRO', status: 'available', rentable_now: 'TRUE' },
+      { asset_id: 'PHONE-002', asset_type: 'phone', model_group: 'VIVO_X300_PRO', status: 'inactive', rentable_now: 'FALSE' }
+    ],
+    bookings: [
+      { booking_id: 'BK-20261216-003', booking_status: 'completed', event_date: '16 ธ.ค. 2569', phone_asset_id: 'PHONE-001', staff_note: 'ลูกค้ายอมรับข้อตกลงเช่าแล้ว ไม่ชำรุด' }
+    ],
+    now: new Date('2026-12-19T11:00:00Z')
+  });
+  assert.equal(assetRep.summary.damage_inspections, 0);
+  const approaching = assetRep.alerts.filter((a) => a.code === 'RETIREMENT_APPROACHING');
+  assert.equal(approaching.length, 1);
+  assert.equal(approaching[0].asset_id, 'PHONE-001');
+
+  // Finance recon: historical completed Nov booking with +40 THB legacy promo delta must NOT spam Tier 1 approvals,
+  // while Thai BE event dates count cleanly toward MTD revenue!
+  const finRep = reconcileBookingsAndSlips({
+    bookings: [
+      {
+        booking_id: 'BK-20261120-001',
+        booking_status: 'completed',
+        event_date: '20 พ.ย. 2569',
+        package_price: '550',
+        amount_received: '590',
+        payment_status: 'paid'
+      },
+      {
+        booking_id: 'BK-20261216-003',
+        booking_status: 'completed',
+        event_date: '16 ธ.ค. 2569',
+        package_price: '990',
+        amount_received: '990',
+        payment_status: 'paid'
+      }
+    ],
+    assets: [
+      { asset_id: 'PHONE-001', asset_type: 'phone', status: 'available', rentable_now: 'TRUE' }
+    ],
+    now: new Date('2026-12-19T15:00:00Z')
+  });
+  assert.equal(finRep.summary.approval_findings, 0);
+  assert.equal(finRep.summary.mtd_bookings, 1);
+  assert.equal(finRep.summary.mtd_revenue_thb, 990);
+});
