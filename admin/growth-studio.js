@@ -601,12 +601,15 @@ async function handleCreateDraft(){
   setFeedback('กำลังสร้าง Draft แคปชันและพรีวิวการ์ด (สถานะ pending ยังไม่โพสต์)...', '');
   renderAll();
   try {
-    const res = await api('studioCreateDraft', {
+    const existingPending = state.queue.find(q => q && q.kind === 'promo_x' && q.event_id === eventId && q.status === 'pending' && q.review_revision);
+    const createPayload = {
       event_id: eventId,
       lang: $('#growthCreateLang')?.value || 'th',
       template_style: $('#growthCreateTemplate')?.value || 'canva',
       variant_index: Number($('#growthCreateVariant')?.value || 0)
-    });
+    };
+    if (existingPending) createPayload.expected_revision = existingPending.review_revision;
+    const res = await api('studioCreateDraft', createPayload);
     upsertLocalItem(res.item);
     state.selectedId = res.item.id;
     state.previewBust = Date.now();
@@ -641,14 +644,15 @@ async function handleSaveCaption({ regenerate = false } = {}){
   setFeedback(regenerate ? 'กำลังร่างแคปชันแบบใหม่...' : 'กำลังบันทึกแคปชัน...', '');
   renderAll();
   try {
-    const payload = { id: item.id, lang, template_style: templateStyle, regenerate };
+    const payload = { id: item.id, lang, template_style: templateStyle, regenerate, expected_revision: item.review_revision };
     if (!regenerate) payload.caption_text = captionText;
     const res = await api('studioUpdateDraft', payload);
     upsertLocalItem(res.item);
     state.previewBust = Date.now();
     setFeedback(regenerate ? 'ร่างแคปชันใหม่เรียบร้อย (ยังรออนุมัติ)' : 'บันทึกแคปชันเรียบร้อย', 'ok');
   } catch (err) {
-    setFeedback(err.message, 'bad');
+    setFeedback(err.message, err.status === 409 ? 'warn' : 'bad');
+    if (err.status === 409) { state.busy = false; loadBootstrap({ silent: true }); return; }
   } finally {
     state.busy = false;
     renderAll();
@@ -670,11 +674,15 @@ async function handleSchedule({ usePrime = false } = {}){
   setFeedback('กำลังบันทึกคิวตั้งเวลาโพสต์...', '');
   renderAll();
   try {
-    const res = await api('studioScheduleItem', usePrime ? { id: item.id } : { id: item.id, scheduled_for: scheduledFor });
+    const reqBody = usePrime
+      ? { id: item.id, expected_revision: item.review_revision }
+      : { id: item.id, scheduled_for: scheduledFor, expected_revision: item.review_revision };
+    const res = await api('studioScheduleItem', reqBody);
     upsertLocalItem(res.item);
     setFeedback(`ตั้งเวลาโพสต์เรียบร้อย: ${fmtBangkokDateTime(res.scheduled_for)}`, 'ok');
   } catch (err) {
     setFeedback(err.message, err.status === 409 ? 'warn' : 'bad');
+    if (err.status === 409) { state.busy = false; loadBootstrap({ silent: true }); return; }
   } finally {
     state.busy = false;
     renderAll();
@@ -718,7 +726,7 @@ async function confirmApprovePublish(){
   setFeedback('กำลังตรวจสต็อก/ราคาหน้าเว็บสด เรนเดอร์การ์ด 1080×1350 และโพสต์ลง X...', '');
   renderAll();
   try {
-    const res = await api('studioApprovePublish', { id: item.id, confirm_publish: true });
+    const res = await api('studioApprovePublish', { id: item.id, confirm_publish: true, expected_revision: item.review_revision });
     upsertLocalItem(res.item);
     if (res.already_published) {
       setFeedback(`รายการนี้ถูกโพสต์ลง X ไปแล้ว: ${res.post_url || ''}`, 'ok');
@@ -732,6 +740,7 @@ async function confirmApprovePublish(){
       ? ' (กรุณาต่ออายุ X OAuth ผ่านคำสั่ง /xauth ใน Telegram แล้วค่อยกด Retry)'
       : '';
     setFeedback(`${err.message}${hint}`, err.status === 409 ? 'warn' : 'bad');
+    if (err.status === 409) { state.busy = false; loadBootstrap({ silent: true }); return; }
   } finally {
     state.busy = false;
     renderAll();
@@ -746,12 +755,13 @@ async function handleReject(){
   setFeedback('กำลังบันทึกการข้าม/ปฏิเสธรายการ...', '');
   renderAll();
   try {
-    const res = await api('studioRejectItem', { id: item.id, reason });
+    const res = await api('studioRejectItem', { id: item.id, reason, expected_revision: item.review_revision });
     upsertLocalItem(res.item);
     if ($('#growthRejectReason')) $('#growthRejectReason').value = '';
     setFeedback('ปฏิเสธ/ข้ามรายการเรียบร้อย (ไม่โพสต์ลง X)', 'ok');
   } catch (err) {
-    setFeedback(err.message, 'bad');
+    setFeedback(err.message, err.status === 409 ? 'warn' : 'bad');
+    if (err.status === 409) { state.busy = false; loadBootstrap({ silent: true }); return; }
   } finally {
     state.busy = false;
     renderAll();
@@ -765,11 +775,12 @@ async function handleRetry(){
   setFeedback('กำลังส่งรายการกลับเข้าคิวรออนุมัติ (pending — ยังไม่โพสต์อัตโนมัติ)...', '');
   renderAll();
   try {
-    const res = await api('studioRetryItem', { id: item.id });
+    const res = await api('studioRetryItem', { id: item.id, expected_revision: item.review_revision });
     upsertLocalItem(res.item);
     setFeedback('ส่งรายการกลับเป็นรออนุมัติ (Pending) เรียบร้อย กรุณาตรวจความถูกต้องก่อนอนุมัติโพสต์', 'ok');
   } catch (err) {
-    setFeedback(err.message, 'bad');
+    setFeedback(err.message, err.status === 409 ? 'warn' : 'bad');
+    if (err.status === 409) { state.busy = false; loadBootstrap({ silent: true }); return; }
   } finally {
     state.busy = false;
     renderAll();
@@ -783,16 +794,21 @@ async function handleTogglePause(){
   setFeedback(nextPaused ? 'กำลังเปิดโหมด Emergency Pause...' : 'กำลังปิดโหมด Emergency Pause (Resume)...', '');
   renderAll();
   try {
-    const res = await api('studioSetPause', { paused: nextPaused });
+    const pauseReq = nextPaused
+      ? { paused: true }
+      : { paused: false, expected_revision: state.status && state.status.pause_revision };
+    const res = await api('studioSetPause', pauseReq);
     if (state.status) {
       state.status.paused = Boolean(res.pause_state && res.pause_state.paused);
+      state.status.pause_revision = (res.pause_state && res.pause_state.revision) || null;
       state.status.pause_reason = (res.pause_state && res.pause_state.reason) || null;
       state.status.pause_updated_at = (res.pause_state && res.pause_state.updated_at) || null;
       state.status.pause_uncertain = false;
     }
     setFeedback(nextPaused ? 'เปิดโหมด Emergency Pause เรียบร้อย (ระงับการโพสต์และตั้งเวลาทั้งหมด)' : 'เปิดระบบกลับเป็นปกติเรียบร้อย (ยังคงต้องอนุมัติทุกโพสต์)', 'ok');
   } catch (err) {
-    setFeedback(err.message, 'bad');
+    setFeedback(err.message, err.status === 409 ? 'warn' : 'bad');
+    if (err.status === 409) { state.busy = false; loadBootstrap({ silent: true }); return; }
   } finally {
     state.busy = false;
     renderAll();

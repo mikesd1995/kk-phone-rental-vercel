@@ -83,7 +83,7 @@ test('STATUS.md parser extracts active workstreams accurately', () => {
   const md = fs.readFileSync(path.join(ROOT, 'STATUS.md'), 'utf8');
   const rows = OpsHub.parseStatusBoard(md);
   assert.ok(rows.length >= 4, 'should parse STATUS.md active workstreams');
-  assert.ok(rows.some(r => r.task.includes('CDX-08') && r.status === 'awaiting_evidence'));
+  assert.ok(rows.some(r => r.task.includes('CDX-08') && r.status === 'passed'));
   assert.ok(rows.some(r => r.task.includes('Custom Domain') && r.status === 'awaiting_evidence'));
 });
 

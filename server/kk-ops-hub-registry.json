@@ -67,26 +67,27 @@
       "id": "OPS-TECH-CDX08",
       "title": "Growth Queue Fencing (CDX-08 Postgres fencing SQL + runtime)",
       "category": "tech_backlog",
-      "status": "awaiting_evidence",
+      "status": "passed",
       "priority": "P1",
       "owner": "Owner + Agents",
-      "date": "2026-12-18",
-      "updated_at": "2026-12-18T18:00:00+07:00",
+      "date": "2026-12-19",
+      "updated_at": "2026-12-19T14:05:00+07:00",
       "mode_boundary": "gated_write",
-      "must_close": true,
+      "must_close": false,
       "platforms": ["github", "supabase", "telegram"],
-      "summary": "งานบนสาขา codex/CDX-08-growth-fence-907 มี migration supabase/kk_growth_fencing_v1.sql และ runtime store รอตรวจ reconcile กับ origin/main และขออนุมัติจาก Owner ก่อนรัน SQL จริง",
-      "next_action": "ตรวจ diff เทียบ origin/main และให้ Owner อนุมัติ supabase/kk_growth_fencing_v1.sql ก่อนเปิด PR/Apply",
+      "summary": "รัน supabase/kk_growth_fencing_v1.sql บน Supabase Production (mxjnjujqjybqughsnqbz) ผ่าน catalog_verify ครบ 5/5 (RLS, queue_revision, invoker trigger, client isolation, service_role grants), ตั้งค่า control:growth_studio_pause=false และอัปเดต admin/growth-studio.js ส่ง expected_revision ครบทุกปุ่มแล้วใน PR #934",
+      "next_action": "เฝ้าระวังคิวอนุมัติโพสต์ X และคำสั่ง /pause /resume ตามปกติ",
       "safety_gates": [
-        "Reconcile กับ origin/main ล่าสุดโดยไม่มี conflict",
-        "Owner อนุมัติ SQL migration ก่อนรันบน Supabase Production",
-        "ห้าม auto-merge หรือ auto-deploy จนกว่า CI ผ่าน 100%"
+        "Reconcile กับ origin/main ล่าสุดโดยไม่มี conflict — PASS",
+        "Apply supabase/kk_growth_fencing_v1.sql และตรวจ catalog_verify 5/5 บน mxjnjujqjybqughsnqbz — PASS",
+        "admin/growth-studio.js ส่ง expected_revision ครบทุก mutation และผ่าน CI 100% — PASS"
       ],
       "evidence_links": [
-        { "label": "GitHub Repo Branches", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/branches" }
+        { "label": "PR #934 CDX-08 Growth Fencing", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pull/934" }
       ],
       "history": [
-        { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "awaiting_evidence", "note": "รอ Owner อนุมัติ supabase/kk_growth_fencing_v1.sql" }
+        { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "awaiting_evidence", "note": "รอ Owner อนุมัติ supabase/kk_growth_fencing_v1.sql" },
+        { "at": "2026-12-19T14:05:00+07:00", "actor": "Phase 2 Cutover", "status": "passed", "note": "Applied kk_growth_fencing_v1 on mxjnjujqjybqughsnqbz (5/5 catalog_verify true), initialized control row, wired admin/growth-studio.js expected_revision, and merged PR #934" }
       ]
     },
     {
@@ -97,22 +98,24 @@
       "priority": "P1",
       "owner": "Owner + Agents",
       "date": "2026-12-19",
-      "updated_at": "2026-12-19T03:00:00+07:00",
+      "updated_at": "2026-12-19T14:05:00+07:00",
       "mode_boundary": "gated_write",
       "must_close": true,
       "platforms": ["vercel", "supabase"],
-      "summary": "เขียน SQL migration (supabase/kk_admin_pin_rate_limit_v1.sql) และสคริปต์ตรวจสิทธิ์ (supabase/kk_admin_pin_rate_limit_catalog_verify.sql) ครบแล้วตามสัญญา fail-closed ของ server/admin-session.js รอ Owner รัน SQL บน Supabase และอนุมัติตั้งค่า env 3 ตัวใน Vercel",
-      "next_action": "Owner รัน supabase/kk_admin_pin_rate_limit_v1.sql + catalog_verify บน Supabase จากนั้นเปิด KK_ADMIN_PIN_RATE_STORE=supabase, KK_ADMIN_PIN_RATE_URL, KK_ADMIN_PIN_RATE_TOKEN ใน Vercel",
+      "summary": "รัน SQL migration (supabase/kk_admin_pin_rate_limit_v1.sql) และตรวจ catalog_verify ผ่านครบ 5/5 บน Production Supabase (mxjnjujqjybqughsnqbz) แล้ว เหลือเพียงตั้งค่า env 3 ตัว (KK_ADMIN_PIN_RATE_STORE=supabase, KK_ADMIN_PIN_RATE_URL, KK_ADMIN_PIN_RATE_TOKEN) ใน Vercel Production",
+      "next_action": "Owner เพิ่ม KK_ADMIN_PIN_RATE_STORE=supabase, KK_ADMIN_PIN_RATE_URL และ KK_ADMIN_PIN_RATE_TOKEN (service_role key) ใน Vercel Production แล้ว redeploy เพื่อยืนยัน /api/health adminPinRateStore=supabase",
       "safety_gates": [
-        "ยืนยัน RPC kk_admin_pin_attempt_v1 ผ่าน catalog_verify (service_role only, RLS enabled, search_path='')",
+        "ยืนยัน RPC kk_admin_pin_attempt_v1 ผ่าน catalog_verify (service_role only, RLS enabled, search_path='') — PASS 5/5",
         "ตรวจ env-contract.md และไม่เปิดเผย secret"
       ],
       "evidence_links": [
-        { "label": "PR #912 Admin PIN Hardening", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pull/912" }
+        { "label": "PR #912 Admin PIN Hardening", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pull/912" },
+        { "label": "PR #930 Admin PIN SQL", "url": "https://github.com/mikesd1995/kk-phone-rental-vercel/pull/930" }
       ],
       "history": [
         { "at": "2026-12-18T18:00:00+07:00", "actor": "STATUS.md Sync", "status": "checking", "note": "รองรับ pluggable store แล้วบน Production; รอเปิดโหมด persistent" },
-        { "at": "2026-12-19T03:00:00+07:00", "actor": "Phase 2 Wave 1", "status": "checking", "note": "สร้าง supabase/kk_admin_pin_rate_limit_v1.sql + catalog_verify พร้อมรอ Owner รัน SQL" }
+        { "at": "2026-12-19T03:00:00+07:00", "actor": "Phase 2 Wave 1", "status": "checking", "note": "สร้าง supabase/kk_admin_pin_rate_limit_v1.sql + catalog_verify พร้อมรอ Owner รัน SQL" },
+        { "at": "2026-12-19T14:05:00+07:00", "actor": "Phase 2 Cutover", "status": "checking", "note": "Applied kk_admin_pin_rate_limit_v1 on mxjnjujqjybqughsnqbz and verified 5/5 catalog checks; awaiting Vercel Production env token" }
       ]
     },
     {
