@@ -4970,11 +4970,16 @@ html[data-theme="dark"] .poster-grid .concert-card .poster-img-wrap{
     color:var(--aw-ink-2);
     -webkit-text-fill-color:var(--aw-ink-2);
     text-decoration:none;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    min-height:44px;
+    min-width:44px;
     font-family:var(--aw-font-display);
     font-size:13.5px;
     font-weight:600;
     line-height:1;
-    padding:9px 15px;
+    padding:0 16px;
     border-radius:999px;
     cursor:pointer;
     white-space:nowrap;
@@ -5064,23 +5069,31 @@ html .kk-benefit-grid>div .benefit-icon svg{
     display:none!important;
   }
   html .v3-hero.kk-stage.kk-mock-hero{
-    padding:14px 16px!important;
+    padding:12px 14px!important;
     border-radius:18px!important;
-    margin-bottom:10px!important;
+    margin-bottom:8px!important;
   }
   html .v3-hero.kk-stage.kk-mock-hero .kk-hero-art{
-    min-height:126px!important;
-    height:126px!important;
+    min-height:96px!important;
+    height:96px!important;
   }
   html .v3-hero.kk-stage.kk-mock-hero .v3-eyebrow{
-    margin-bottom:6px!important;
+    margin-bottom:4px!important;
   }
   html .v3-hero.kk-stage.kk-mock-hero p{
-    margin-top:6px!important;
-    margin-bottom:10px!important;
+    margin-top:4px!important;
+    margin-bottom:8px!important;
   }
   html .v3-hero.kk-stage.kk-mock-hero .kk-hero-trust{
     display:none!important;
+  }
+  html .kk-benefit-grid{
+    margin-bottom:8px!important;
+    padding:0 0 4px!important;
+  }
+  html .kk-benefit-grid>div{
+    padding:6px 10px!important;
+    font-size:12px!important;
   }
   html{
     scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px))!important;
@@ -5095,13 +5108,67 @@ html .kk-benefit-grid>div .benefit-icon svg{
     display:none!important;
   }
 }
+@media(max-width:430px) and (max-height:620px){
+  html .v3-hero.kk-stage.kk-mock-hero{
+    padding:8px 10px!important;
+    margin-bottom:4px!important;
+  }
+  html .v3-hero.kk-stage.kk-mock-hero .v3-eyebrow{
+    display:none!important;
+  }
+  html .v3-hero.kk-stage.kk-mock-hero .kk-hero-art{
+    display:none!important;
+  }
+  html .v3-hero.kk-stage.kk-mock-hero p{
+    display:none!important;
+  }
+  html .kk-benefit-grid{
+    margin-bottom:4px!important;
+    padding:0!important;
+  }
+  html .browse-controls-shell{
+    margin-bottom:4px!important;
+  }
+  html .kk-quick-filter-row{
+    margin:4px 0!important;
+  }
+  html .v3-events-heading{
+    display:flex!important;
+    flex-direction:row!important;
+    align-items:center!important;
+    justify-content:space-between!important;
+    gap:6px!important;
+    margin:4px 0 6px!important;
+    padding-top:4px!important;
+  }
+  html .v3-events-heading>div>span,
+  html .v3-events-heading p{
+    display:none!important;
+  }
+  html .v3-events-heading h2{
+    font-size:14.5px!important;
+    line-height:1.15!important;
+  }
+  html .kk-view-btn{
+    padding:0 10px!important;
+    font-size:12px!important;
+  }
+  html .update-note{
+    display:none!important;
+  }
+}
 
-/* --- Horizontal "Happening Soon" Strip --- */
+/* --- "Happening Soon" Featured Row (Zero Horizontal Clipping) --- */
 .kk-urgent-strip{
   margin:14px 0 18px;
 }
 .kk-urgent-strip[hidden]{
   display:none!important;
+}
+@media(max-width:600px){
+  .kk-urgent-strip{
+    display:none!important;
+  }
 }
 .kk-urgent-head{
   display:flex;
@@ -5141,22 +5208,27 @@ html[data-theme="light"] .kk-urgent-dot{
   white-space:nowrap;
 }
 .kk-urgent-track{
-  display:flex;
-  flex-wrap:nowrap;
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
   gap:12px;
-  overflow-x:auto;
-  scroll-snap-type:x proximity;
-  padding:2px 2px 6px;
-  scrollbar-width:none;
-  -ms-overflow-style:none;
+  padding:2px 0 4px;
 }
-.kk-urgent-track::-webkit-scrollbar{
+.kk-urgent-card:nth-child(n+4){
   display:none;
+}
+@media(max-width:959px){
+  .kk-urgent-track{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  .kk-urgent-card:nth-child(n+3){
+    display:none;
+  }
 }
 .kk-urgent-card{
   appearance:none;
-  flex:0 0 272px;
-  scroll-snap-align:start;
+  width:100%;
+  min-width:0;
+  min-height:84px;
   display:flex;
   align-items:center;
   gap:12px;
@@ -5308,14 +5380,18 @@ html[data-theme="light"] .kk-urgent-pill.is-low{
   -webkit-text-fill-color:var(--aw-ink-2);
   display:inline-flex;
   align-items:center;
+  justify-content:center;
   gap:5px;
-  padding:7px 12px;
+  min-width:44px;
+  min-height:44px;
+  padding:0 14px;
   border-radius:999px;
   font-family:var(--aw-font-display);
-  font-size:12.5px;
+  font-size:13px;
   font-weight:600;
   line-height:1;
   cursor:pointer;
+  white-space:nowrap;
   transition:background .16s ease,color .16s ease;
 }
 .kk-view-btn svg{
@@ -5559,16 +5635,17 @@ html[data-theme="light"] .overlay .kk-lens-chip.is-active .kk-lens-chip-rec{
 @media(max-width:700px){
   html .overlay.active,
   html .faq-overlay.active{
-    align-items:flex-end!important;
-    padding:0!important;
+    align-items:center!important;
+    justify-content:center!important;
+    padding:12px 10px!important;
   }
   html .overlay .modal,
   html .faq-overlay .modal{
     width:100%!important;
     max-width:100%!important;
-    border-radius:24px 24px 0 0!important;
+    border-radius:24px!important;
     margin:0!important;
-    max-height:90dvh!important;
+    max-height:calc(100dvh - 24px)!important;
     padding-bottom:0!important;
     display:flex!important;
     flex-direction:column!important;
