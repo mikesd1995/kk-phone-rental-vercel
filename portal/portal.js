@@ -119,6 +119,11 @@
       ben3Desc: 'พร้อมกระเป๋า แบตสำรอง พัดลม และทีมงานช่วยตั้งค่าถ่ายคอนเสิร์ต',
       ben4Title: 'เก็บไฟล์ Google Drive ฟรี 30 วัน',
       ben4Desc: 'หลังคืนเครื่อง ทางร้านอัปโหลดไฟล์เต็มความละเอียดให้ดาวน์โหลดปลอดภัย',
+      navAria: 'เมนูหลัก',
+      navExplore: 'คอนเสิร์ต',
+      navQueue: 'คิวของฉัน',
+      navDrive: 'ไฟล์ Drive',
+      navGuide: 'เลนส์ & คู่มือ',
       faqBadge: 'ศูนย์ช่วยเหลือ',
       faqTitle: 'คำถามที่พบบ่อย (Help Center)',
       faqQ1: 'ยังเข้าสู่ระบบ LINE บนหน้าเว็บไม่ได้ เช็กคิวอย่างไร?',
@@ -231,6 +236,11 @@
       ben3Desc: 'Includes carry pouch, power bank, mini fan, and concert camera setup tips.',
       ben4Title: 'Free 30-Day Google Drive Storage',
       ben4Desc: 'Full-resolution concert photos and videos uploaded safely after return.',
+      navAria: 'Main navigation',
+      navExplore: 'Concerts',
+      navQueue: 'My Queue',
+      navDrive: 'Drive Files',
+      navGuide: 'Lens & Guide',
       faqBadge: 'Help Center',
       faqTitle: 'Frequently Asked Questions',
       faqQ1: 'How do I check my booking if web LINE Login is not active yet?',
@@ -425,7 +435,15 @@
       ['faq-q3', 'faqQ3'],
       ['faq-a3', 'faqA3'],
       ['faq-q4', 'faqQ4'],
-      ['faq-a4', 'faqA4']
+      ['faq-a4', 'faqA4'],
+      ['portal-desk-explore', 'navExplore'],
+      ['portal-desk-queue', 'navQueue'],
+      ['portal-desk-drive', 'navDrive'],
+      ['portal-desk-guide', 'navGuide'],
+      ['portal-bnav-explore-label', 'navExplore'],
+      ['portal-bnav-queue-label', 'navQueue'],
+      ['portal-bnav-drive-label', 'navDrive'],
+      ['portal-bnav-guide-label', 'navGuide']
     ];
     textMap.forEach(([id, key]) => {
       const el = $(id);
@@ -448,6 +466,8 @@
     if (tabsEl) tabsEl.setAttribute('aria-label', t('tabsAria'));
     if ($('portal-steps-list')) $('portal-steps-list').setAttribute('aria-label', t('stepsAria'));
     if ($('portal-footer-nav')) $('portal-footer-nav').setAttribute('aria-label', t('footerNavAria'));
+    if ($('portal-desktop-app-nav')) $('portal-desktop-app-nav').setAttribute('aria-label', t('navAria'));
+    if ($('portal-bottom-nav')) $('portal-bottom-nav').setAttribute('aria-label', t('navAria'));
 
     const tipDesc = $('disabled-tip-desc');
     if (tipDesc) {
@@ -944,6 +964,48 @@
     }
   }
 
+  function syncAppShellNav(activeKey) {
+    const key = activeKey || (state.tab === 'files' ? 'drive' : 'queue');
+    document.querySelectorAll('[data-portal-nav]').forEach(el => {
+      const isActive = el.getAttribute('data-portal-nav') === key;
+      el.classList.toggle('is-active', isActive);
+      if (isActive) el.setAttribute('aria-current', 'page');
+      else el.removeAttribute('aria-current');
+    });
+  }
+
+  function activatePortalTab(tabName, options) {
+    const opts = options || {};
+    const nextTab = ['active', 'files', 'past'].includes(tabName) ? tabName : 'active';
+    state.tab = nextTab;
+    if (opts.userPicked) state.userPickedTab = true;
+    document.querySelectorAll('.portal-tab').forEach(b => {
+      const active = b.getAttribute('data-tab') === nextTab;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    syncAppShellNav(nextTab === 'files' ? 'drive' : 'queue');
+    if (opts.render !== false && state.view === 'dashboard') renderBookings();
+  }
+
+  function applyRequestedTabFromUrl() {
+    try {
+      const hash = String(window.location.hash || '').toLowerCase();
+      const params = new URLSearchParams(window.location.search);
+      const qTab = String(params.get('tab') || '').toLowerCase();
+      if (hash === '#drive' || hash === '#files' || qTab === 'files' || qTab === 'drive') {
+        activatePortalTab('files', { userPicked: true, render: state.view === 'dashboard' });
+        return 'files';
+      }
+      if (qTab === 'past' || hash === '#past') {
+        activatePortalTab('past', { userPicked: true, render: state.view === 'dashboard' });
+        return 'past';
+      }
+    } catch (_) {}
+    syncAppShellNav('queue');
+    return 'active';
+  }
+
   function initPreferences() {
     let lang = 'th';
     let theme = 'light';
@@ -1015,19 +1077,43 @@
 
     document.querySelectorAll('.portal-tab').forEach(btn => {
       btn.addEventListener('click', () => {
-        state.userPickedTab = true;
-        state.tab = btn.getAttribute('data-tab') || 'active';
-        document.querySelectorAll('.portal-tab').forEach(b => {
-          const active = b === btn;
-          b.classList.toggle('active', active);
-          b.setAttribute('aria-selected', active ? 'true' : 'false');
-        });
-        renderBookings();
+        activatePortalTab(btn.getAttribute('data-tab') || 'active', { userPicked: true, render: true });
       });
     });
+
+    document.querySelectorAll('[data-portal-nav]').forEach(link => {
+      link.addEventListener('click', ev => {
+        const target = link.getAttribute('data-portal-nav');
+        if (target === 'drive') {
+          ev.preventDefault();
+          activatePortalTab('files', { userPicked: true, render: true });
+          try { window.history.replaceState(null, '', '/portal/#drive'); } catch (_) {}
+          const focusEl = $('state-dashboard') && !$('state-dashboard').hidden ? $('tab-files') : $('portal-main');
+          if (focusEl && typeof focusEl.scrollIntoView === 'function') focusEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        if (target === 'queue') {
+          ev.preventDefault();
+          const preferred = (state.bookings.active_bookings.length === 0 && state.bookings.past_bookings.length > 0) ? 'past' : 'active';
+          activatePortalTab(preferred, { userPicked: true, render: true });
+          try { window.history.replaceState(null, '', '/portal/'); } catch (_) {}
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+        if (target === 'guide') {
+          ev.preventDefault();
+          syncAppShellNav('guide');
+          const faqEl = $('portal-faq');
+          if (faqEl && typeof faqEl.scrollIntoView === 'function') faqEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
+
+    window.addEventListener('hashchange', applyRequestedTabFromUrl);
   }
 
   initPreferences();
+  applyRequestedTabFromUrl();
   bindEvents();
   bootstrap();
 })();

@@ -4,8 +4,8 @@
   "description": "เช่ามือถือถ่ายคอนเสิร์ต แฟนมีท และอีเวนต์",
   "start_url": "/?source=pwa",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#5B8DEF",
+  "background_color": "#07080a",
+  "theme_color": "#07080a",
   "orientation": "portrait-primary",
   "lang": "th",
   "icons": [
@@ -65,6 +65,18 @@
       "name": "เช็กคิวและรับไฟล์ Drive",
       "short_name": "เช็กคิว",
       "url": "/portal/",
+      "icons": [
+        {
+          "src": "/favicon.png",
+          "sizes": "64x64",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "ไฟล์ Google Drive ของฉัน",
+      "short_name": "ไฟล์ Drive",
+      "url": "/portal/#drive",
       "icons": [
         {
           "src": "/favicon.png",

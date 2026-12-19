@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal/portal.css?v=20261218-v9-uxw3-w8">
+  <link rel="stylesheet" href="/portal/portal.css?v=20261218-v9-uxw3-w8-w10">
 </head>
 <body>
   <a class="skip-link" href="#portal-main">ข้ามไปเนื้อหาหลัก</a>
@@ -24,6 +24,12 @@
           <small id="portal-brand-sub">Customer Portal</small>
         </span>
       </a>
+      <nav class="portal-desktop-app-nav" id="portal-desktop-app-nav" aria-label="เมนูหลัก">
+        <a class="portal-desk-nav-item" id="portal-desk-explore" href="/">คอนเสิร์ต</a>
+        <a class="portal-desk-nav-item is-active" id="portal-desk-queue" href="/portal/" data-portal-nav="queue" aria-current="page">คิวของฉัน</a>
+        <a class="portal-desk-nav-item" id="portal-desk-drive" href="/portal/#drive" data-portal-nav="drive">ไฟล์ Drive</a>
+        <a class="portal-desk-nav-item" id="portal-desk-guide" href="#portal-faq" data-portal-nav="guide">เลนส์ &amp; คู่มือ</a>
+      </nav>
       <div class="portal-header-actions">
         <a class="portal-ghost-btn" id="portal-back-storefront" href="/">← ดูตารางงาน</a>
         <button class="portal-ghost-btn portal-header-logout" id="portal-header-logout-btn" type="button" hidden>ออกจากระบบ</button>
@@ -218,6 +224,24 @@
       <p class="portal-footer-copy">© 2026 KK Phone Rental · Read-only Customer Portal</p>
     </footer>
   </div>
-  <script src="/portal/portal.js?v=20261218-v9" defer></script>
+  <nav class="portal-bottom-nav" id="portal-bottom-nav" aria-label="เมนูหลัก">
+    <a class="portal-bnav-item" id="portal-bnav-explore" href="/">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span id="portal-bnav-explore-label">คอนเสิร์ต</span>
+    </a>
+    <a class="portal-bnav-item is-active" id="portal-bnav-queue" href="/portal/" data-portal-nav="queue" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M8 10h8M8 14h5"/></svg>
+      <span id="portal-bnav-queue-label">คิวของฉัน</span>
+    </a>
+    <a class="portal-bnav-item" id="portal-bnav-drive" href="/portal/#drive" data-portal-nav="drive">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .7-7.9A6 6 0 0 0 6.4 8.2 4.5 4.5 0 0 0 7 18Z"/><path d="M12 11v5m0 0-2-2m2 2 2-2"/></svg>
+      <span id="portal-bnav-drive-label">ไฟล์ Drive</span>
+    </a>
+    <a class="portal-bnav-item" id="portal-bnav-guide" href="#portal-faq" data-portal-nav="guide">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/></svg>
+      <span id="portal-bnav-guide-label">เลนส์ &amp; คู่มือ</span>
+    </a>
+  </nav>
+  <script src="/portal/portal.js?v=20261218-v9-w10" defer></script>
 </body>
 </html>

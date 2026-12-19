@@ -254,7 +254,31 @@ var I18N = {
     error_detail:"ลองรีเฟรชอีกครั้ง หรือสอบถามผ่าน LINE OA",
     error_line:"ทัก LINE OA มาสอบถาม",
     error_retry:"ลองโหลดข้อมูลใหม่",
-    refreshed:"อัปเดตคิวล่าสุดแล้ว"
+    refreshed:"อัปเดตคิวล่าสุดแล้ว",
+    nav_aria:"เมนูหลัก",
+    nav_explore:"คอนเสิร์ต",
+    nav_queue:"คิวของฉัน",
+    nav_drive:"ไฟล์ Drive",
+    nav_guide:"เลนส์ & คู่มือ",
+    urgent_title:"งานด่วนใกล้ถึงวันงาน",
+    urgent_sub:"แตะโปสเตอร์เช็กคิวทันที",
+    urgent_today:"วันนี้",
+    urgent_tomorrow:"พรุ่งนี้",
+    urgent_days:"อีก {days} วัน",
+    view_toggle_aria:"สลับมุมมองรายการงาน",
+    view_grid:"กริด",
+    view_list:"รายการ",
+    guide_lens_title:"เลือกเลนส์ให้เหมาะกับโซนที่นั่ง",
+    guide_lens_x:"รีวิวจริง @KK_PhoneRental ↗",
+    smart_lens_badge_400:"แนะนำ 400mm",
+    smart_lens_reason_400:"สนามใหญ่/อารีน่า ระยะเวทีไกล แนะนำ 400mm เจาะหน้าศิลปินคมชัดจากอัฒจันทร์",
+    smart_lens_badge_200:"แนะนำ 200mm",
+    smart_lens_reason_200:"ฮอลล์ขนาดกลาง แนะนำ 200mm ภาพคมแสงน้อยไม่สั่น พอดีทุกโซน",
+    smart_lens_badge_fanmeet:"เฉพาะเครื่อง / 200mm",
+    smart_lens_reason_fanmeet:"งานแฟนมีตใกล้เวที ใช้เฉพาะเครื่องได้สบาย หรือเสริม 200mm สำหรับโซนกลาง–หลัง",
+    smart_lens_badge_default:"ทิปเลือกเลนส์",
+    smart_lens_reason_default:"ฮอลล์/ชั้น 1–2 เลือก 200mm · บัตรดอย/สนามกีฬาเลือก 400mm",
+    lens_rec_pill:"แนะนำ"
   },
   en: {
     meta_title:"KK Phone Rental | Phone Rental for Concerts and Events",
@@ -429,7 +453,31 @@ var I18N = {
     error_detail:"Please refresh the page or contact us via LINE OA.",
     error_line:"Contact us via LINE OA",
     error_retry:"Try again",
-    refreshed:"Availability refreshed"
+    refreshed:"Availability refreshed",
+    nav_aria:"Main navigation",
+    nav_explore:"Concerts",
+    nav_queue:"My Queue",
+    nav_drive:"Drive Files",
+    nav_guide:"Lens & Guide",
+    urgent_title:"Happening Soon",
+    urgent_sub:"Tap any poster to check slots",
+    urgent_today:"Today",
+    urgent_tomorrow:"Tomorrow",
+    urgent_days:"In {days}d",
+    view_toggle_aria:"Switch event layout",
+    view_grid:"Grid",
+    view_list:"List",
+    guide_lens_title:"Pick the right lens for your seat",
+    guide_lens_x:"Real zoom reviews @KK_PhoneRental ↗",
+    smart_lens_badge_400:"400mm Recommended",
+    smart_lens_reason_400:"Large stadium or arena — 400mm captures crisp stage close-ups from the stands.",
+    smart_lens_badge_200:"200mm Recommended",
+    smart_lens_reason_200:"Mid-size concert hall — 200mm balances reach and sharp low-light stability.",
+    smart_lens_badge_fanmeet:"Phone / 200mm",
+    smart_lens_reason_fanmeet:"Close-up fanmeet — phone-only shines near front rows, or add 200mm for mid/back.",
+    smart_lens_badge_default:"Lens Tip",
+    smart_lens_reason_default:"Mid-size halls: 200mm · Upper stands or stadiums: 400mm",
+    lens_rec_pill:"Match"
   }
 };
 
@@ -606,6 +654,29 @@ function applyStaticLanguage(){
   setText("#faq-title","faq_title");
   for(var i=1;i<=8;i++)setFaqLanguage(i,"faq_q"+i,"faq_a"+i);
   setText("#faq-close-btn","close");
+  setAttr("#kk-desktop-app-nav","aria-label","nav_aria");
+  setAttr("#kk-app-bottom-nav","aria-label","nav_aria");
+  setText("#kk-desk-explore","nav_explore");
+  setText("#kk-desk-queue","nav_queue");
+  setText("#kk-desk-drive","nav_drive");
+  setText("#kk-desk-guide","nav_guide");
+  setText("#kk-bnav-explore-label","nav_explore");
+  setText("#kk-bnav-queue-label","nav_queue");
+  setText("#kk-bnav-drive-label","nav_drive");
+  setText("#kk-bnav-guide-label","nav_guide");
+  setText("#kk-urgent-title","urgent_title");
+  setText("#kk-urgent-sub","urgent_sub");
+  setAttr("#kk-view-toggle","aria-label","view_toggle_aria");
+  setText("#kk-view-grid-label","view_grid");
+  setText("#kk-view-list-label","view_list");
+  setText("#kk-guide-lens-title","guide_lens_title");
+  setText("#kk-guide-lens-x","guide_lens_x");
+  setText("#kk-guide-l1-title","lens_tile1_title");
+  setText("#kk-guide-l1-sub","lens_tile1_sub");
+  setText("#kk-guide-l2-title","lens_tile2_title");
+  setText("#kk-guide-l2-sub","lens_tile2_sub");
+  setText("#kk-guide-l3-title","lens_tile3_title");
+  setText("#kk-guide-l3-sub","lens_tile3_sub");
   applyPublicLegalLanguage();
   updateLanguageButtons();
 }
@@ -1627,10 +1698,149 @@ function deduplicateStorefrontEvents(list){
   return order.map(function(k){return byKey[k];});
 }
 
+var currentViewMode = (function(){
+  try{ return localStorage.getItem("kk_public_view_mode")==="list"?"list":"grid"; }catch(_){ return "grid"; }
+})();
+function syncContentViewMode(){
+  var content=document.getElementById("content");
+  if(content){
+    content.classList.toggle("is-list-view",currentViewMode==="list");
+    content.setAttribute("data-view",currentViewMode);
+  }
+  document.querySelectorAll("#kk-view-toggle [data-view]").forEach(function(btn){
+    var active=btn.getAttribute("data-view")===currentViewMode;
+    btn.classList.toggle("is-active",active);
+    btn.setAttribute("aria-pressed",active?"true":"false");
+  });
+}
+function setViewMode(mode,options){
+  options=options||{};
+  currentViewMode=mode==="list"?"list":"grid";
+  if(options.save!==false){try{localStorage.setItem("kk_public_view_mode",currentViewMode);}catch(_){}}
+  syncContentViewMode();
+  if(options.track!==false) track("toggle_view_mode",{view:currentViewMode,lang:currentLang});
+}
+function urgentDayBadge(c){
+  var ts=concertTs(c);
+  if(ts<=TODAY_TS) return tr("urgent_today");
+  var days=Math.round((ts-TODAY_TS)/86400000);
+  if(days===1) return tr("urgent_tomorrow");
+  return tr("urgent_days",{days:days});
+}
+function renderUrgentStrip(concerts){
+  var strip=document.getElementById("kk-urgent-strip");
+  var trackEl=document.getElementById("kk-urgent-track");
+  if(!strip||!trackEl)return;
+  if(currentSearch||currentFilter==="full"){
+    strip.hidden=true;
+    return;
+  }
+  var soonEvents=(Array.isArray(concerts)?concerts:[])
+    .filter(function(c){return isFuture(c)&&isSoon(c)&&availCnt(c)>0;})
+    .sort(function(a,b){return concertTs(a)-concertTs(b)||String(a.name||"").localeCompare(String(b.name||""),currentLang==="en"?"en":"th");})
+    .slice(0,8);
+  if(!soonEvents.length){
+    strip.hidden=true;
+    trackEl.textContent="";
+    return;
+  }
+  trackEl.textContent="";
+  soonEvents.forEach(function(c){
+    var item=document.createElement("button");
+    item.type="button";
+    item.className="kk-urgent-card";
+    item.setAttribute("role","listitem");
+    item.setAttribute("aria-label",tr("card_aria_available",{event:c.name||""}));
+    item.onclick=function(){
+      track("urgent_strip_open",{event_id:c.id||"",event_name:c.name||"",available:availCnt(c)});
+      showModal(c);
+    };
+
+    var thumb=document.createElement("div");
+    thumb.className="kk-urgent-thumb";
+    var imgUrl=c.img?String(c.img).trim():"";
+    if(imgUrl){
+      var img=document.createElement("img");
+      img.alt=String(c.name||"");
+      img.width=72; img.height=96;
+      img.loading="eager"; img.decoding="async";
+      var candidates=c.imgThumb&&c.imgThumb.length?c.imgThumb:[imgUrl];
+      setImgFallback(img,candidates,{
+        timeoutMs:4000,
+        onExhausted:function(){
+          if(img.parentElement){
+            var fb=document.createElement("span");
+            fb.className="kk-urgent-thumb-fb";
+            fb.textContent="KK";
+            img.parentElement.replaceChild(fb,img);
+          }
+        }
+      });
+      thumb.appendChild(img);
+    }else{
+      var fb=document.createElement("span");
+      fb.className="kk-urgent-thumb-fb";
+      fb.textContent="KK";
+      thumb.appendChild(fb);
+    }
+
+    var body=document.createElement("div");
+    body.className="kk-urgent-body";
+    var topRow=document.createElement("div");
+    topRow.className="kk-urgent-meta-row";
+    var pill=document.createElement("span");
+    pill.className="kk-urgent-pill"+(availCnt(c)===1?" is-low":"");
+    pill.textContent=urgentDayBadge(c);
+    var dateSm=document.createElement("span");
+    dateSm.className="kk-urgent-date";
+    dateSm.textContent=String(c.date||"");
+    topRow.appendChild(pill);
+    topRow.appendChild(dateSm);
+
+    var title=document.createElement("strong");
+    title.className="kk-urgent-name";
+    title.textContent=String(c.name||"");
+
+    var foot=document.createElement("div");
+    foot.className="kk-urgent-foot";
+    var price=document.createElement("span");
+    price.className="kk-urgent-price";
+    price.textContent=cardPriceText(c);
+    var venue=document.createElement("span");
+    venue.className="kk-urgent-venue";
+    venue.textContent=String(c.venue||"");
+    foot.appendChild(price);
+    if(venue.textContent) foot.appendChild(venue);
+
+    body.appendChild(topRow);
+    body.appendChild(title);
+    body.appendChild(foot);
+    item.appendChild(thumb);
+    item.appendChild(body);
+    trackEl.appendChild(item);
+  });
+  strip.hidden=false;
+}
+function recommendLensForVenue(venue,eventName){
+  var text=(String(venue||"")+" "+String(eventName||"")).normalize("NFKC").toLowerCase();
+  if(/rajamangala|ราชมัง|national\s*stadium|สนามกีฬาแห่งชาติ|impact\s*arena|อิมแพ็ค\s*อารีน่า|challenger|ชาเลนเจอร์|suphachalasai|ศุภชลาศัย|thunderdome\s*stadium|ธันเดอร์โดม\s*สเตเดียม|stadium|สเตเดียม/.test(text)){
+    return {lensKey:"400mm",badge:tr("smart_lens_badge_400"),reason:tr("smart_lens_reason_400"),tone:"400"};
+  }
+  if(/fan\s*meet|fanmeet|แฟนมีต|fansign|showcase/.test(text)){
+    return {lensKey:"200mm",badge:tr("smart_lens_badge_fanmeet"),reason:tr("smart_lens_reason_fanmeet"),tone:"fanmeet"};
+  }
+  if(/uob\s*live|qsncc|สิริกิติ์|sirikit|thunder\s*dome|ธันเดอร์โดม|union\s*hall|ยูเนี่ยน|siam\s*pic|สยามพิฆเนศ|paragon\s*hall|พารากอน|phenix|true\s*icon|ทรู\s*ไอคอน|bitec|ไบเทค|muang\s*thai|เมืองไทย|bcc\s*hall|centralworld|emlive|mcc\s*hall|ballroom|live\s*house|hall|ฮอลล์|theatre|theater|โรงละคร|impact|อิมแพ็ค/.test(text)){
+    return {lensKey:"200mm",badge:tr("smart_lens_badge_200"),reason:tr("smart_lens_reason_200"),tone:"200"};
+  }
+  return {lensKey:"",badge:tr("smart_lens_badge_default"),reason:tr("smart_lens_reason_default"),tone:"default"};
+}
+
 function renderConcerts(concerts){
   concerts=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(concerts):concerts;
   renderMonthSelect(concerts);
   if(typeof updateSoonQuickFilter==="function") updateSoonQuickFilter(concerts);
+  if(typeof renderUrgentStrip==="function") renderUrgentStrip(concerts);
+  if(typeof syncContentViewMode==="function") syncContentViewMode();
   var el=document.getElementById("content"); if(!el)return;
   el.innerHTML="";
   if(!concerts||!concerts.length){updateBrowseChrome(0);renderEmpty(tr("no_event_data"));return;}
@@ -1929,6 +2139,16 @@ function showModal(c,options){
   document.getElementById("modal-date").textContent=(currentLang==="en"?"Date: ":"วันที่: ")+(c.date||"-");
   var venueEl=document.getElementById("modal-venue");
   venueEl.textContent=(currentLang==="en"?"Venue: ":"สถานที่: ")+(c.venue||"-");
+  var lensRec=(typeof recommendLensForVenue==="function")?recommendLensForVenue(c.venue,c.name):null;
+  var recBox=document.getElementById("kk-smart-lens-rec");
+  if(recBox&&lensRec){
+    var recBadge=document.getElementById("kk-smart-lens-badge");
+    var recReason=document.getElementById("kk-smart-lens-reason");
+    if(recBadge)recBadge.textContent=lensRec.badge;
+    if(recReason)recReason.textContent=lensRec.reason;
+    recBox.setAttribute("data-rec-tone",lensRec.tone||"default");
+    recBox.hidden=false;
+  }
   // UX fix: ไม่แสดงรูปโปสเตอร์ซ้ำใน modal
   // รูปยังแสดงเฉพาะบนการ์ด เพื่อให้ modal กระชับและพอดีกับจอมากขึ้น
 
@@ -1964,7 +2184,7 @@ function showModal(c,options){
     var row=document.createElement("div"); row.className="phone-row";
     var top=document.createElement("div"); top.className="kk-pkg-top";
     var icon=document.createElement("div"); icon.className="ph-icon";
-    icon.innerHTML='<svg viewBox="0 0 28 28" fill="none"><rect x="6" y="3" width="16" height="22" rx="3" stroke="#5B8DEF" stroke-width="1.8"/><rect x="10" y="6" width="8" height="1.5" rx="0.75" fill="#5B8DEF"/><circle cx="14" cy="22" r="1.2" fill="#5B8DEF"/></svg>';
+    icon.innerHTML='<svg viewBox="0 0 28 28" fill="none"><rect x="6" y="3" width="16" height="22" rx="3" stroke="currentColor" stroke-width="1.8"/><rect x="10" y="6" width="8" height="1.5" rx="0.75" fill="currentColor"/><circle cx="14" cy="22" r="1.2" fill="currentColor"/></svg>';
     var info=document.createElement("div"); info.className="ph-info";
     var mEl=document.createElement("div"); mEl.className="ph-model";
     mEl.textContent=isPhoneGroup?entry.title:(initialChoice.pkg.model||"");
@@ -2050,6 +2270,13 @@ function showModal(c,options){
           deltaSpan.className="kk-lens-chip-delta";
           deltaSpan.textContent="+"+deltaVal.toLocaleString(numberLocale())+"฿";
           btn.appendChild(deltaSpan);
+        }
+        if(lensRec&&lensRec.lensKey&&key===lensRec.lensKey&&lensRec.tone!=="fanmeet"){
+          btn.classList.add("is-recommended");
+          var recTag=document.createElement("span");
+          recTag.className="kk-lens-chip-rec";
+          recTag.textContent=tr("lens_rec_pill");
+          btn.appendChild(recTag);
         }
 
         btn.onclick=function(e){
@@ -2391,6 +2618,19 @@ document.addEventListener("DOMContentLoaded",function(){
   if(soonBtn)soonBtn.addEventListener("click",function(){
     setSoonOnly(!soonOnly,{updateUrl:true});
     track("toggle_soon_filter",{active:soonOnly,lang:currentLang});
+  });
+  syncContentViewMode();
+  document.querySelectorAll("#kk-view-toggle [data-view]").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      setViewMode(btn.getAttribute("data-view")||"grid",{save:true,track:true});
+    });
+  });
+  ["kk-bnav-explore","kk-desk-explore"].forEach(function(id){
+    var navEl=document.getElementById(id);
+    if(navEl)navEl.addEventListener("click",function(e){
+      e.preventDefault();
+      window.scrollTo({top:0,behavior:"smooth"});
+    });
   });
   document.addEventListener("click",function(e){
     var retry=e.target&&e.target.closest&&e.target.closest("#storefront-retry-btn");
