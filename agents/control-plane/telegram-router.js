@@ -140,7 +140,11 @@ function createTelegramRouter({
         growth_dry: '/growth dry',
         growth_live: '/growth',
         approvals: '/approvals',
-        cost: '/cost'
+        cost: '/cost',
+        ops: '/ops dry',
+        assets: '/assets dry',
+        finance: '/finance dry',
+        sync_kb: '/sync-kb'
       };
       if (cmdMap[action]) {
         await telegram.answerCallbackQuery(cbId, { text: 'กำลังดำเนินการ...' });

@@ -92,6 +92,14 @@ function buildOsControlKeyboard() {
         { text: '💰 ยอดใช้จ่าย AI', callback_data: 'os:cost' }
       ],
       [
+        { text: '📦 เช็กลิสต์ Ops', callback_data: 'os:ops' },
+        { text: '🔧 ตรวจเครื่อง & เลนส์', callback_data: 'os:assets' }
+      ],
+      [
+        { text: '💵 สรุปการเงิน/สลิป', callback_data: 'os:finance' },
+        { text: '📚 Sync คู่มือ/แพ็กเกจ', callback_data: 'os:sync_kb' }
+      ],
+      [
         { text: '📅 สรุปคิวเช่า 7 วัน', callback_data: 'os:ask_week' },
         { text: '📊 ภาพรวมร้านวันนี้', callback_data: 'os:ask_overview' }
       ]

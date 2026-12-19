@@ -591,6 +591,10 @@
       "destination": "/api/kk-telegram-growth?mode=agents_os_watchdog"
     },
     {
+      "source": "/api/kk-agents-os/ops",
+      "destination": "/api/kk-telegram-growth?mode=agents_os_ops"
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/kk-data?mode=sitemap"
     },
