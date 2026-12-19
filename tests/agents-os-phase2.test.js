@@ -406,7 +406,7 @@ test('Telegram /growth and /approvals commands route cleanly to Phase 2 runtime 
   assert.match(telegram.sent[1].text, /Pending Approvals/);
 
   const readiness = await runtime.readinessCheck();
-  assert.equal(readiness.phase, 2);
+  assert.ok(readiness.phase >= 2);
   assert.equal(readiness.checks.modularXWorkersEnabled, false);
   assert.equal(isModularXWorkersEnabled({ USE_MODULAR_X_WORKERS: 'true' }), true);
 

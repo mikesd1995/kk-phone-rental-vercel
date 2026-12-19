@@ -1,10 +1,10 @@
 'use strict';
 
-// Unified production runtime assembly for KK Phone Rental Agents OS (Phase 1).
+// Unified production runtime assembly for KK Phone Rental Agents OS (Phases 1–3).
 // Bridges existing Vercel serverless infrastructure (0 extra Hobby API slots) to:
-//   - Agent 01: chief-of-staff (Telegram Real-Time Copilot)
-//   - Agent 15: watchdog-sre (Deterministic SRE Monitor)
-//   - Control Plane: kill-switch + telegram-router
+//   - Command & SRE: chief-of-staff, manager-qc, knowledge-librarian, watchdog-sre, kill-switch, telegram-router
+//   - Growth (Phase 2): event-radar, marketing-strategist, image-compositor, x-copywriter, x-publisher
+//   - Ops & Finance (Phase 3): ops-logistics, asset-maintenance, finance-recon (strictly read-only on sheets)
 
 const { createSupabaseClient, resolveConfig: resolveSupabaseConfig } = require('../shared/supabase-client');
 const { createTelegramClient, TOPIC_ENV_MAP, resolveTopicId } = require('../shared/telegram-client');
@@ -17,10 +17,12 @@ const { createTelegramRouter } = require('./telegram-router');
 const { createWatchdogWorker } = require('../workers/sre/watchdog');
 const { createGrowthPipeline } = require('../workers/growth/pipeline');
 const { isModularXWorkersEnabled } = require('../workers/growth/x-publisher');
+const { createOpsPipeline } = require('../workers/ops/pipeline');
 
 const DM_AGENTS_OS_COMMANDS = Object.freeze(new Set([
   '/os', '/osmenu', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog', '/watch',
-  '/ask', '/growth', '/groth', '/growht', '/grow', '/approvals', '/approval'
+  '/ask', '/growth', '/groth', '/growht', '/grow', '/approvals', '/approval',
+  '/sync-kb', '/synckb', '/kb', '/ops', '/assets', '/asset', '/finance', '/fin', '/recon'
 ]));
 
 function text(value) {
@@ -108,11 +110,25 @@ function createAgentsOsRuntime(options = {}) {
     env
   });
 
+  const opsSheetsReader = options.opsSheetsReader || createSheetsReader({ role: 'ops', env });
+  const opsPipeline = options.opsPipeline || createOpsPipeline({
+    supabase,
+    telegram,
+    workerRunner,
+    opsSheetsReader,
+    accessoryStockReader: options.accessoryStockReader,
+    env
+  });
+
   const killSwitch = createKillSwitch({
     supabase,
     healthCheck,
     runWatchdog: () => watchdog.run(),
     runGrowthPipeline: (opts) => growthPipeline.run(opts),
+    runKnowledgeSync: (opts) => opsPipeline.knowledgeSync.run(opts),
+    runBookingOps: (opts) => opsPipeline.bookingOps.run(opts),
+    runAssetMaintenance: (opts) => opsPipeline.assetMaintenance.run(opts),
+    runFinanceRecon: (opts) => opsPipeline.financeRecon.run(opts),
     env
   });
 
@@ -157,7 +173,7 @@ function createAgentsOsRuntime(options = {}) {
     return {
       ok: Boolean(supaCfg.configured && telegram.isConfigured() && resolveOwnerId(env) && stateBusReady),
       service: 'kk-agents-os',
-      phase: 2,
+      phase: 3,
       checks: {
         supabaseConfigured: supaCfg.configured,
         stateBusMigrationApplied: stateBusReady,
@@ -180,9 +196,15 @@ function createAgentsOsRuntime(options = {}) {
     llmRouter,
     sheetsReader,
     growthSheetsReader,
+    opsSheetsReader,
     workerRunner,
     watchdog,
     growthPipeline,
+    opsPipeline,
+    knowledgeSync: opsPipeline.knowledgeSync,
+    bookingOps: opsPipeline.bookingOps,
+    assetMaintenance: opsPipeline.assetMaintenance,
+    financeRecon: opsPipeline.financeRecon,
     killSwitch,
     copilotAgent,
     telegramRouter,

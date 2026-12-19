@@ -25,6 +25,7 @@ const CRON_REPOSITORY = 'mikesd1995/kk-phone-rental-vercel';
 const CRON_OWNER = 'mikesd1995';
 const CRON_WORKFLOW_REF = 'mikesd1995/kk-phone-rental-vercel/.github/workflows/kk-growth-studio-cron.yml@';
 const WATCHDOG_WORKFLOW_REF = 'mikesd1995/kk-phone-rental-vercel/.github/workflows/kk-agents-os-watchdog.yml@';
+const OPS_WORKFLOW_REF = 'mikesd1995/kk-phone-rental-vercel/.github/workflows/kk-agents-os-ops.yml@';
 
 function text(v) {
   return String(v == null ? '' : v).trim();
@@ -417,6 +418,60 @@ module.exports = async function handler(req, res) {
       return json(res, 500, {
         ok: false,
         error_code: text(err && err.code) || 'WATCHDOG_FAILED',
+        error: text(err && err.message).slice(0, 220)
+      });
+    }
+  }
+
+  // 3b-ii) Agents OS Phase 3 Ops/Asset/Finance Cron (?mode=agents_os_ops, GitHub Actions OIDC or CRON secret)
+  if (mode === 'agents_os_ops') {
+    let payload;
+    try {
+      payload = await readJsonBody(req);
+    } catch (_) {
+      payload = {};
+    }
+    const token = bearerToken(req);
+    const cronSecret = text(env.KK_TELEGRAM_GROWTH_CRON_SECRET);
+    let authorized = false;
+    if (cronSecret && timingSafeEqualStr(token, cronSecret)) {
+      authorized = true;
+    } else if (token) {
+      const runId = text(payload.run_id);
+      const eventName = text(payload.event_name);
+      if (!/^\d+$/.test(runId) || !['schedule', 'workflow_dispatch'].includes(eventName)) {
+        return json(res, 400, { ok: false, error_code: 'OPS_IDENTITY_INVALID' });
+      }
+      try {
+        await UltraDeepOIDC.verifyToken(token, {
+          audience: 'kk-agents-os',
+          repository: CRON_REPOSITORY,
+          owner: CRON_OWNER,
+          ref: 'refs/heads/main',
+          workflow_ref: OPS_WORKFLOW_REF,
+          run_id: runId,
+          event_name: eventName
+        });
+        authorized = true;
+      } catch (err) {
+        return json(res, 403, { ok: false, error_code: text(err && err.code) || 'OIDC_VERIFY_FAILED' });
+      }
+    }
+    if (!authorized) {
+      return json(res, 401, { ok: false, error_code: 'OPS_AUTH_REQUIRED' });
+    }
+    try {
+      const runtime = AgentsOsRuntime.createAgentsOsRuntime({ env });
+      const task = text(payload.task || 'all').toLowerCase();
+      const dryRun = Boolean(payload.dry_run === true || payload.dryRun === true);
+      const sendDailyBrief = Boolean(payload.send_brief === true || payload.sendDailyBrief === true || task === 'evening');
+      const result = await runtime.opsPipeline.run({ task, dryRun, sendDailyBrief });
+      return json(res, 200, Object.assign({ ok: true }, result));
+    } catch (err) {
+      console.error('[kk-agents-os:ops]', err && err.message ? err.message : 'failed');
+      return json(res, 500, {
+        ok: false,
+        error_code: text(err && err.code) || 'AGENTS_OS_OPS_FAILED',
         error: text(err && err.message).slice(0, 220)
       });
     }

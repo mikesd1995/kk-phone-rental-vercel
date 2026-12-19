@@ -14,11 +14,17 @@ const COMMAND_ALIASES = Object.freeze({
   '/grow': '/growth',
   '/approval': '/approvals',
   '/watch': '/watchdog',
-  '/osmenu': '/os'
+  '/osmenu': '/os',
+  '/synckb': '/sync-kb',
+  '/kb': '/sync-kb',
+  '/asset': '/assets',
+  '/fin': '/finance',
+  '/recon': '/finance'
 });
 
 const KNOWN_COMMANDS = Object.freeze(new Set([
-  '/status', '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog', '/growth', '/approvals'
+  '/status', '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog', '/growth', '/approvals',
+  '/sync-kb', '/ops', '/assets', '/finance'
 ]));
 
 function text(value) {
@@ -70,7 +76,18 @@ function formatAgentState(hb) {
   return 'ACTIVE';
 }
 
-function createKillSwitch({ supabase, healthCheck = null, runWatchdog = null, runGrowthPipeline = null, env = process.env, now = () => new Date() } = {}) {
+function createKillSwitch({
+  supabase,
+  healthCheck = null,
+  runWatchdog = null,
+  runGrowthPipeline = null,
+  runKnowledgeSync = null,
+  runBookingOps = null,
+  runAssetMaintenance = null,
+  runFinanceRecon = null,
+  env = process.env,
+  now = () => new Date()
+} = {}) {
   if (!supabase) throw new Error('createKillSwitch requires a supabase client');
 
   async function handleCommand({ userId, rawText } = {}) {
@@ -356,6 +373,109 @@ function createKillSwitch({ supabase, healthCheck = null, runWatchdog = null, ru
         command,
         data: out,
         replyText: lines.join('\n')
+      };
+    }
+
+    if (command === '/sync-kb') {
+      if (typeof runKnowledgeSync !== 'function') {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'KNOWLEDGE_SYNC_NOT_ATTACHED',
+          command,
+          replyText: 'Knowledge Librarian worker is not attached.'
+        };
+      }
+      const dryRun = ['dry', 'dry-run', 'dryrun'].includes(text(args[0]).toLowerCase());
+      const out = await runKnowledgeSync({ force: !dryRun, dryRun });
+      const d = out && out.result ? out.result : out || {};
+      const snap = d.snapshot || {};
+      const pkgStats = snap.package_stats || {};
+      const fleet = snap.fleet_summary || {};
+      const lines = [
+        `<b>KK Knowledge Librarian ${dryRun ? '(Dry Run)' : '(Synced)'}</b>`,
+        `• แพ็กเกจเช่าที่อัปเดต: <b>${pkgStats.unique_packages || 0}</b> รายการ (จาก ${pkgStats.raw_rows || 0} แถว)`,
+        `• มือถือพร้อมเช่า: <b>${fleet.phones_rentable || 0}/${fleet.phones_total || 0}</b> | เลนส์พร้อมเช่า: <b>${fleet.lenses_rentable || 0}/${fleet.lenses_total || 0}</b>`,
+        `• วันที่อ้างอิง (ICT): <code>${escapeHtml(snap.bangkok_date || '-')}</code>`
+      ];
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: d,
+        replyText: lines.join('\n')
+      };
+    }
+
+    if (command === '/ops') {
+      if (typeof runBookingOps !== 'function') {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'BOOKING_OPS_NOT_ATTACHED',
+          command,
+          replyText: 'Ops Logistics worker is not attached.'
+        };
+      }
+      const dryRun = ['dry', 'dry-run', 'dryrun'].includes(text(args[0]).toLowerCase());
+      const out = await runBookingOps({ dryRun, notify: false });
+      const d = out && out.result ? out.result : out || {};
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: d,
+        replyText: d.digestText || 'Ops logistics check completed.'
+      };
+    }
+
+    if (command === '/assets') {
+      if (typeof runAssetMaintenance !== 'function') {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'ASSET_MAINTENANCE_NOT_ATTACHED',
+          command,
+          replyText: 'Asset Maintenance worker is not attached.'
+        };
+      }
+      const dryRun = ['dry', 'dry-run', 'dryrun'].includes(text(args[0]).toLowerCase());
+      const out = await runAssetMaintenance({ dryRun, notify: false });
+      const d = out && out.result ? out.result : out || {};
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: d,
+        replyText: d.reportText || 'Asset maintenance check completed.'
+      };
+    }
+
+    if (command === '/finance') {
+      if (typeof runFinanceRecon !== 'function') {
+        return {
+          handled: true,
+          authorized: true,
+          status: 'FINANCE_RECON_NOT_ATTACHED',
+          command,
+          replyText: 'Finance Recon worker is not attached.'
+        };
+      }
+      const arg0 = text(args[0]).toLowerCase();
+      const dryRun = ['dry', 'dry-run', 'dryrun'].includes(arg0);
+      const sendDailyBrief = arg0 === 'brief';
+      const out = await runFinanceRecon({ dryRun, sendDailyBrief });
+      const d = out && out.result ? out.result : out || {};
+      return {
+        handled: true,
+        authorized: true,
+        status: 'OK',
+        command,
+        data: d,
+        replyText: d.briefText || 'Finance reconciliation completed.'
       };
     }
 
