@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const { isUuid } = require('../shared/supabase-client');
 const { escapeHtml } = require('../shared/telegram-client');
 
-const KNOWN_COMMANDS = Object.freeze(new Set(['/status', '/os', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog']));
+const KNOWN_COMMANDS = Object.freeze(new Set(['/status', '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog']));
 
 function text(value) {
   return String(value == null ? '' : value).trim();
@@ -88,7 +88,7 @@ function createKillSwitch({ supabase, healthCheck = null, runWatchdog = null, en
     const { command, args } = parsed;
     const ownerId = text(userId);
 
-    if (command === '/status' || command === '/os' || command === '/agents') {
+    if (command === '/status' || command === '/os' || command === '/agent' || command === '/agents') {
       const [heartbeats, pendingApprovals, health] = await Promise.all([
         supabase.listHeartbeats(),
         supabase.listPendingApprovals({ limit: 100 }),
