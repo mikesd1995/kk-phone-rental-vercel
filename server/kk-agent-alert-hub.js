@@ -9,6 +9,7 @@
 // Strictly read-only against existing allowlisted Core ranges via CorePrivacy.
 
 const CorePrivacy = require('./core-sheet-private-reader');
+const FleetSunset = require('./kk-fleet-sunset-guard');
 const {
   text,
   clip,
@@ -42,9 +43,7 @@ function parseAlertCommand(input) {
 }
 
 function isX300SunsetViolated(dateKey, pkg = {}) {
-  if (!dateKey || dateKey < '2027-01-01') return false;
-  const hay = `${pkg.model_group || ''} ${pkg.model_display || ''} ${pkg.package_id || ''}`;
-  return /x\s*300/i.test(hay);
+  return FleetSunset.isPackageRetiredOnDate(pkg, dateKey);
 }
 
 function extractActiveBookingCountsByDate({ bookingsValues = [], eventsValues = [] } = {}) {

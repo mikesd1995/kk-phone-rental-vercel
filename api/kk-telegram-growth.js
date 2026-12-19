@@ -19,10 +19,12 @@ const XPublisher = require('../server/kk-x-publisher');
 const AlertHub = require('../server/kk-agent-alert-hub');
 const UltraDeepOIDC = require('../server/kk-github-oidc');
 const { formatDateDisplay } = require('../server/kk-bangkok-date-utils');
+const AgentsOsRuntime = require('../agents/control-plane/runtime');
 
 const CRON_REPOSITORY = 'mikesd1995/kk-phone-rental-vercel';
 const CRON_OWNER = 'mikesd1995';
 const CRON_WORKFLOW_REF = 'mikesd1995/kk-phone-rental-vercel/.github/workflows/kk-growth-studio-cron.yml@';
+const WATCHDOG_WORKFLOW_REF = 'mikesd1995/kk-phone-rental-vercel/.github/workflows/kk-agents-os-watchdog.yml@';
 
 function text(v) {
   return String(v == null ? '' : v).trim();
@@ -113,6 +115,13 @@ module.exports = async function handler(req, res) {
       }
     }
     return json(res, 200, body);
+  }
+
+  // 1a) Agents OS Phase 1 readiness probe (?mode=agents_os_health, rewritten from /api/kk-agents-os/health)
+  if (req.method === 'GET' && mode === 'agents_os_health') {
+    const runtime = AgentsOsRuntime.createAgentsOsRuntime({ env });
+    const status = await runtime.readinessCheck();
+    return json(res, 200, status);
   }
 
   // 1b) Owner-signed 1-click X OAuth 2.0 PKCE start (?mode=x_auth&exp=...&sig=...)
@@ -362,6 +371,83 @@ module.exports = async function handler(req, res) {
     }
   }
 
+  // 3b) Agents OS Watchdog SRE Cron (?mode=agents_os_watchdog, GitHub Actions OIDC or CRON secret)
+  if (mode === 'agents_os_watchdog') {
+    let payload;
+    try {
+      payload = await readJsonBody(req);
+    } catch (_) {
+      payload = {};
+    }
+    const token = bearerToken(req);
+    const cronSecret = text(env.KK_TELEGRAM_GROWTH_CRON_SECRET);
+    let authorized = false;
+    if (cronSecret && timingSafeEqualStr(token, cronSecret)) {
+      authorized = true;
+    } else if (token) {
+      const runId = text(payload.run_id);
+      const eventName = text(payload.event_name);
+      if (!/^\d+$/.test(runId) || !['schedule', 'workflow_dispatch'].includes(eventName)) {
+        return json(res, 400, { ok: false, error_code: 'WATCHDOG_IDENTITY_INVALID' });
+      }
+      try {
+        await UltraDeepOIDC.verifyToken(token, {
+          audience: 'kk-agents-os',
+          repository: CRON_REPOSITORY,
+          owner: CRON_OWNER,
+          ref: 'refs/heads/main',
+          workflow_ref: WATCHDOG_WORKFLOW_REF,
+          run_id: runId,
+          event_name: eventName
+        });
+        authorized = true;
+      } catch (err) {
+        return json(res, 403, { ok: false, error_code: text(err && err.code) || 'OIDC_VERIFY_FAILED' });
+      }
+    }
+    if (!authorized) {
+      return json(res, 401, { ok: false, error_code: 'WATCHDOG_AUTH_REQUIRED' });
+    }
+    try {
+      const runtime = AgentsOsRuntime.createAgentsOsRuntime({ env });
+      const result = await runtime.watchdog.run();
+      return json(res, 200, Object.assign({ ok: true }, result));
+    } catch (err) {
+      console.error('[kk-agents-os:watchdog]', err && err.message ? err.message : 'failed');
+      return json(res, 500, {
+        ok: false,
+        error_code: text(err && err.code) || 'WATCHDOG_FAILED',
+        error: text(err && err.message).slice(0, 220)
+      });
+    }
+  }
+
+  // 3c) Dedicated Agents OS Telegram War Room Webhook (?mode=agents_os, rewritten from /api/kk-agents-os)
+  if (mode === 'agents_os') {
+    const secretHeader = text(req.headers && (req.headers['x-telegram-bot-api-secret-token'] || req.headers['X-Telegram-Bot-Api-Secret-Token']));
+    if (!GrowthBot.verifyWebhookSecret(secretHeader, env)) {
+      return json(res, 401, { ok: false, error_code: 'INVALID_TELEGRAM_SECRET' });
+    }
+    let update;
+    try {
+      update = await readJsonBody(req);
+    } catch (_) {
+      return json(res, 400, { ok: false, error_code: 'INVALID_JSON' });
+    }
+    try {
+      const runtime = AgentsOsRuntime.createAgentsOsRuntime({ env });
+      const outcome = await runtime.telegramRouter.handleUpdate(update);
+      return json(res, 200, { ok: true, routed: 'agents_os', outcome });
+    } catch (err) {
+      console.error('[kk-agents-os:webhook]', err && err.message ? err.message : 'failed');
+      return json(res, 200, {
+        ok: false,
+        routed: 'agents_os',
+        error_code: text(err && err.code) || 'AGENTS_OS_WEBHOOK_ERROR'
+      });
+    }
+  }
+
   // 4) Telegram Bot Webhook (secret-token header + owner-locked chat ID)
   if (!GrowthBot.resolveBotToken(env) || !GrowthBot.resolveOwnerChatId(env)) {
     return json(res, 503, { ok: false, error_code: 'TELEGRAM_GROWTH_BOT_NOT_CONFIGURED' });
@@ -378,6 +464,12 @@ module.exports = async function handler(req, res) {
     return json(res, 400, { ok: false, error_code: 'INVALID_JSON' });
   }
   try {
+    // Route War Room supergroup, appr:/cb: callbacks, and explicit /os /agents /ask /pause /resume /retry /cost /watchdog commands to Agents OS.
+    if (AgentsOsRuntime.shouldRouteUpdateToAgentsOs(update, env)) {
+      const runtime = AgentsOsRuntime.createAgentsOsRuntime({ env });
+      const outcome = await runtime.telegramRouter.handleUpdate(update);
+      return json(res, 200, { ok: true, routed: 'agents_os', outcome });
+    }
     const out = await GrowthBot.handleTelegramUpdate(update, { env });
     return json(res, 200, Object.assign({ ok: true }, out));
   } catch (err) {

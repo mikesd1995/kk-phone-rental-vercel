@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 // Keep URL validation and SVG generation independent of the native PNG renderer.
 const LinePoster = require('./line-poster');
+const FleetSunset = require('./kk-fleet-sunset-guard');
 
 const ASSETS_DIR = path.resolve(__dirname, '..', 'assets');
 const FONTS_DIR = path.join(ASSETS_DIR, 'fonts');
@@ -318,9 +319,10 @@ function parseIsoYear(rawDate) {
 }
 
 function summarizeOfferedTagline(openPackages, en, eventDate = '') {
-  const pkgs = Array.isArray(openPackages) ? openPackages : [];
-  const year = parseIsoYear(eventDate);
-  const sunsetX300 = year >= 2027;
+  const pkgs = FleetSunset.filterActiveFleetPackages(
+    Array.isArray(openPackages) ? openPackages : [],
+    eventDate
+  );
   const models = [];
   const lenses = [];
   for (const p of pkgs) {
@@ -328,7 +330,6 @@ function summarizeOfferedTagline(openPackages, en, eventDate = '') {
     if (p.available_count !== undefined && p.available_count !== '' && Number(p.available_count) <= 0) continue;
     const m = String(p.model_display || p.model_group || '').trim();
     const l = String(p.lens_display || p.lens_group || '').trim();
-    if (sunsetX300 && /x\s*300/i.test(`${m} ${p.model_group || ''}`)) continue;
     if (m && !models.some(x => x.toLowerCase() === m.toLowerCase())) models.push(m);
     if (l && !/^none$/i.test(l) && !lenses.some(x => x.toLowerCase() === l.toLowerCase())) lenses.push(l);
   }
