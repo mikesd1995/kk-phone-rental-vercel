@@ -124,6 +124,19 @@
       ]
     },
     {
+      "source": "/api/portal/media",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, max-age=0"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        }
+      ]
+    },
+    {
       "source": "/admin-login.css",
       "headers": [
         {
@@ -584,19 +597,6 @@
     {
       "source": "/event/:eventId",
       "destination": "/api/kk-data?eventShare=:eventId"
-    },
-    {
-      "source": "/api/portal/media",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-store, no-cache, must-revalidate, max-age=0"
-        },
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow, noarchive"
-        }
-      ]
     },
     {
       "source": "/portal",

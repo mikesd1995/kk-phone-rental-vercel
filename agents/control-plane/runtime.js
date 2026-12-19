@@ -15,9 +15,11 @@ const { createKillSwitch, resolveOwnerId } = require('./kill-switch');
 const { createCopilotAgent } = require('./copilot-agent');
 const { createTelegramRouter } = require('./telegram-router');
 const { createWatchdogWorker } = require('../workers/sre/watchdog');
+const { createGrowthPipeline } = require('../workers/growth/pipeline');
+const { isModularXWorkersEnabled } = require('../workers/growth/x-publisher');
 
 const DM_AGENTS_OS_COMMANDS = Object.freeze(new Set([
-  '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/ask', '/watchdog'
+  '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/ask', '/watchdog', '/growth', '/approvals'
 ]));
 
 function text(value) {
@@ -93,10 +95,23 @@ function createAgentsOsRuntime(options = {}) {
     env
   });
 
+  const growthSheetsReader = options.growthSheetsReader || createSheetsReader({ role: 'growth', env });
+  const growthPipeline = options.growthPipeline || createGrowthPipeline({
+    supabase,
+    telegram,
+    llmRouter,
+    workerRunner,
+    growthSheetsReader,
+    renderPromoCardPngFn: options.renderPromoCardPngFn,
+    publishToXFn: options.publishToXFn,
+    env
+  });
+
   const killSwitch = createKillSwitch({
     supabase,
     healthCheck,
     runWatchdog: () => watchdog.run(),
+    runGrowthPipeline: (opts) => growthPipeline.run(opts),
     env
   });
 
@@ -141,7 +156,7 @@ function createAgentsOsRuntime(options = {}) {
     return {
       ok: Boolean(supaCfg.configured && telegram.isConfigured() && resolveOwnerId(env) && stateBusReady),
       service: 'kk-agents-os',
-      phase: 1,
+      phase: 2,
       checks: {
         supabaseConfigured: supaCfg.configured,
         stateBusMigrationApplied: stateBusReady,
@@ -151,6 +166,7 @@ function createAgentsOsRuntime(options = {}) {
         ownerIdConfigured: Boolean(resolveOwnerId(env)),
         warRoomChatConfigured: Boolean(text(env.KK_TELEGRAM_WAR_ROOM_CHAT_ID)),
         webhookSecretConfigured: Boolean(text(env.KK_TELEGRAM_WEBHOOK_SECRET)),
+        modularXWorkersEnabled: isModularXWorkersEnabled(env),
         llmProviders: llmRouter.availableProviders(),
         topicsConfigured
       }
@@ -162,8 +178,10 @@ function createAgentsOsRuntime(options = {}) {
     telegram,
     llmRouter,
     sheetsReader,
+    growthSheetsReader,
     workerRunner,
     watchdog,
+    growthPipeline,
     killSwitch,
     copilotAgent,
     telegramRouter,
