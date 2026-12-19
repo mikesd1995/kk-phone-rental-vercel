@@ -76,6 +76,29 @@ function buildCircuitBreakerKeyboard({ jobId = null, agentName } = {}) {
   return row.length ? { inline_keyboard: [row] } : undefined;
 }
 
+function buildOsControlKeyboard() {
+  return {
+    inline_keyboard: [
+      [
+        { text: '🤖 สถานะ 16 Agents', callback_data: 'os:status' },
+        { text: '🩺 ตรวจ Watchdog', callback_data: 'os:watchdog' }
+      ],
+      [
+        { text: '🧪 Growth (Dry Run)', callback_data: 'os:growth_dry' },
+        { text: '🚀 Growth ส่งอนุมัติ', callback_data: 'os:growth_live' }
+      ],
+      [
+        { text: '📋 คิวรออนุมัติ', callback_data: 'os:approvals' },
+        { text: '💰 ยอดใช้จ่าย AI', callback_data: 'os:cost' }
+      ],
+      [
+        { text: '📅 สรุปคิวเช่า 7 วัน', callback_data: 'os:ask_week' },
+        { text: '📊 ภาพรวมร้านวันนี้', callback_data: 'os:ask_overview' }
+      ]
+    ]
+  };
+}
+
 function truncateText(input, maxLen = MAX_MESSAGE_LENGTH) {
   const s = String(input == null ? '' : input);
   if (s.length <= maxLen) return s;
@@ -165,7 +188,16 @@ function createTelegramClient(options = {}) {
     if (threadId != null) payload.message_thread_id = threadId;
     if (replyMarkup) payload.reply_markup = replyMarkup;
 
-    return callApi('sendMessage', payload);
+    try {
+      return await callApi('sendMessage', payload);
+    } catch (err) {
+      if (parseMode && err && err.status === 400 && /parse entities/i.test(String(err.message || ''))) {
+        const plainPayload = Object.assign({}, payload);
+        delete plainPayload.parse_mode;
+        return callApi('sendMessage', plainPayload);
+      }
+      throw err;
+    }
   }
 
   async function sendTopicMessage(topicKey, messageText, opts = {}) {
@@ -219,6 +251,7 @@ module.exports = {
   resolveTopicKeyByThreadId,
   buildApprovalKeyboard,
   buildCircuitBreakerKeyboard,
+  buildOsControlKeyboard,
   truncateText,
   createTelegramClient
 };

@@ -6,9 +6,20 @@
 
 const crypto = require('node:crypto');
 const { isUuid } = require('../shared/supabase-client');
-const { escapeHtml } = require('../shared/telegram-client');
+const { escapeHtml, buildOsControlKeyboard } = require('../shared/telegram-client');
 
-const KNOWN_COMMANDS = Object.freeze(new Set(['/status', '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog', '/growth', '/approvals']));
+const COMMAND_ALIASES = Object.freeze({
+  '/groth': '/growth',
+  '/growht': '/growth',
+  '/grow': '/growth',
+  '/approval': '/approvals',
+  '/watch': '/watchdog',
+  '/osmenu': '/os'
+});
+
+const KNOWN_COMMANDS = Object.freeze(new Set([
+  '/status', '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog', '/growth', '/approvals'
+]));
 
 function text(value) {
   return String(value == null ? '' : value).trim();
@@ -42,7 +53,8 @@ function parseCommand(rawText) {
   const trimmed = text(rawText);
   if (!trimmed.startsWith('/')) return null;
   const parts = trimmed.split(/\s+/);
-  const head = parts[0].split('@')[0].toLowerCase();
+  const rawHead = parts[0].split('@')[0].toLowerCase();
+  const head = COMMAND_ALIASES[rawHead] || rawHead;
   if (!KNOWN_COMMANDS.has(head)) return null;
   return {
     command: head,
@@ -123,7 +135,8 @@ function createKillSwitch({ supabase, healthCheck = null, runWatchdog = null, ru
         status: 'OK',
         command,
         data: { heartbeats, pendingApprovalsCount: pendingApprovals.length, health },
-        replyText: lines.join('\n')
+        replyText: lines.join('\n'),
+        replyMarkup: buildOsControlKeyboard()
       };
     }
 

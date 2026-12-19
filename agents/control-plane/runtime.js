@@ -19,7 +19,8 @@ const { createGrowthPipeline } = require('../workers/growth/pipeline');
 const { isModularXWorkersEnabled } = require('../workers/growth/x-publisher');
 
 const DM_AGENTS_OS_COMMANDS = Object.freeze(new Set([
-  '/os', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/ask', '/watchdog', '/growth', '/approvals'
+  '/os', '/osmenu', '/agent', '/agents', '/pause', '/resume', '/retry', '/cost', '/watchdog', '/watch',
+  '/ask', '/growth', '/groth', '/growht', '/grow', '/approvals', '/approval'
 ]));
 
 function text(value) {
@@ -52,9 +53,9 @@ async function runInProcessHealthCheck({ env = process.env } = {}) {
 function shouldRouteUpdateToAgentsOs(update, env = process.env) {
   if (!update || typeof update !== 'object') return false;
 
-  // 1. Callbacks belonging to Agents OS approvals or circuit-breaker controls
+  // 1. Callbacks belonging to Agents OS approvals, circuit-breaker, or quick-action controls
   const cbData = text(update.callback_query && update.callback_query.data);
-  if (/^(appr|cb):/i.test(cbData)) return true;
+  if (/^(appr|cb|os):/i.test(cbData)) return true;
 
   // 2. Any message/callback originating inside the dedicated KK War Room supergroup
   const warRoomChatId = text(env.KK_TELEGRAM_WAR_ROOM_CHAT_ID);
