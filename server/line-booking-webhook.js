@@ -20,6 +20,7 @@ const Intake = require('./line-booking-intake');
 const StatusLookup = require('./line-booking-status-lookup');
 const SmartFaq = require('./line-booking-faq');
 const DailyDigest = require('./line-daily-owner-digest');
+const FleetSunset = require('./kk-fleet-sunset-guard');
 
 const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
 const { getSiteOrigin, isAllowedSiteHost } = require('./site-origin');
@@ -212,6 +213,8 @@ async function resolveCanonicalPackage(booking, fetchImpl=fetch,env={}){
   const matches=rows.filter(x=>matchesPackageName(x,wanted));
   if(matches.length!==1) return null;
   const row=matches[0];
+  const eventDate = event.event_date_text || event.event_date || eventId || booking.event_date || '';
+  if(FleetSunset.isPackageRetiredOnDate(row, eventDate)) return null;
   const status=norm(row.package_status);
   const available=Number(String(row.available_count||'').replace(/,/g,''));
   if((status!=='available'&&status!=='open')||!Number.isInteger(available)||available<=0)
