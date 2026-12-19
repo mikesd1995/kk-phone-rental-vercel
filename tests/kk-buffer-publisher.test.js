@@ -110,11 +110,64 @@ test('sending is not published; bounded readback returns the real X ID', async (
   assert.equal(calls.length, 3);
 });
 
+function syntheticGuard(env, save = () => {}, paused = false) {
+  const lock = '11111111-1111-4111-8111-111111111111';
+  const row = {id:'row', meta:{ executing_lock:lock }, _claim_lock_id:lock, status:'pending'};
+  const store = {
+    ownsClaim(value) { return value === row; },
+    async getById() { return structuredClone(row); },
+    async getPauseState() { return {paused}; },
+    async checkpointBuffer(value, postId) {
+      assert.equal(value, row);
+      row.meta = { ...row.meta, buffer_reconciliation_required:true, buffer_post_id:postId };
+      save(structuredClone(row));
+      return row;
+    }
+  };
+  return createReceiptGuard(store, row, env);
+}
+
+test('Buffer fences and rechecks a pause before dispatch and binds the final receipt', async () => {
+  const env = envFor('guard');
+  const held = syntheticGuard(env, () => {}, true);
+  await assert.rejects(held.hooks.onBufferDispatch(), {code:'GROWTH_EXECUTION_PAUSED'});
+  const checkpoints = [];
+  const guard = syntheticGuard(env, row => checkpoints.push(row.meta.buffer_post_id));
+  const good = {provider:'buffer', buffer_post_id:'buffer-1'};
+  assert.equal(guard.matches(good),false);
+  await guard.hooks.onBufferDispatch();
+  await assert.rejects(guard.hooks.onBufferDispatch(), {code:'BUFFER_ALREADY_DISPATCHED'});
+  await guard.hooks.onBufferReceipt('buffer-1');
+  assert.deepEqual(checkpoints,[null,'buffer-1']);
+  assert.equal(guard.matches(good),true);
+  assert.equal(guard.matches({provider:'buffer',buffer_post_id:'buffer-2'}),false);
+  assert.equal(guard.matches({provider:'x'}),false);
+  await assert.rejects(guard.hooks.onBufferReceipt('buffer-2'), {code:'BUFFER_RECEIPT_INVALID'});
+});
+
+test('a lone wrong X account or mismatched override cannot receive an approved post', async () => {
+  for (const override of [true,false]) {
+    const env = envFor('wrong' + override);
+    if (override) env.BUFFER_X_CHANNEL_ID = selected.id;
+    const other = {...selected, name:'Different'};
+    let dispatches = 0;
+    await assert.rejects(publishViaBuffer({env, caption:'synthetic', onBufferDispatch:async()=>{dispatches++;},
+      fetchImpl: async (url,init) => {
+        const {query} = JSON.parse(init.body);
+        if (query.includes('query Channel(')) return data({channel:other});
+        if (query.includes('query Account')) return data({account:{organizations:[{id:'org'}]}});
+        assert.match(query,/query Channels/);
+        return data({channels:[other]});
+      }}), {code:override?'BUFFER_ACCOUNT_MISMATCH':'BUFFER_CHANNEL_NOT_RESOLVED'});
+    assert.equal(dispatches,0);
+  }
+});
+
 test('unconfirmed delivery stays fenced and does not retry the mutation', async () => {
   const env = { ...envFor('pending'), BUFFER_X_CHANNEL_ID: channel.id };
   let saved;
   let mutations = 0;
-  const guard = createReceiptGuard({ async updateById(id, patch) { saved = patch; return { id, ...patch }; } }, { id: 'row', meta: { executing_lock: 'lock' } }, env);
+  const guard = syntheticGuard(env, patch => { saved = patch; });
   await assert.rejects(publishViaBuffer({ caption: 'test', env, ...guard.hooks, sleep: async () => {}, fetchImpl: async (url, init) => {
     const { query } = JSON.parse(init.body);
     if (query.includes('query Channel(')) return data({ channel: selected });
@@ -135,7 +188,7 @@ test('unconfirmed delivery stays fenced and does not retry the mutation', async 
 
 test('typed mutation rejection is reported without fallback and releases the receipt fence', async () => {
   const env = { ...envFor('typed'), BUFFER_X_CHANNEL_ID: channel.id };
-  const guard = createReceiptGuard({ async updateById(id, patch) { return { id, ...patch }; } }, { id: 'row', meta: {} }, env);
+  const guard = syntheticGuard(env);
   await assert.rejects(publishViaBuffer({ caption: 'test', env, ...guard.hooks, fetchImpl: async (url, init) => {
     const { query } = JSON.parse(init.body);
     if (query.includes('query Channel(')) return data({ channel: selected });

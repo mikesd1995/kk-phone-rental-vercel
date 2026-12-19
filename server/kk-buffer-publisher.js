@@ -71,6 +71,9 @@ async function discoverChannel(context, override) {
     if (!channel || !/^(twitter|x)$/i.test(channel.service) || !channel.organizationId || channel.id !== override) {
       throw failure('BUFFER_CHANNEL_INVALID', 'BUFFER_X_CHANNEL_ID must identify an X channel');
     }
+    if (text(channel.name).replace(/^@/, '').toLowerCase() !== 'kk_phonerental') {
+      throw failure('BUFFER_ACCOUNT_MISMATCH', 'Selected channel is not the approved X account');
+    }
     return channel;
   }
   const data = await graphql('account', 'query Account { account { id organizations { id } } }', {}, context);
@@ -84,9 +87,8 @@ async function discoverChannel(context, override) {
   }
   const preferred = channels.filter(channel => text(channel.name).replace(/^@/, '').toLowerCase() === 'kk_phonerental');
   if (preferred.length === 1) return preferred[0];
-  if (channels.length === 1) return channels[0];
   throw failure('BUFFER_CHANNEL_NOT_RESOLVED', channels.length
-    ? 'Multiple X channels found; set BUFFER_X_CHANNEL_ID to the KK channel'
+    ? 'Cannot identify exactly one KK X channel'
     : 'No X channel connected to Buffer');
 }
 
@@ -128,10 +130,11 @@ function confirmedPost(post, assetId, channel) {
   const match = /^https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/([a-z0-9_]+|i\/web)\/status\/(\d+)(?:[/?#].*)?$/i.exec(text(post.externalLink));
   if (!match) return null;
   const handle = text(channel.name).replace(/^@/, '');
-  if (/^[a-z0-9_]+$/i.test(handle) && match[1] !== 'i/web' && match[1].toLowerCase() !== handle.toLowerCase()) return null;
+  if (handle.toLowerCase() !== 'kk_phonerental' || match[1].toLowerCase() !== handle.toLowerCase() ||
+      !/^[1-9]\d{0,19}$/.test(match[2])) return null;
   return {
     ok: true, provider: 'buffer', buffer_post_id: post.id,
-    post_id: match[2], post_url: 'https://x.com/' + match[1] + '/status/' + match[2],
+    post_id: match[2], post_url: 'https://x.com/KK_PhoneRental/status/' + match[2],
     media_attached: Boolean(assetId), media_fallback_reason: ''
   };
 }
@@ -181,34 +184,44 @@ async function publishViaBuffer({ caption, pngBuffer, env = process.env, fetchIm
   }
 }
 
-// Persist a non-expiring reconciliation fence before a potentially irreversible
-// createPost. If the invocation dies, the normal five-minute lease must not
-// permit a second mutation. Only a definitive rejection or confirmed X receipt clears it.
+// The queue provides the only CAS writer. No upload receipt or timeout
+// releases a claim by age. A new dispatch must still own the updated row.
 function createReceiptGuard(store, claimed, env) {
+  const useBuffer = isBufferConfigured(env);
   let dispatched = false;
   let postId = null;
   async function persistFence() {
-    const saved = await store.updateById(claimed.id, {
-      meta: { ...claimed.meta, buffer_reconciliation_required: true, buffer_post_id: postId }
-    });
-    if (!saved) throw failure('BUFFER_FENCE_WRITE_FAILED', 'Could not persist Buffer receipt fence');
+    const saved = await store.checkpointBuffer(claimed, postId);
+    if (saved !== claimed || saved.meta.buffer_reconciliation_required !== true || saved.meta.buffer_post_id !== postId) {
+      throw failure('BUFFER_FENCE_WRITE_FAILED', 'Could not persist Buffer receipt fence');
+    }
   }
   return {
-    hooks: isBufferConfigured(env) ? {
+    hooks: useBuffer ? {
       async onBufferDispatch() {
+        if (dispatched) throw failure('BUFFER_ALREADY_DISPATCHED', 'Cannot dispatch twice');
         dispatched = true;
         await persistFence();
+        await require('./kk-growth-store').assertClaimCurrent(store, claimed);
       },
       async onBufferReceipt(id) {
+        if (!dispatched || postId !== null || typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
+          throw failure('BUFFER_RECEIPT_INVALID', 'Missing or conflicting Buffer receipt');
+        }
         postId = id;
         await persistFence();
       }
     } : {},
+    matches(pub) {
+      if (!useBuffer) return pub?.provider !== 'buffer';
+      return dispatched && Boolean(postId) && pub?.provider === 'buffer' &&
+        pub.buffer_post_id === postId && postId === claimed.meta.buffer_post_id;
+    },
     failureMeta(error) {
-      if (!dispatched && !error.buffer_reconciliation_required) return {};
+      if (!useBuffer || !dispatched) return {};
       return {
-        buffer_reconciliation_required: !error.buffer_definitive_failure,
-        buffer_post_id: error.buffer_post_id || postId
+        buffer_reconciliation_required: error?.buffer_definitive_failure !== true || postId !== null,
+        buffer_post_id: postId
       };
     },
     successMeta(pub) {
