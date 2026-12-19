@@ -9,7 +9,7 @@
 
 const { createSheetsReader } = require('../../shared/sheets-reader');
 const { escapeHtml, buildApprovalKeyboard } = require('../../shared/telegram-client');
-const FleetSunsetGuard = require('../../../server/kk-fleet-sunset-guard');
+const { resolveBookingDateIso } = require('../../shared/booking-date');
 
 const AGENT_NAME = 'finance-recon';
 const DEPARTMENT = 'ops';
@@ -17,8 +17,10 @@ const EXPECTED_INTERVAL_MINUTES = 1440;
 
 const AMOUNT_TOLERANCE_THB = 1;
 const MAX_STANDARD_DISCOUNT_THB = 100; // Returning customer review discount max 100 THB
+const HISTORICAL_COMPLETED_LOOKBACK_DAYS = 7;
 
 const CANCELLED_STATUS_RE = /(cancel|void|reject|expired|no_show|noshow)/i;
+const COMPLETED_STATUS_RE = /^(completed|complete|done|closed)$/i;
 const PAID_STATUS_RE = /^(paid|settled|verified|completed|complete)$/i;
 const REFUND_STATUS_RE = /(refund|คืนเงิน)/i;
 const DISCOUNT_NOTE_RE = /(discount|ส่วนลด|รีวิว|review|ลูกค้าใหม่|new\s*customer|ลด\s*\d+|-\s*40|-\s*100)/i;
@@ -96,7 +98,12 @@ function reconcileBookingsAndSlips({
 
     const bookingStatus = text(row.booking_status).toLowerCase();
     const paymentStatus = text(row.payment_status).toLowerCase();
-    const eventDate = FleetSunsetGuard.normalizeDateIso(row.event_date || row.event_id);
+    const eventDate = resolveBookingDateIso(row);
+    const daysFromToday = daysBetween(todayKey, eventDate); // negative = past, 0 = today, positive = future
+    const isCompleted = COMPLETED_STATUS_RE.test(bookingStatus);
+    const isHistoricalCompleted = Boolean(
+      isCompleted && daysFromToday != null && daysFromToday < -HISTORICAL_COMPLETED_LOOKBACK_DAYS
+    );
     const packagePrice = Math.max(0, num(row.package_price, 0));
     const damageFee = Math.max(0, num(row.damage_fee, 0));
     const expectedTotal = packagePrice + damageFee;
@@ -154,27 +161,29 @@ function reconcileBookingsAndSlips({
       outstandingReceivablesThb += (expectedTotal - amountReceived);
     }
 
-    // Sheet discrepancy A: Overpayment (amount_received > expectedTotal + tolerance)
-    if (expectedTotal > 0 && amountReceived > expectedTotal + AMOUNT_TOLERANCE_THB) {
+    // Sheet discrepancy A: Overpayment (skip historical completed legacy +40 THB promo-price rows)
+    if (!isHistoricalCompleted && expectedTotal > 0 && amountReceived > expectedTotal + AMOUNT_TOLERANCE_THB) {
       const overpayment = amountReceived - expectedTotal;
-      pendingRefundTotalThb += overpayment;
-      approvalFindings.push({
-        code: 'REFUND_REQUIRED',
-        approval_tier: 'TIER_1',
-        ref_id: `${bookingId}:overpay`,
-        booking_id: bookingId,
-        customer_name: customerName,
-        event_name: eventName,
-        event_date: eventDate,
-        expected_amount: expectedTotal,
-        actual_amount: amountReceived,
-        delta_thb: overpayment,
-        reason: `Booking ${bookingId} overpaid by ${overpayment} THB (received ${amountReceived} vs expected ${expectedTotal}).`
-      });
+      if (!(isCompleted && overpayment <= 40)) {
+        pendingRefundTotalThb += overpayment;
+        approvalFindings.push({
+          code: 'REFUND_REQUIRED',
+          approval_tier: 'TIER_1',
+          ref_id: `${bookingId}:overpay`,
+          booking_id: bookingId,
+          customer_name: customerName,
+          event_name: eventName,
+          event_date: eventDate,
+          expected_amount: expectedTotal,
+          actual_amount: amountReceived,
+          delta_thb: overpayment,
+          reason: `Booking ${bookingId} overpaid by ${overpayment} THB (received ${amountReceived} vs expected ${expectedTotal}).`
+        });
+      }
     }
 
     // Sheet discrepancy B: Marked PAID but shortfall exceeds tolerance (or standard 40-100 THB promo discount)
-    if (isPaid && expectedTotal > 0) {
+    if (!isHistoricalCompleted && isPaid && expectedTotal > 0) {
       const shortfall = expectedTotal - amountReceived;
       const allowedDiscount = DISCOUNT_NOTE_RE.test(staffNote) ? MAX_STANDARD_DISCOUNT_THB : 0;
       if (shortfall > Math.max(AMOUNT_TOLERANCE_THB, allowedDiscount)) {
@@ -195,7 +204,7 @@ function reconcileBookingsAndSlips({
     }
 
     // Sheet discrepancy C: Cash received > 0 while payment_status is still unpaid/pending
-    if (!isPaid && amountReceived > 0) {
+    if (!isHistoricalCompleted && !isPaid && amountReceived > 0) {
       approvalFindings.push({
         code: 'SHEET_STATUS_MISMATCH',
         approval_tier: 'TIER_1',
@@ -212,12 +221,11 @@ function reconcileBookingsAndSlips({
     }
 
     // Unpaid imminent booking (within 48h)
-    const diff = daysBetween(todayKey, eventDate);
-    if (!isPaid && amountReceived <= 0 && diff != null && diff >= 0 && diff <= 2) {
+    if (!isPaid && amountReceived <= 0 && daysFromToday != null && daysFromToday >= 0 && daysFromToday <= 2) {
       unpaidImminent.push({
         booking_id: bookingId,
         event_date: eventDate,
-        days_away: diff,
+        days_away: daysFromToday,
         customer_name: customerName,
         expected_amount: expectedTotal
       });

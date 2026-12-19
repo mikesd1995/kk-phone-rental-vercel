@@ -11,6 +11,7 @@
 
 const { createSheetsReader } = require('../../shared/sheets-reader');
 const { escapeHtml } = require('../../shared/telegram-client');
+const { resolveBookingDateIso } = require('../../shared/booking-date');
 const FleetSunsetGuard = require('../../../server/kk-fleet-sunset-guard');
 
 const AGENT_NAME = 'asset-maintenance';
@@ -21,7 +22,8 @@ const DEFAULT_SUNSET_WARNING_DAYS = 14;
 
 const CANCELLED_STATUS_RE = /(cancel|void|reject|expired|no_show|noshow)/i;
 const MAINTENANCE_STATUS_RE = /(maint|repair|broken|damage|service|retired|inactive|sunset)/i;
-const DAMAGE_NOTE_RE = /(damage|broken|crack|scratch|ตก|แตก|พัง|ชำรุด|ซ่อม)/i;
+const DAMAGE_NOTE_RE = /\b(damage|damaged|broken|cracked|scratch|scratched)\b|จอแตก|เลนส์แตก|เครื่องพัง|เครื่องตก|ทำตก|ชำรุด|ส่งซ่อม|รอยขีดข่วน|รอยแตก/i;
+const NON_DAMAGE_NOTE_RE = /ไม่ชำรุด|ไม่มีความเสียหาย|ไม่พัง|สภาพปกติ|ข้อตกลง/i;
 
 function text(value) {
   return String(value == null ? '' : value).trim();
@@ -145,7 +147,7 @@ function evaluateAssetMaintenance({
           cutoff_date: sunset.cutoff,
           message: `${assetId} (${guardState.model_group}) passed retirement cutoff ${sunset.cutoff} but is still active/rentable in 02_Assets.`
         });
-      } else if (!retiredNow && daysUntilCutoff != null && daysUntilCutoff <= sunsetWarningDays) {
+      } else if (!retiredNow && (rentableNow || !MAINTENANCE_STATUS_RE.test(status)) && daysUntilCutoff != null && daysUntilCutoff <= sunsetWarningDays) {
         guardState.action_required = true;
         alerts.push({
           severity: 'WARNING',
@@ -186,12 +188,15 @@ function evaluateAssetMaintenance({
     if (!bookingId) continue;
     if (CANCELLED_STATUS_RE.test(text(b.booking_status))) continue;
 
-    const eventDate = FleetSunsetGuard.normalizeDateIso(b.event_date || b.event_id);
+    const eventDate = resolveBookingDateIso(b);
     const isUpcoming = Boolean(eventDate && eventDate >= todayKey);
+    const daysSinceEvent = eventDate ? daysBetween(eventDate, todayKey) : null;
+    const isRecent = daysSinceEvent == null ? false : (daysSinceEvent >= -1 && daysSinceEvent <= 14);
     const assignedIds = [text(b.phone_asset_id).toUpperCase(), text(b.lens_asset_id).toUpperCase()].filter(Boolean);
     const damageFee = num(b.damage_fee, 0);
     const staffNote = text(b.staff_note);
-    const hasDamageFlag = damageFee > 0 || DAMAGE_NOTE_RE.test(staffNote);
+    const hasDamageNote = DAMAGE_NOTE_RE.test(staffNote) && !NON_DAMAGE_NOTE_RE.test(staffNote);
+    const hasDamageFlag = (damageFee > 0 || hasDamageNote) && isRecent;
 
     for (const assetId of assignedIds) {
       rentalCounts.set(assetId, (rentalCounts.get(assetId) || 0) + 1);
