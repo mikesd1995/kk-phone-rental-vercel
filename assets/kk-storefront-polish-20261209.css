@@ -5865,3 +5865,117 @@ html[data-theme="light"] .kk-guide-lens-pill.is-highlight{
     background:var(--aw-champagne);
   }
 }
+
+/* ==========================================================================
+   24. Wave 10.1 — Production Visual Audit Polish
+   Closes Light-mode hover contrast, selected recommended lens chip clipping,
+   List View left-alignment, mobile FAQ bottom clearance, search placeholder
+   room, urgent strip separation, Thai word-break, and symmetric modal inset.
+   ========================================================================== */
+
+/* 1) Eliminate Light-mode white-on-grey card CTA hover/focus contrast flash */
+html .poster-grid .concert-card .pi-tap,
+html[data-theme="light"] .poster-grid .concert-card .pi-tap,
+html[data-theme="dark"] .poster-grid .concert-card .pi-tap{
+  transition:none!important;
+}
+html[data-theme="light"] .poster-grid .concert-card:not(.waitlist-card):hover .pi-tap,
+html[data-theme="light"] .poster-grid .concert-card:not(.waitlist-card):focus-visible .pi-tap,
+html[data-theme="light"] .poster-grid .concert-card:not(.waitlist-card):active .pi-tap{
+  background:#0d0f14!important;
+  border-color:#0d0f14!important;
+  color:#ffffff!important;
+  -webkit-text-fill-color:#ffffff!important;
+}
+html[data-theme="dark"] .poster-grid .concert-card:not(.waitlist-card):hover .pi-tap,
+html[data-theme="dark"] .poster-grid .concert-card:not(.waitlist-card):focus-visible .pi-tap,
+html[data-theme="dark"] .poster-grid .concert-card:not(.waitlist-card):active .pi-tap{
+  background:#f5f5f3!important;
+  border-color:#f5f5f3!important;
+  color:#080a0d!important;
+  -webkit-text-fill-color:#080a0d!important;
+}
+
+/* 2) Prevent selected recommended lens chip (400mm +900฿ แนะนำ) edge clipping */
+html .overlay .kk-lens-chip,
+html[data-theme="light"] .overlay .kk-lens-chip,
+html[data-theme="dark"] .overlay .kk-lens-chip{
+  gap:4px!important;
+  padding:6px 8px!important;
+  font-size:12.5px!important;
+  flex-wrap:wrap!important;
+  justify-content:center!important;
+}
+html .overlay .kk-lens-chip.is-recommended.is-active::before{
+  display:none!important;
+  content:none!important;
+}
+html .overlay .kk-lens-chip .kk-lens-chip-rec{
+  margin-left:2px!important;
+  padding:1px 5px!important;
+  font-size:9.5px!important;
+}
+
+/* 3) Crisp left alignment for Desktop/Mobile List View metadata */
+html #content.is-list-view .poster-grid .concert-card .poster-info,
+html #content.is-list-view .poster-grid .concert-card .pi-date,
+html #content.is-list-view .poster-grid .concert-card .pi-name,
+html #content.is-list-view .poster-grid .concert-card .pi-meta,
+html #content.is-list-view .poster-grid .concert-card .pi-venue,
+html #content.is-list-view .poster-grid .concert-card .pi-price{
+  text-align:left!important;
+}
+html #content.is-list-view .poster-grid .concert-card .pi-meta{
+  justify-content:flex-start!important;
+  align-items:baseline!important;
+}
+html #content.is-list-view .poster-grid .concert-card .pi-venue,
+html #content.is-list-view .poster-grid .concert-card .pi-price{
+  margin-left:0!important;
+  margin-right:0!important;
+  width:auto!important;
+}
+
+/* 4) Urgent strip price/venue separation & Thai guide word-break */
+.kk-urgent-foot{
+  justify-content:space-between;
+  gap:10px;
+}
+.kk-guide-lens-pill small{
+  word-break:keep-all;
+  overflow-wrap:break-word;
+}
+
+/* 5) Mobile modal symmetric margins & FAQ 8th-row bottom clearance */
+@media(max-width:700px){
+  html .overlay.active,
+  html .faq-overlay.active{
+    padding:12px 14px!important;
+    box-sizing:border-box!important;
+  }
+  html .faq-overlay .faq-list{
+    padding-bottom:40px!important;
+  }
+  html .faq-overlay .modal-close{
+    background:var(--aw-surface-2)!important;
+    box-shadow:0 -10px 18px 2px var(--aw-surface)!important;
+  }
+}
+
+/* 6) Mobile 390px search placeholder full width & EN heading breathing room */
+@media(max-width:520px){
+  html .browse-controls-shell .event-search-count{
+    display:none!important;
+  }
+}
+@media(max-width:520px) and (min-height:621px){
+  html .v3-events-heading{
+    flex-direction:column!important;
+    align-items:stretch!important;
+    gap:8px!important;
+  }
+  html .v3-events-heading .kk-events-heading-tools{
+    width:100%!important;
+    justify-content:space-between!important;
+  }
+}

@@ -64,10 +64,13 @@ test('Wave 10: Storefront & Portal ship unified 4-Tab App Navigation (Desktop Pi
 
   // Wave 10 CSS sections present in both storefront and portal
   assert.match(polishCss, /23\. Wave 10 — App Shell v1/);
+  assert.match(polishCss, /24\. Wave 10\.1 — Production Visual Audit Polish/);
   assert.match(polishCss, /#content\.is-list-view \.poster-grid/);
   assert.match(polishCss, /\.kk-app-bottom-nav/);
   assert.match(polishCss, /@keyframes kkSheetSlideUp/);
   assert.match(portalCss, /Wave 10 — Unified 4-Tab App Navigation/);
+  assert.match(portalCss, /Wave 10\.1 — Portal Light\/Dark Contrast/);
+  assert.match(portalCss, /html\[data-theme="light"\] \.portal-lang-btn\.active[\s\S]*?background:\s*#0d0f14/);
   assert.match(portalCss, /\.portal-bottom-nav/);
 });
 
@@ -117,5 +120,5 @@ test('Wave 10: Portal deep-links #drive/#files and PWA manifest/SW align with No
   assert.ok(manifest.shortcuts.some(s => s.url === '/portal/#drive'), 'manifest.json must include /portal/#drive shortcut');
 
   const sw = read('sw.js');
-  assert.match(sw, /kk-static-shell-v20261219-w8-9a-w10/);
+  assert.match(sw, /kk-static-shell-v20261219-w8-9a-w10b/);
 });
