@@ -140,14 +140,17 @@ test('store exposes only service-role exact-conversation media lookup and normal
 
 async function callPrivateImageRoute(fetchImpl){
  const {Readable}=require('node:stream');
- const patch={KK_ADMIN_PIN:'fixture-owner-pin',KK_INBOX_SUPABASE_URL:options.url,
+ const AdminSecurity=require('../server/admin-session.js');
+ const patch={KK_ADMIN_PIN:'fixture-owner-pin',KK_ADMIN_SESSION_SECRET:'fixture-admin-session-secret-0123456789abcdef',
+  KK_INBOX_SUPABASE_URL:options.url,
   KK_INBOX_SUPABASE_SERVICE_ROLE_KEY:options.serviceKey,LINE_CHANNEL_ACCESS_TOKEN:options.token};
  const prior=Object.fromEntries(Object.keys(patch).map(key=>[key,process.env[key]]));
  const priorFetch=global.fetch;
  try{
   Object.assign(process.env,patch);global.fetch=fetchImpl;
+  const cookie=AdminSecurity.COOKIE_NAME+'='+AdminSecurity._test.issueToken();
   const request=Readable.from([JSON.stringify({action:'inboxGetImage',conversation_id:cid,message_id:id})]);
-  request.method='POST';request.url='/api/kk-admin-guard';request.headers={'x-admin-pin':patch.KK_ADMIN_PIN};
+  request.method='POST';request.url='/api/kk-admin-guard';request.headers={cookie};
   const result={statusCode:0,headers:{},setHeader(key,value){this.headers[key]=value;},end(body){this.body=String(body);}};
   await require('../api/kk-admin-guard.js')(request,result);
   return {status:result.statusCode,headers:result.headers,body:JSON.parse(result.body)};
