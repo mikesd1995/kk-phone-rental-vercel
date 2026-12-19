@@ -103,9 +103,9 @@
       mediaIosNote: '📱 ผู้ใช้ iPhone/Safari: ไฟล์ .mp4 จะบันทึกเข้าแอป Files (ไฟล์) ก่อน จากนั้นเปิดไฟล์แล้วกดแชร์ → Save Video เพื่อลงแอปรูปภาพ (Photos)',
       mediaModalCloseAria: 'ปิดหน้าต่างพรีวิว',
       drivePending: 'รออัปโหลดไฟล์หลังจบงาน',
-      driveKeepUntil: 'แนะนำเก็บไฟล์ภายใน',
-      driveExpiringSoon: 'ใกล้ครบกำหนด 30 วัน',
-      driveExpired: 'ครบกำหนดเก็บไฟล์ 30 วันแล้ว (สอบถามร้านทาง LINE OA)',
+      driveKeepUntil: 'กำหนดดาวน์โหลดโดยประมาณ',
+      driveExpiringSoon: 'ใกล้ครบ 30 วันโดยประมาณ',
+      driveExpired: 'ผ่านช่วงเก็บไฟล์ประมาณ 30 วันแล้ว สอบถามร้านทาง LINE OA ได้',
       timelineAria: 'ขั้นตอนสถานะการเช่า',
       skipLink: 'ข้ามไปเนื้อหาหลัก',
       themeToggleAria: 'สลับธีมมืด/สว่าง',
@@ -234,9 +234,9 @@
       mediaIosNote: '📱 iPhone / Safari tip: Downloaded .mp4 files save to the Files app first — open the file and tap Share → Save Video to add to Photos.',
       mediaModalCloseAria: 'Close video preview',
       drivePending: 'Files will appear after event completion',
-      driveKeepUntil: 'Download recommended by',
-      driveExpiringSoon: 'Expiring soon (30-day window)',
-      driveExpired: 'Past 30-day retention window (ask staff on LINE OA)',
+      driveKeepUntil: 'Suggested download date (estimated)',
+      driveExpiringSoon: 'Approaching 30 days (estimated)',
+      driveExpired: 'Past the estimated 30 days (ask staff on LINE OA)',
       timelineAria: 'Rental status timeline',
       skipLink: 'Skip to main content',
       themeToggleAria: 'Toggle dark or light theme',
@@ -602,7 +602,7 @@
     let y = 0;
     let mo = 0;
     let da = 0;
-    let m = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/);
+    let m = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/);
     if (m) {
       y = Number(m[1]);
       mo = Number(m[2]);
@@ -641,10 +641,10 @@
   }
 
   function driveRetentionInfo(bookingOrDate, nowMs) {
-    const basisRaw = (bookingOrDate && typeof bookingOrDate === 'object')
-      ? (bookingOrDate.drive_uploaded_at || bookingOrDate.event_date)
-      : bookingOrDate;
-    const ts = parseEventDateUtc(basisRaw);
+    // This is a download recommendation. Only the backend can see later Drive edits.
+    const dates = bookingOrDate && typeof bookingOrDate === 'object'
+      ? [bookingOrDate.event_date, bookingOrDate.drive_uploaded_at] : [bookingOrDate];
+    const ts = Math.max(...dates.map(parseEventDateUtc).filter(Number.isFinite));
     if (!Number.isFinite(ts)) return null;
     const expireTs = ts + 30 * 86400000;
     const dateLabel = formatUtcDateLabel(expireTs);
@@ -915,7 +915,8 @@
       return;
     }
 
-    state.mediaByBooking[id] = { open: true, loading: true, loaded: false, error: false, videos: [] };
+    const pending = { open: true, loading: true, loaded: false, error: false, videos: [] };
+    state.mediaByBooking[id] = pending;
     renderBookings();
 
     try {
@@ -925,6 +926,8 @@
         cache: 'no-store',
         headers: { Accept: 'application/json' }
       });
+      // A late reply from a prior session must not update or sign out the current user.
+      if (state.mediaByBooking[id] !== pending) return;
       if (res.status === 401) {
         clearBookingsDom();
         state.csrf = '';
@@ -934,6 +937,7 @@
       }
       if (!res.ok) throw new Error('MEDIA_HTTP_' + res.status);
       const data = await res.json();
+      if (state.mediaByBooking[id] !== pending) return;
       if (!data || data.ok !== true) throw new Error('MEDIA_INVALID');
       state.mediaByBooking[id] = {
         open: true,
@@ -943,6 +947,7 @@
         videos: Array.isArray(data.videos) ? data.videos : []
       };
     } catch (_) {
+      if (state.mediaByBooking[id] !== pending) return;
       state.mediaByBooking[id] = {
         open: true,
         loading: false,
@@ -1152,14 +1157,33 @@
     rows.forEach(b => list.appendChild(renderBookingCard(b)));
   }
 
+  let bookingsGeneration = 0;
   function clearBookingsDom() {
+    bookingsGeneration++;
+    state.tab = 'active';
+    state.userPickedTab = false;
+    const check = $('portal-terms-check');
+    const submit = $('portal-terms-submit');
+    if (check) check.checked = false;
+    if (submit) submit.disabled = true;
+    const refresh = $('portal-refresh-btn');
+    if (refresh) refresh.disabled = false;
     state.mediaByBooking = {};
     closeMediaModal();
     state.bookings = { active_bookings: [], past_bookings: [], summary: { active_count: 0, completed_count: 0, files_ready_count: 0, total_count: 0 } };
     if ($('portal-bookings-list')) $('portal-bookings-list').replaceChildren();
+    for (const id of ['kpi-active', 'kpi-completed', 'kpi-files']) {
+      if ($(id)) $(id).textContent = '0';
+    }
+    document.querySelectorAll('.portal-tab').forEach(tab => {
+      const current = tab.getAttribute('data-tab') === 'active';
+      tab.classList.toggle('active', current);
+      tab.setAttribute('aria-selected', String(current));
+    });
   }
 
   async function fetchBookings() {
+    const generation = ++bookingsGeneration;
     showAlert('');
     const btn = $('portal-refresh-btn');
     if (btn) btn.disabled = true;
@@ -1170,6 +1194,7 @@
         cache: 'no-store',
         headers: { Accept: 'application/json' }
       });
+      if (generation !== bookingsGeneration) return;
       if (res.status === 404) {
         clearBookingsDom();
         setView('disabled');
@@ -1177,6 +1202,7 @@
       }
       if (res.status === 401 || res.status === 403) {
         const errBody = await res.json().catch(() => null);
+        if (generation !== bookingsGeneration) return;
         clearBookingsDom();
         if (res.status === 403 && errBody && errBody.status === 'TERMS_ACCEPTANCE_REQUIRED') {
           setView('terms');
@@ -1189,6 +1215,7 @@
       }
       if (!res.ok) throw new Error('BOOKINGS_HTTP_' + res.status);
       const data = await res.json();
+      if (generation !== bookingsGeneration) return;
       if (!data || data.ok !== true) throw new Error('BOOKINGS_INVALID');
       state.bookings = {
         active_bookings: Array.isArray(data.active_bookings) ? data.active_bookings : [],
@@ -1206,11 +1233,12 @@
       setView('dashboard');
       renderBookings();
     } catch (_) {
-      setView('dashboard');
-      renderBookings();
+      if (generation !== bookingsGeneration) return;
+      // Do not present a network failure as a customer with no bookings.
+      if (state.view !== 'dashboard') setView('dashboard');
       showAlert('errLoadFailed', fetchBookings);
     } finally {
-      if (btn) btn.disabled = false;
+      if (btn && generation === bookingsGeneration) btn.disabled = false;
     }
   }
 
@@ -1286,6 +1314,8 @@
         body: JSON.stringify({ accept: true, terms_version: state.termsVersion })
       });
       if (res.status === 401 || res.status === 403) {
+        clearBookingsDom();
+        state.csrf = '';
         setView('guest');
         showAlert('errSessionExpired');
         return;

@@ -272,6 +272,7 @@ test('Telegram Growth Bot enforces secret header & owner lock, handles /promo ->
       store,
       tg,
       now: new Date('2026-12-09T12:31:00Z'),
+      readValuesBatchFn: async () => sampleAlertTables(),
       renderPngFn: fakePng,
       publishXFn: async ({ caption }) => {
         publishedCaptions.push(caption);
@@ -580,6 +581,7 @@ test('Scenario C, D & E: Scanner persists queue on TELEGRAM_TOKEN_MISSING, block
   const promoItem = await store.upsertItem({
     kind: 'promo_x',
     status: 'scheduled',
+    meta: { lifecycle_state:'APPROVED' },
     dedup_key: 'promo:EVT-20261215-SOLD:2026-12-09',
     event_id: 'EVT-20261215-SOLD',
     event_name: 'Sold Out Show',
@@ -697,6 +699,7 @@ test('Independent Review P1 Guards: same-day published promo cannot be overwritt
   const schedRow = await store.upsertItem({
     kind: 'promo_x',
     status: 'scheduled',
+    meta: { lifecycle_state:'APPROVED' },
     dedup_key: 'promo:EVT-20261218-SCHED:2026-12-09',
     event_id: 'EVT-20261218-SCHED',
     event_name: 'Scheduled Show',
@@ -975,7 +978,7 @@ test('Wave 2 — Keyword Promo Lookup, Creative Style Switcher, Weekly Calendar 
   assert.deepEqual(calItem.meta.calendar_events, originalCalendar.meta.calendar_events);
   const scheduledStore = makeMemoryStore();
   const {id: previousId, ...scheduledView} = originalCalendar;
-  const scheduled = await scheduledStore.upsertItem({...scheduledView,status:'scheduled',scheduled_for:'2026-12-09T10:00:00Z'});
+  const scheduled = await scheduledStore.upsertItem({...scheduledView,meta:{...scheduledView.meta,lifecycle_state:'APPROVED'},status:'scheduled',scheduled_for:'2026-12-09T10:00:00Z'});
   assert.ok(previousId && scheduled.id);
   const cronResult = await GrowthBot.handleCronTask({task:'post_scheduled'},{
     env, store:scheduledStore, tg, now:NOW_BKK, readValuesBatchFn:async()=>tablesAfterWinterBooked,
@@ -2310,4 +2313,40 @@ test('scan_events dedupes same-date title aliases across skipped/published histo
     readValuesBatchFn: async () => [liveRows, [['booking_id', 'booking_status', 'event_id']]]
   });
   assert.match(tg.log[0].text, /งานใหม่รออนุมัติขึ้นเว็บ: 1 งาน/);
+});
+
+test('Telegram rejects edits to scheduled cards and cron cannot publish a stale pending approval',async()=>{
+  for(const action of ['reply','style','lang','regen','stale']){
+    const store=makeMemoryStore(), tg=makeFakeTg();
+    const item=await store.upsertItem({kind:'promo_x',dedup_key:'promo:demo',event_id:'EVT-20261215-OPEN',
+      event_date:'2026-12-15',event_name:'Winter Showcase Bangkok',status:'scheduled',min_price:690,
+      scheduled_for:'2026-12-09T10:00:00.000Z',telegram_chat_id:OWNER_CHAT,telegram_message_id:41,
+      caption_text:'old caption',meta:{lifecycle_state:action==='stale'?'PENDING_APPROVAL':'APPROVED',approved_at:NOW_BKK.toISOString()}});
+    let published=0;
+    const options={env:{KK_OWNER_TELEGRAM_CHAT_ID:OWNER_CHAT},now:NOW_BKK,store,tg,
+      renderPngFn:async()=>Buffer.from('local'),readValuesBatchFn:async()=>sampleAlertTables(),
+      publishXFn:async()=>{published++;throw Error('must not publish');}};
+    if(action!=='stale'){
+      const chat={id:OWNER_CHAT};
+      const update=action==='reply'?{message:{chat,text:'edited',reply_to_message:{message_id:41}}}
+        :{callback_query:{id:'callback',data:'p:'+action+':'+item.id,message:{chat,message_id:41}}};
+      const before=structuredClone(await store.getById(item.id));
+      const result=await GrowthBot.handleTelegramUpdate(update,options);
+      assert.equal(result.action,'promo_not_editable',action);
+      assert.deepEqual(await store.getById(item.id),before,action);
+      assert.equal(tg.log.some(entry=>entry.method==='sendPhoto'),false);
+    } else {
+      const result=await GrowthBot.handleCronTask({task:'post_scheduled'},options);
+      assert.equal(result.results[0].skipped_conflict,'APPROVAL_REQUIRED');
+    }
+    assert.equal(published,0,action);
+  }
+});
+test('promo revalidation cannot bypass a missing inventory reader or event identity',async()=>{
+  const item={event_id:'EVT-20261215-OPEN',event_date:'2026-12-15',min_price:690};
+  await assert.rejects(GrowthBot.revalidatePromoItemBeforePublish(item,{env:{},now:NOW_BKK}),/READER_UNAVAILABLE/);
+  const result=await GrowthBot.revalidatePromoItemBeforePublish({...item,event_id:''},
+    {env:{},now:NOW_BKK,readValuesBatchFn:async()=>sampleAlertTables()});
+  assert.equal(result.ok,false);
+  assert.equal(result.code,'EVENT_ID_REQUIRED');
 });

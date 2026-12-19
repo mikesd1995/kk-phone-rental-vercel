@@ -62,6 +62,29 @@ alter table kk_private.inbox_messages enable row level security;
 alter table kk_private.inbox_conversations enable row level security;
 alter table kk_private.inbox_audit enable row level security;
 
+-- Preserve the complete preview when an earlier delivery arrives later. Keep
+-- the new message, its audit record and unread increment in the same transaction.
+create or replace function kk_private.keep_inbox_preview_order()
+returns trigger language plpgsql security invoker set search_path = ''
+as $preview$
+begin
+  if old.last_message_at is not null and
+      (new.last_message_at is null or new.last_message_at < old.last_message_at) then
+    new.last_message_at := old.last_message_at;
+    new.last_message_text := old.last_message_text;
+    new.last_message_type := old.last_message_type;
+    new.display_name := old.display_name;
+    new.status := old.status;
+  end if;
+  return new;
+end
+$preview$;
+revoke all on function kk_private.keep_inbox_preview_order() from public, anon, authenticated;
+create or replace trigger kk_inbox_preview_order
+  before update of last_message_at, last_message_text, last_message_type
+  on kk_private.inbox_conversations
+  for each row execute function kk_private.keep_inbox_preview_order();
+
 create or replace function public.kk_inbox_persist_inbound(p_message jsonb)
 returns table(duplicate boolean, writes integer)
 language plpgsql
@@ -115,9 +138,12 @@ returns jsonb language sql security invoker set search_path=pg_catalog,kk_privat
 $$;
 create or replace function public.kk_inbox_list_messages(p_conversation_id text,p_limit integer default 200)
 returns jsonb language sql security invoker set search_path=pg_catalog,kk_private as $$
- select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at asc),'[]'::jsonb)
+ select coalesce(jsonb_agg(to_jsonb(x) order by coalesce(x.received_at,x.sent_at) asc nulls first,
+   x.created_at asc,x.message_id asc),'[]'::jsonb)
  from (select message_id,conversation_id,channel,external_user_id,direction,message_type,body_text,received_at,sent_at,redelivery,created_at
- from kk_private.inbox_messages where conversation_id=p_conversation_id order by created_at desc limit greatest(1,least(coalesce(p_limit,200),500))) x
+ from kk_private.inbox_messages where conversation_id=p_conversation_id
+ order by coalesce(received_at,sent_at) desc nulls last,created_at desc,message_id desc
+ limit greatest(1,least(coalesce(p_limit,200),500))) x
 $$;
 revoke all on function public.kk_inbox_list_conversations(text,text,text,integer) from public,anon,authenticated;
 revoke all on function public.kk_inbox_list_messages(text,integer) from public,anon,authenticated;

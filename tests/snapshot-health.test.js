@@ -227,8 +227,13 @@ function proxy(fetchImpl){
     routingState:()=>({ready:false,writer_ready:false,configured_actions:[]}),
     tryExecute:async()=>({handled:false,reason:'ACTION_NOT_ROUTED'})
   };
+  const authPath=require.resolve('../server/admin-session.js');
+  const security={module:{exports:{}},require:require('node:module').createRequire(authPath),
+    process:{env:{KK_ADMIN_PIN:'test'},cwd:()=>process.cwd()},Buffer,URL};
+  vm.runInNewContext(fs.readFileSync(authPath,'utf8'),security);
   const context={module:{exports:{}},require:(id)=>{
     const key=String(id);
+    if(key.includes('admin-session')) return security.module.exports;
     if(key.includes('admin-direct-writer-phase1')) return directPhase1Stub;
     if(key.includes('upstream-response')) return U;
     return H;

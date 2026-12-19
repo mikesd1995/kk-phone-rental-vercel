@@ -248,18 +248,21 @@ module.exports=async function handler(req,res){
   if(req.method==='GET'&&action==='writeControlHealth'){
     return handleDirectWriterHealth(res);
   }
-  let raw='';
   const originalEnd=res.end.bind(res);
   res.setHeader('X-KK-Snapshot-Adapter-Version',ADAPTER_VERSION);
-  res.end=(chunk)=>{
-    const text=chunk==null?'':String(chunk);
+  res.end=(chunk,encoding,cb)=>{
+    let output=chunk;
     try{
-      const body=enrich(JSON.parse(text));
-      res.setHeader('X-KK-Snapshot-Adapter-Version',ADAPTER_VERSION);
-      return originalEnd(JSON.stringify(body));
+      output=JSON.stringify(enrich(JSON.parse(String(chunk))));
     }catch(_){
-      return originalEnd(chunk);
+      // Empty or non-JSON responses pass through unchanged.
     }
+    if(!res.headersSent){
+      // The legacy handler sets its own version after the wrapper is installed.
+      res.setHeader('X-KK-Snapshot-Adapter-Version',ADAPTER_VERSION);
+      if(output!==chunk&&typeof res.removeHeader==='function') res.removeHeader('Content-Length');
+    }
+    return originalEnd(output,encoding,cb);
   };
   await V5(req,res);
 };

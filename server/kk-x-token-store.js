@@ -55,9 +55,17 @@ function decryptSecret(encoded, env = process.env) {
   const iv = Buffer.from(parts[1], 'base64url');
   const tag = Buffer.from(parts[2], 'base64url');
   const ciphertext = Buffer.from(parts[3], 'base64url');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+  if (iv.length !== 12 || tag.length !== 16 || !ciphertext.length ||
+      [iv, tag, ciphertext].some((bytes, i) => bytes.toString('base64url') !== parts[i + 1])) {
+    throw Object.assign(new Error('Invalid encrypted X token format'), { code: 'X_TOKEN_DECRYPT_FAILED' });
+  }
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+  } catch (_) {
+    throw Object.assign(new Error('Invalid encrypted X token'), { code: 'X_TOKEN_DECRYPT_FAILED' });
+  }
 }
 
 async function sbRequest(pathAndQuery, { method = 'GET', body, prefer, env = process.env, fetchImpl = fetch } = {}) {
@@ -146,12 +154,17 @@ async function saveTokens({
     env,
     fetchImpl
   });
-  const saved = Array.isArray(rows) ? rows[0] : rows;
+  const saved = Array.isArray(rows) && rows.length === 1 && rows[0];
+  if (!saved || saved.account_key !== ACCOUNT_KEY || saved.access_token_enc !== accessEnc ||
+      saved.refresh_token_enc !== refreshEnc || Date.parse(saved.expires_at) !== Date.parse(expiresAtIso) ||
+      (xUserId !== undefined && text(saved.x_user_id) !== payload.x_user_id)) {
+    throw Object.assign(new Error('Token write was not confirmed'), { code: 'X_TOKEN_WRITE_UNVERIFIED' });
+  }
   return {
     ok: true,
     expiresAt: Date.parse(expiresAtIso),
-    scope: text((saved && saved.scope) || scope),
-    xUsername: text((saved && saved.x_username) || xUsername)
+    scope: text(saved.scope || scope),
+    xUsername: text(saved.x_username || xUsername)
   };
 }
 
@@ -189,20 +202,25 @@ async function createPkceSession({ env = process.env, fetchImpl = fetch, now = n
   const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
   const pkceExpiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
 
-  await sbRequest(`${TABLE}?on_conflict=account_key`, {
+  const cipher = encryptSecret(codeVerifier, env);
+  const rows = await sbRequest(`${TABLE}?on_conflict=account_key`, {
     method: 'POST',
     body: {
       account_key: ACCOUNT_KEY,
       pkce_state: state,
-      pkce_verifier_enc: encryptSecret(codeVerifier, env),
+      pkce_verifier_enc: cipher,
       pkce_expires_at: pkceExpiresAt,
       updated_at: now.toISOString()
     },
-    prefer: 'resolution=merge-duplicates,return=minimal',
+    prefer: 'resolution=merge-duplicates,return=representation',
     env,
     fetchImpl
   });
-
+  const saved = Array.isArray(rows) && rows.length === 1 && rows[0];
+  if (!saved || saved.account_key !== ACCOUNT_KEY || saved.pkce_state !== state ||
+      saved.pkce_verifier_enc !== cipher || Date.parse(saved.pkce_expires_at) !== Date.parse(pkceExpiresAt)) {
+    throw Object.assign(new Error('OAuth session was not confirmed'), { code: 'X_OAUTH_WRITE_UNVERIFIED' });
+  }
   return { state, codeChallenge, pkceExpiresAt };
 }
 
@@ -216,16 +234,6 @@ async function consumePkceSession(state, { env = process.env, fetchImpl = fetch,
   const storedState = text(row && row.pkce_state);
   const expiresMs = row && row.pkce_expires_at ? Date.parse(row.pkce_expires_at) : 0;
 
-  // Always clear PKCE state immediately (single-use) whenever a matching or expired attempt arrives.
-  if (storedState) {
-    await sbRequest(`${TABLE}?account_key=eq.${ACCOUNT_KEY}`, {
-      method: 'PATCH',
-      body: { pkce_state: null, pkce_verifier_enc: null, pkce_expires_at: null, updated_at: now.toISOString() },
-      prefer: 'return=minimal',
-      env,
-      fetchImpl
-    }).catch(() => {});
-  }
 
   if (!storedState || !row.pkce_verifier_enc) {
     throw Object.assign(new Error('OAuth session not found or already used'), { code: 'X_OAUTH_STATE_INVALID' });
@@ -235,10 +243,24 @@ async function consumePkceSession(state, { env = process.env, fetchImpl = fetch,
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
     throw Object.assign(new Error('OAuth state mismatch'), { code: 'X_OAUTH_STATE_MISMATCH' });
   }
-  if (!expiresMs || expiresMs < now.getTime()) {
+  if (!expiresMs || expiresMs <= now.getTime()) {
     throw Object.assign(new Error('OAuth session expired (10 min limit)'), { code: 'X_OAUTH_STATE_EXPIRED' });
   }
 
+  // The state predicate is the single-use claim. Concurrent callbacks and
+  // replacements cannot release a verifier unless this PATCH actually won.
+  const cleared = await sbRequest(
+    `${TABLE}?account_key=eq.${ACCOUNT_KEY}&pkce_state=eq.${encodeURIComponent(storedState)}&select=account_key,pkce_state,pkce_verifier_enc,pkce_expires_at`,
+    {
+      method: 'PATCH', prefer: 'return=representation', env, fetchImpl,
+      body: { pkce_state: null, pkce_verifier_enc: null, pkce_expires_at: null, updated_at: now.toISOString() }
+    }
+  );
+  const claim = Array.isArray(cleared) && cleared.length === 1 && cleared[0];
+  if (!claim || claim.account_key !== ACCOUNT_KEY || claim.pkce_state !== null ||
+      claim.pkce_verifier_enc !== null || claim.pkce_expires_at !== null) {
+    throw Object.assign(new Error('OAuth session changed or already used'), { code: 'X_OAUTH_STATE_INVALID' });
+  }
   return decryptSecret(row.pkce_verifier_enc, env);
 }
 

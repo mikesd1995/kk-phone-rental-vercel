@@ -2,10 +2,11 @@
 
 Read before starting; overwrite stale lines at end of every task (keep `< 50` lines).
 
-## Active Workstreams (Updated 2026-12-19 ICT · `฿0` Cost · `11/12` Vercel APIs)
+## Active Workstreams (Updated 2026-12-20 ICT · `฿0` Cost · `11/12` Vercel APIs)
 
 | Task | Owner | Branch/PR | Status | Weighted % | Next Step |
 | :--- | :--- | :--- | :--- | :---: | :--- |
+| Codex P0–P2 Full Audit Remediation (Admin Guard, Consent/Drive Invariants, Fencing SQL + Edge Function, Growth/X/LINE Safety, Portal Stale-Fetch & UI Polish) | Owner + Codex + Antigravity | `fix/codex-p0-p2-audit-remediation-20261220` | `DONE` | 100% | Rebased onto `main` (`#946`), Supabase SQL + `kk-admin-write-control` Edge Function deployed on `mxjnjujqjybqughsnqbz`, `3,551/3,551` tests + `29/29` ACL pass |
 | Portal 4K+1080p Drive Media Gallery + Local Windows FFmpeg Transcoder (`api/portal/media.js`, `portal/*`, `scripts/local-media-transcoder.ps1`, `vercel.json`, `tests/portal-media-gallery.test.js`) | Owner + Antigravity | PR `#939` (Merged) | `DONE` | 100% | Merged to `main`; add Service Account Drive Viewer credentials in Vercel Production + run `scripts/local-media-transcoder.ps1 -WatchDir "<DriveSyncFolder>"` locally |
 | Agents OS Phase 1–4 (All 15 Cloud Agents: Command/SRE + Phase 2 Growth + Phase 3 Ops/Assets/Finance + Phase 4 `sales-inquiry` / `booking-onboarding` / `after-sales-review`) | Owner + Antigravity | PR `#936`–`#945` + Phase 4 | `DONE` | 100% | All 15 cloud agents complete (`0` extra Vercel API slots, `11/12` budget); Phase 2 X publish (`USE_MODULAR_X_WORKERS`) & Phase 4 live LINE sends (`USE_LIVE_SALES_AGENTS`) safely guarded in shadow mode until 7-day stability sign-off |
 | Persistent Admin PIN Rate Store (`supabase` RPC `kk_admin_pin_attempt_v1`) | Owner + Antigravity | Phase 2 Wave 1 | `DONE` | 100% | Live on Vercel Production (`dpl_4EKkQRd23aQdjMfGGDkuyWiEeUeU`) + Supabase `mxjnjujqjybqughsnqbz` (5/5 `catalog_verify` pass); `/api/health` verified `"adminPinRateStore":"supabase"` |

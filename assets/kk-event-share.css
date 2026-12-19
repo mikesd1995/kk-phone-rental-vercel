@@ -171,3 +171,5 @@ body{
   .ev-title{font-size:16.5px}
   .ev-actions{padding:0 14px 16px}
 }
+
+.ev-brand { min-height: 44px; }

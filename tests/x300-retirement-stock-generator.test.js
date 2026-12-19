@@ -33,6 +33,7 @@ function makeBuilders() {
       extract('kkFormulaActiveBookingCount_'),
       extract('kkFormulaPhoneRawCount_'),
       extract('kkFormulaWebPackageAvailable_'),
+      extract('kkWebPackageTemplateFormula_'),
       extract('kkFormulaWebPackageStatus_')
     ].join('\n\n'),
     sandbox,

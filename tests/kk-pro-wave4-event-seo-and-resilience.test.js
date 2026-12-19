@@ -43,6 +43,8 @@ test('Wave 4: /event/:id renders CSP-safe branded Event Card with valid XSS-esca
   assert.equal(ld.startDate, '2027-03-07');
   assert.equal(ld.location.name, 'SiamPic Hall');
   assert.equal(ld.offers.availability, 'https://schema.org/InStock');
+  const enOpen = publicData._test.renderEventSharePage('EVT-20270307-MINAMI', csv, 'en');
+  assert.match(enOpen, /View packages &amp; book →/);
 
   // Unsafe poster URLs (userinfo, http://, javascript:, malformed) MUST fall back to site hero asset
   for (const badPoster of ['https://user:pass@example.com/bad.jpg', 'http://example.com/insecure.jpg', 'javascript:alert(1)', 'not a url']) {
@@ -52,7 +54,12 @@ test('Wave 4: /event/:id renders CSP-safe branded Event Card with valid XSS-esca
     ].join('\n');
     const enHtml = publicData._test.renderEventSharePage('EVT-20270424-BRUNO', csvBad, 'en');
     assert.match(enHtml, /Waitlist open/);
-    assert.match(enHtml, /View packages &amp; book →/);
+    assert.match(enHtml, /View waitlist →/);
+    assert.match(enHtml, /Join the waitlist via LINE OA/);
+    assert.doesNotMatch(enHtml, /View packages &amp; book →/);
+    const thFull = publicData._test.renderEventSharePage('EVT-20270424-BRUNO', csvBad, 'th');
+    assert.match(thFull, /ดูวิธีรอคิวหลุด →/);
+    assert.doesNotMatch(thFull, /เปิดดูแพ็กเกจและจองเลย →/);
     assert.match(enHtml, /kk-brand-hero-final-20260920\.png/);
     assert.doesNotMatch(enHtml, /javascript:|user:pass|insecure\.jpg/i);
     const enLd = JSON.parse(enHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);

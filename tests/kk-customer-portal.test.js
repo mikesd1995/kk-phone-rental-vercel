@@ -323,6 +323,11 @@ test('AG-23 Customer Portal exposes semantic <nav>, bilingual aria-labels, guest
   // Prefers drive_uploaded_at over older event_date
   assert.equal(ctx.ret({ event_date: '2026-11-01', drive_uploaded_at: '2026-12-05' }, expTs - 8 * 86400000).cls, '');
 
+  assert.equal(ctx.ret({event_date:'2026-12-05', drive_uploaded_at:'2026-10-01'}, expTs - 8 * 86400000).cls, '');
+  assert.equal(ctx.ret({event_date:'invalid', drive_uploaded_at:'2026-12-05'}, expTs).cls, 'expired');
+  assert.equal(ctx.ret({event_date:'2026-12-05', drive_uploaded_at:'invalid'}, expTs-1).cls, 'warn');
+  assert.equal(ctx.ret({event_date:'', drive_uploaded_at:''}, expTs), null);
+
   // All 7 canonical timeline statuses present; cancelled/no_show/unknown excluded
   assert.deepEqual(Array.from(ctx.order), ['pending', 'confirmed', 'prepared', 'picked_up', 'returned', 'uploaded', 'completed']);
   assert.equal(ctx.order.includes('cancelled'), false);
@@ -512,7 +517,8 @@ test('PortalBookings normalizes Google Sheets serial dates (46372 -> 2026-12-16)
   const portalJs = fs.readFileSync(path.join(ROOT, 'portal/portal.js'), 'utf8');
   assert.match(portalJs, /Date\.UTC\(1899, 11, 30\)/);
   assert.match(portalJs, /formatEventDateDisplay/);
-  assert.match(portalJs, /bookingOrDate\.drive_uploaded_at \|\| bookingOrDate\.event_date/);
+  assert.match(portalJs, /\[bookingOrDate\.event_date, bookingOrDate\.drive_uploaded_at\]/);
+  assert.match(portalJs, /Math\.max\(\.\.\.dates\.map\(parseEventDateUtc\)\.filter\(Number\.isFinite\)\)/);
 });
 
 test('Portal exposes prominent authenticated header logout button hidden in guest states and wired to logout()', () => {

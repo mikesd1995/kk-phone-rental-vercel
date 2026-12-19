@@ -6,7 +6,7 @@ const CorePrivacy=require('./core-sheet-private-reader');
 const VERSION='KK_LINE_BOOKING_TEST_TARGET_V1';
 const PRODUCTION_ORIGIN='https://kk-phone-rental.vercel.app';
 const PRODUCTION_SHEET_ID='12Z3e_T89jVr5tR5_0tEOSRLrarB-s0YwHgUTRQq6SZU';
-const WRITER_VERSION='KK_LINE_TEST_WRITER_V1';
+const WRITER_VERSION='KK_LINE_TEST_WRITER_V2';
 const FIELDS=['ORIGIN','SCOPE','WINDOW_START','WINDOW_END','EVENT_IDS'].map(s=>'KK_LINE_BOOKING_TEST_'+s);
 function fail(code='LINE_BOOKING_TEST_TARGET_INVALID'){throw Object.assign(new Error(code),{code});}
 function configuration(env={}){
@@ -38,6 +38,13 @@ function configuration(env={}){
    'KK_LINE_NATIVE_CONSENT_DISPATCH_SECRET'].some(name=>key===String(env[name]??'').trim()))fail();
  const cfg={enabled:true,origin:url.origin,scope,start,end,eventIds:Object.freeze(eventIds),admission};
  Object.defineProperty(cfg,'signingKey',{value:key});
+ // Only the digest enters card signatures. Never serialize private identities.
+ const audience=[...admission.userIds].sort();
+ const bindingHash=crypto.createHash('sha256').update(JSON.stringify([
+  audience,env.KK_OWNER_LINE_USER_ID,env.KK_OWNER_LINE_TARGET_ID||env.KK_OWNER_LINE_USER_ID,
+  env.KK_LINE_BOOKING_TEST_BOT_ID,env.KK_LINE_BOOKING_TEST_SHEET_ID
+ ])).digest('hex');
+ Object.defineProperty(cfg,'audienceHash',{value:bindingHash});
  return Object.freeze(cfg);
 }
 function withinWindow(cfg,now=Date.now()){return !cfg.enabled||(Number.isSafeInteger(now)&&now>=cfg.start&&now<=cfg.end);}
@@ -58,7 +65,12 @@ function assertDurable(env,cfg){
   fail('LINE_BOOKING_TEST_DURABLE_REQUIRED');
 }
 function binding(cfg){return [VERSION,cfg.scope,cfg.origin,cfg.start,cfg.end,[...cfg.eventIds].sort()];}
-function signature(parts,cfg){return crypto.createHmac('sha256',cfg.signingKey).update(JSON.stringify([...binding(cfg),...parts]),'utf8').digest('base64url').slice(0,24);}
+function signature(parts,cfg){
+ // Rotating the test audience invalidates buttons, never the webhook replay key.
+ const scope=binding(cfg);
+ if(parts[0]==='postback'||parts[0]==='native-consent')scope.push(cfg.audienceHash);
+ return crypto.createHmac('sha256',cfg.signingKey).update(JSON.stringify([...scope,...parts]),'utf8').digest('base64url').slice(0,24);
+}
 function scopedEvent(event,cfg){
  if(!cfg.enabled)return event;
  const id=event?.webhookEventId;

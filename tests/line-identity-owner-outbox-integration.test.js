@@ -121,7 +121,7 @@ async function signedBookingFullPath(decision){
           assert.equal(body.decision,decision);
           const replay=bookingState!=='pending';
           if(!replay){bookingState=decision==='approve'?'confirmed':'cancelled';outboxState='READY';}
-          return response({ok:true,data:{...proof(),idempotent_replay:replay}});
+          return response({ok:true,data:{...proof(),idempotent_replay:replay,customer_contact:customer}});
         }
         if(body.action==='claimLineBookingDecisionDelivery'){
           assert.equal(outboxState,'READY');

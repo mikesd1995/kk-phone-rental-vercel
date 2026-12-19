@@ -104,7 +104,7 @@ test('post-claim provider body timeout settles UNCERTAIN and never acknowledges 
     if(url.endsWith('/reply'))throw Error('owner success reply forbidden');
     const base={ok:true,booking_id:BOOKING,decision:'approve',outbox_id:OUTBOX,outbox_mode:'KK_LINE_OWNER_OUTBOX_V1'};
     if(body.action==='lineOwnerOutboxReadiness')return response({ok:true,ready:true,columns:11,outbox_mode:'KK_LINE_OWNER_OUTBOX_V1'});
-    if(body.action==='decideLineBookingPending')return response({...base,booking_status:'confirmed',idempotent_replay:false,outbox_state:'READY'});
+    if(body.action==='decideLineBookingPending')return response({...base,booking_status:'confirmed',idempotent_replay:false,outbox_state:'READY',customer_contact:CUSTOMER});
     if(body.action==='claimLineBookingDecisionDelivery')return response({...base,claimed:true,
       outbox_state:'CLAIMED',retry_key:body.retry_key,customer_contact:CUSTOMER});
     if(body.action==='settleLineBookingDecisionDelivery'){

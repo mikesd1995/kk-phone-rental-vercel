@@ -211,7 +211,7 @@ function ownerApprovalMessage(ctx={},env=process.env){
   const identityAck=text(ctx.terms_status)==='VERIFIED_LINE_IDENTITY_TERMS_ACCEPTED' && text(ctx.terms_version)===version;
   const nativeConsent=env.KK_LINE_NATIVE_CONSENT_V1_ENABLED==='true';
   const termsLabel=identityAck?'✅ ยอมรับเงื่อนไขแล้ว (ยืนยัน LINE User ID จากหลักฐานหลังบ้าน · '+version+')':
-    nativeConsent?'⏳ รอลูกค้ากดยอมรับเงื่อนไขใน LINE ก่อน Confirm; ระบบจะตรวจหลักฐานเมื่อกด':
+    nativeConsent?'ระบบจะตรวจการยอมรับเงื่อนไขของลูกค้าเมื่อกดอนุมัติ หากยังไม่ยอมรับ คิวจะยังรอตรวจสอบ':
     lineAck?'✅ พบข้อความยอมรับเงื่อนไขใน LINE ('+version+')':
     '⚠️ ยังไม่พบข้อความยอมรับเงื่อนไข — ขอคำยืนยันทาง LINE ก่อนอนุมัติ';
   return {
@@ -220,9 +220,10 @@ function ownerApprovalMessage(ctx={},env=process.env){
     contents:{
       type:'bubble',
       body:{type:'box',layout:'vertical',spacing:'sm',contents:[
-        {type:'text',text:'Booking รออนุมัติ',weight:'bold',size:'lg'},
-        {type:'text',text:eventName,weight:'bold',wrap:true},
-        {type:'text',text:'Booking ID  '+bookingId,size:'sm',wrap:true},
+        {type:'text',text:'Booking รออนุมัติ',weight:'bold',size:'sm',color:'#7C5E2A'},
+        {type:'separator',color:'#E2DFD7',margin:'sm'},
+        {type:'text',text:eventName,weight:'bold',size:'lg',wrap:true},
+        {type:'text',text:'Booking ID  '+bookingId,size:'sm',wrap:true,color:'#525866'},
         {type:'text',text:'วันที่  '+date,size:'sm',wrap:true},
         {type:'text',text:'แพ็กเกจ  '+packageName,size:'sm',wrap:true},
         {type:'text',text:'ราคา  '+price,size:'sm',weight:'bold',wrap:true},
@@ -232,9 +233,9 @@ function ownerApprovalMessage(ctx={},env=process.env){
         {type:'text',text:'เวลารับ  '+pickup,size:'sm',wrap:true},
         {type:'text',text:termsLabel,size:'xs',wrap:true,color:(identityAck||(!nativeConsent&&lineAck))?'#18794E':'#B45309'}
       ]},
-      footer:{type:'box',layout:'horizontal',spacing:'sm',contents:[
-        {type:'button',style:'primary',action:{type:'postback',label:'Confirm',data:approve,displayText:'Confirm '+bookingId}},
-        {type:'button',style:'secondary',action:{type:'postback',label:'Reject',data:reject,displayText:'Reject '+bookingId}}
+      footer:{type:'box',layout:'vertical',spacing:'sm',contents:[
+        {type:'button',style:'primary',color:'#047835',action:{type:'postback',label:'อนุมัติ (Approve)',data:approve,displayText:'อนุมัติ ' +bookingId}},
+        {type:'button',style:'secondary',action:{type:'postback',label:'ปฏิเสธ (Reject)',data:reject,displayText:'ปฏิเสธ ' +bookingId}}
       ]}
     }
   };
@@ -322,7 +323,8 @@ async function processOwnerPostback(event,env=process.env,fetchImpl=fetch){
       outbox_dispatch_key:text(env.KK_LINE_OWNER_OUTBOX_DISPATCH_SECRET)
     },env,fetchImpl);
     const proof=readiness&&readiness.data||readiness||{};
-    if(proof.ready!==true||proof.outbox_mode!==DurableOutbox.VERSION||proof.columns!==11){
+    if(proof.ready!==true||proof.outbox_mode!==DurableOutbox.VERSION||proof.columns!==11||
+       (target.enabled&&proof.line_test_writer_version!==TestTarget.WRITER_VERSION)){
       const err=new Error('Canonical LINE owner outbox readiness not verified');
       err.code='LINE_OWNER_OUTBOX_PREFLIGHT_FAILED';
       throw err;
@@ -331,6 +333,7 @@ async function processOwnerPostback(event,env=process.env,fetchImpl=fetch){
   const result=await appsScriptCall({
     action:'decideLineBookingPending',
     booking_id:parsed.booking_id,
+    ...(target.enabled ? {request_id:parsed.request_id} : {}),
     decision,
     ...(enabled(env.KK_LINE_OWNER_OUTBOX_V1_ENABLED) ? {
       outbox_dispatch_key:text(env.KK_LINE_OWNER_OUTBOX_DISPATCH_SECRET)
@@ -352,7 +355,7 @@ async function processOwnerPostback(event,env=process.env,fetchImpl=fetch){
     }
     if(event.replyToken){
       await replyMessage(event.replyToken,{
-        type:'text',text:'⏳ ยังยืนยันการจองไม่ได้ ลูกค้าต้องกดยอมรับเงื่อนไขใน LINE ก่อน กรุณาลอง Confirm อีกครั้งหลังลูกค้ายืนยันค่ะ'
+        type:'text',text:'⏳ ยังยืนยันการจองไม่ได้ ลูกค้าต้องกดยอมรับเงื่อนไขใน LINE ก่อน กรุณากดอนุมัติอีกครั้งหลังลูกค้ายืนยันค่ะ'
       },env,fetchImpl);
     }
     return {handled:true,status:'WAITING_CUSTOMER_CONSENT',booking_id:parsed.booking_id,
@@ -389,6 +392,7 @@ async function processOwnerPostback(event,env=process.env,fetchImpl=fetch){
       customerMessage:customerDecisionMessage(decision,parsed.booking_id)
     },{
       appsScriptCall:p=>appsScriptCall(p,env,fetchImpl),
+      admission,
       lineToken:env.LINE_CHANNEL_ACCESS_TOKEN,
       dispatchSecret:text(env.KK_LINE_OWNER_OUTBOX_DISPATCH_SECRET),
       fetchImpl,

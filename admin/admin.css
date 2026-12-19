@@ -699,3 +699,124 @@ tr.bulk-row-selected td{background:#f8fbff}
   gap:12px;
   margin-top:10px;
 }
+
+/* Phase 1B. Scope the compact, keyboard-friendly overview to the screen so
+   the Wave 9 A4 output keeps its original table layout. */
+@media screen {
+  :root[data-admin-theme] :is(.sidebar .nav, .top-actions .btn, #tab-overview .btn, #tab-overview .mini-btn, #tab-overview input, #tab-overview select, #snapshotStatus summary){
+    min-height:44px!important; min-width:44px; scroll-margin-block:150px 16px;
+  }
+  :root[data-admin-theme] #tab-overview :is(input,select){font-size:16px!important}
+  :root[data-admin-theme] #tab-overview :is(.btn,.mini-btn,input,select):focus-visible{
+    outline:3px solid var(--kk-aw-champagne)!important; outline-offset:2px;
+  }
+  :root[data-admin-theme] #tab-overview .eyebrow{display:inline-block;margin-bottom:6px;line-height:1.4}
+  :root[data-admin-theme="light"] #tab-overview .pro-hero .eyebrow{
+    color:var(--kk-aw-champagne)!important; background:var(--kk-aw-champagne-soft)!important; border-color:var(--kk-aw-line-strong)!important;
+  }
+  :root[data-admin-theme] #actionToolbar{display:grid!important;grid-template-columns:minmax(0,1fr);gap:10px!important}
+  :root[data-admin-theme] #actionToolbar .action-filter-buttons{
+    flex-wrap:nowrap!important; min-width:0; overflow-x:auto; padding:4px; gap:6px!important;
+  }
+  #actionToolbar [data-action-filter]{flex:0 0 auto}
+  :root[data-admin-theme] #tab-overview #actionToolbar .mini-btn[aria-pressed="true"]{
+    background:var(--kk-aw-cta-bg)!important;color:var(--kk-aw-cta-ink)!important;border-color:var(--kk-aw-cta-bg)!important;
+  }
+  :root[data-admin-theme] #actionToolbar [aria-pressed="true"] span{
+    color:var(--kk-aw-cta-bg)!important;background:var(--kk-aw-cta-ink)!important;
+  }
+  :root[data-admin-theme] #tab-overview .table-more:has(> button[hidden]){display:none!important}
+  dialog.kk-manual-copy{
+    box-sizing:border-box;width:min(32rem,calc(100vw - 32px));max-width:none;max-height:90svh;
+    padding:20px;border:1px solid var(--kk-aw-line-strong);border-radius:18px;color:var(--kk-aw-ink);background:var(--kk-aw-surface);
+    box-shadow:0 18px 54px #07080a40;font-size:16px;line-height:1.55;
+  }
+  dialog.kk-manual-copy::backdrop{background:rgba(7,8,10,.62)}
+
+  .kk-manual-copy h2{margin:0;font-size:19px;line-height:1.5;color:inherit}
+  .kk-manual-copy p{margin:6px 0 14px;color:inherit;font-size:14px}
+  dialog.kk-manual-copy #kkManualCopyText{
+    box-sizing:border-box;display:block;width:100%;min-width:0;max-height:34svh;resize:vertical;
+    padding:10px;border-radius:10px;border:1px solid var(--kk-aw-line-strong);background:transparent;color:inherit;
+    font:inherit;font-size:16px!important;line-height:1.5;overflow-wrap:anywhere
+  }
+  .kk-manual-copy button{
+    display:block;min-width:88px;min-height:44px;margin:16px 0 0 auto;padding:8px 18px;
+    font:inherit;font-weight:600;border:0;border-radius:10px;color:var(--kk-aw-cta-ink);background:var(--kk-aw-cta-bg);cursor:pointer;
+  }
+  .kk-manual-copy :is(textarea,button):focus{outline:3px solid var(--kk-aw-champagne);outline-offset:2px}
+  #actionToolbar .action-search{min-width:0!important;width:100%;max-width:32rem}
+  #actionSearch{width:100%}
+  :root[data-admin-theme] #tab-overview [data-copy-event-link]{min-width:54px!important}
+  :root[data-admin-theme] .sidebar a.nav{text-decoration:none}
+  :root[data-admin-theme] .sidebar .nav-section-label{color:#d9c59d!important}
+  :root[data-admin-theme="dark"] #notice.ok{color:#d1fae5!important;background:#064e3b!important;border-color:#047835!important}
+  #tab-overview .line-copy-pair{display:contents}
+  .mini-btn.copy-done{position:relative}
+  .mini-btn.copy-done::after{
+    content:"✓ " attr(data-lang);position:absolute;inset:0;display:grid;place-items:center;
+    text-transform:uppercase;border-radius:inherit;color:#fff;background:#047835;
+  }
+  @media(max-width:1320px), (max-height:720px){
+    :root[data-admin-theme] .shell .topbar{position:relative!important;grid-template-columns:minmax(0,1fr)!important;gap:10px!important}
+    :root[data-admin-theme] .topbar .top-actions{justify-content:flex-start!important}
+  }
+  @media(max-width:680px){
+    :root[data-admin-theme] .topbar .top-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}
+    :root[data-admin-theme] .top-actions .top-badge[title="Admin UI version"]{display:none!important}
+    :root[data-admin-theme] #unsavedBadge{grid-column:1/-1}
+    :root[data-admin-theme] .topbar .admin-theme-control{justify-content:center}
+  }
+  @media(max-width:980px){
+    :root[data-admin-theme] .shell .sidebar{padding:6px 10px!important}
+    :root[data-admin-theme] .sidebar .brand{min-height:0!important;padding:2px 4px!important;margin:0 0 6px!important;border:0;background:transparent!important}
+    :root[data-admin-theme] .sidebar .logo{height:30px!important;width:30px!important;min-width:30px!important;border-radius:8px!important}
+    :root[data-admin-theme] .sidebar .brand span{display:none!important}
+    :root[data-admin-theme] #tab-overview .mini-tools{width:100%;min-width:0}
+    :root[data-admin-theme] #tab-overview :is(#actionTable,#eventsTable){
+      display:block;width:100%!important;min-width:0!important;max-width:100%;
+    }
+    #tab-overview :is(#actionTable,#eventsTable) thead{
+      display:table-header-group;position:absolute!important;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;
+    }
+    #tab-overview :is(#actionTable,#eventsTable) tbody{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+    #tab-overview :is(#actionTable,#eventsTable) tbody tr{
+      display:grid!important;grid-template-columns:minmax(0,1fr)!important;border:1px solid var(--kk-aw-line,#ddd);border-radius:12px;overflow:hidden;
+    }
+    #tab-overview :is(#actionTable,#eventsTable) tbody td{
+      display:grid!important;grid-template-columns:84px minmax(0,1fr)!important;align-items:start;gap:2px 8px;
+      position:static!important;white-space:normal!important;overflow-wrap:anywhere;min-width:0!important;width:auto!important;
+    }
+    #tab-overview :is(#actionTable,#eventsTable) td::before{
+      content:attr(data-label);grid-column:1;grid-row:1/span 3;align-self:start;
+      font-weight:600;font-size:12px;color:var(--kk-aw-muted,#525866);text-transform:none;
+    }
+    #tab-overview :is(#actionTable,#eventsTable) td br{display:none}
+    #tab-overview :is(#actionTable,#eventsTable) td .pill{justify-self:start}
+    #tab-overview :is(#actionTable,#eventsTable) td:last-child{grid-template-columns:minmax(0,1fr)!important;gap:6px}
+    #tab-overview :is(#actionTable,#eventsTable) td:last-child::before{grid-row:auto}
+    #tab-overview :is(#actionTable,#eventsTable) .inline-actions{
+      display:flex;flex-wrap:wrap!important;gap:6px;min-width:0!important;width:100%;overflow:visible;
+    }
+    #tab-overview :is(#actionTable,#eventsTable) .inline-actions .mini-btn{flex:1 1 42%;justify-content:center;white-space:normal}
+    #tab-overview .line-copy-pair{display:grid;flex:1 0 100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    #tab-overview .table-wrap:has(> :is(#eventsTable,#actionTable)){
+      max-height:clamp(400px,78svh,960px)!important;overflow:auto!important;border:0!important;scroll-padding-block:8px;
+    }
+  }
+  @media(prefers-reduced-motion:reduce){
+    :root[data-admin-theme] :is(.sidebar, .topbar, #tab-overview) *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+  }
+}
+
+/* Intrinsic select and helper text widths must fit even the smallest editor. */
+#bookingEditForm{grid-template-columns:minmax(0,1fr);min-width:0}
+#bookingEditForm :is(label,.row,.hint,small,select,input,textarea){
+  min-width:0;max-width:100%;overflow-wrap:anywhere;
+}
+#bookingEditForm select{width:100%;text-overflow:ellipsis}
+#tab-edit-booking #bookingEditForm :is(.mini-btn,.btn),
+#tab-growth-studio #growthRejectReason,#tab-growth-studio :is(button,.btn,.mini-btn){
+  min-height:44px!important;min-width:44px;max-width:100%;height:auto;white-space:normal;
+  overflow-wrap:anywhere;justify-content:center;
+}

@@ -340,3 +340,13 @@ html[data-theme="dark"] footer .legal-footer-nav a,
 html[data-theme="dark"] footer .legal-footer-google a { color: #dec392; }
 html[data-theme="dark"] footer .legal-footer-nav a:focus-visible,
 html[data-theme="dark"] footer .legal-footer-google a:focus-visible { outline-color: #dec392; }
+
+.legal-main :is(p,li) a {
+  display: inline-flex;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  align-items: center;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}

@@ -73,7 +73,7 @@ html[data-theme="dark"] footer.kk-public-footer .legal-footer-google a { color: 
   background: var(--v6-paper,#fff);
   color: var(--v6-ink,#111827);
   box-shadow: 0 24px 70px rgba(0,0,0,.28);
-  font-family: "Noto Sans Thai","Kanit",system-ui,sans-serif;
+  font-family: "Plus Jakarta Sans","IBM Plex Sans Thai","Noto Sans Thai",system-ui,sans-serif;
   line-height: 1.6;
 }
 .kk-booking-agreement-kicker {
@@ -146,4 +146,22 @@ html[data-theme="dark"] .kk-booking-agreement-card a { color: #93c5fd; }
 }
 html[data-theme="dark"] .kk-booking-agreement-card a {
   color: #dec392;
+}
+
+#kk-booking-agreement-dialog {
+  font-family: "Plus Jakarta Sans","IBM Plex Sans Thai","Noto Sans Thai",system-ui,sans-serif;
+  overscroll-behavior: contain;
+  padding-bottom: max(22px, env(safe-area-inset-bottom, 0px));
+}
+#kk-booking-agreement-dialog .kk-booking-agreement-check a {
+  display: inline-flex;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  align-items: center;
+  vertical-align: middle;
+}
+#kk-booking-agreement-dialog :focus-visible {
+  outline-color: var(--aw-champagne, #7c5e2a);
+  outline-offset: 3px;
 }

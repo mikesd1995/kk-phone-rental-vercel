@@ -82,7 +82,7 @@ begin
   if v_found and v_row.blocked_until is not null then
     if v_row.blocked_until > v_now then
       v_remaining_sec := pg_catalog.ceil(extract(epoch from (v_row.blocked_until - v_now)))::integer;
-      return pg_catalog.least(v_max_retry_sec, pg_catalog.greatest(1, v_remaining_sec));
+      return least(v_max_retry_sec, greatest(1, v_remaining_sec));
     end if;
     -- Lockout expired: reset stale bucket cleanly.
     delete from public.kk_admin_pin_rate_buckets where bucket_key = p_key;

@@ -1044,14 +1044,15 @@ function kkRetireG2AssetsAndPackages_() {
 
 function kkFormulaWebPackageStatus_(rowNumber) {
   const r = rowNumber;
-  const templateExpr = `INDEX('03_Packages'!$A$5:$A,1+MOD(ROW()-5,MAX(1,COUNTA('03_Packages'!$A$5:$A))))`;
+  const templateExpr = kkWebPackageTemplateFormula_(r);
+  const pkgInactiveExpr = `IFERROR(VLOOKUP(${templateExpr},'03_Packages'!$A$5:$H,8,FALSE),FALSE)<>TRUE`;
   const activePhoneOnly = `SUMPRODUCT(N('00_Master_Booking'!$D$5:$D=B${r}),N(REGEXMATCH(LOWER('00_Master_Booking'!$C$5:$C),"^(pending|confirmed|prepared|picked_up)$")),N(LOWER('00_Master_Booking'!$I$5:$I)="phone_only"))`;
   const lockedById = `COUNTIFS('18_Event_Visibility_Locks'!$B$2:$B,B${r},'18_Event_Visibility_Locks'!$G$2:$G,"LOCKED")>0`;
   const lockedByIdentity = `COUNTIFS('18_Event_Visibility_Locks'!$C$2:$C,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,2,FALSE),""),'18_Event_Visibility_Locks'!$D$2:$D,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,3,FALSE),""),'18_Event_Visibility_Locks'!$E$2:$E,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,4,FALSE),""),'18_Event_Visibility_Locks'!$G$2:$G,"LOCKED")>0`;
   const historicalDifferentId = `COUNTIFS('18_Event_Visibility_Locks'!$C$2:$C,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,2,FALSE),""),'18_Event_Visibility_Locks'!$D$2:$D,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,3,FALSE),""),'18_Event_Visibility_Locks'!$E$2:$E,IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,4,FALSE),""),'18_Event_Visibility_Locks'!$B$2:$B,"<>"&B${r})>0`;
   const x300RetireYmd = (typeof kkX300RetireDay_ === 'function') ? kkX300RetireDay_() : 20270101;
   const retiredX300Pkg = `AND(D${r}="VIVO_X300_PRO",IFERROR(VALUE(MID(B${r},5,8)),0)>=${x300RetireYmd})`;
-  return `=ARRAY_CONSTRAIN(ARRAYFORMULA(IF(B${r}="","",IF(OR(${lockedById},${lockedByIdentity},${historicalDifferentId},${retiredX300Pkg},IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,9,FALSE),"")<>"OK",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,6,FALSE),"")<>"open",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,7,FALSE),FALSE)<>TRUE,INDEX('03_Packages'!$H$5:$H,1+MOD(ROW()-5,MAX(1,COUNTA('03_Packages'!$A$5:$A))))<>TRUE,COUNTIFS('04_Event_Overrides'!$A$5:$A,B${r},'04_Event_Overrides'!$B$5:$B,${templateExpr},'04_Event_Overrides'!$D$5:$D,FALSE)>0,AND(C${r}="lens_only",${activePhoneOnly}=0)),"hidden",IF(I${r}>0,"available","full")))),1,1)`;
+  return `=ARRAY_CONSTRAIN(ARRAYFORMULA(IF(B${r}="","",IF(OR(${lockedById},${lockedByIdentity},${historicalDifferentId},${retiredX300Pkg},IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,9,FALSE),"")<>"OK",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,6,FALSE),"")<>"open",IFERROR(VLOOKUP(B${r},'01_Events'!$A$5:$I,7,FALSE),FALSE)<>TRUE,${pkgInactiveExpr},COUNTIFS('04_Event_Overrides'!$A$5:$A,B${r},'04_Event_Overrides'!$B$5:$B,${templateExpr},'04_Event_Overrides'!$D$5:$D,FALSE)>0,AND(C${r}="lens_only",${activePhoneOnly}=0)),"hidden",IF(I${r}>0,"available","full")))),1,1)`;
 }
 
 function kkFormulaWebReadyAction_(rowNumber) {
@@ -1935,9 +1936,11 @@ function kkApiFail_(err) {
 
 function kkApiRequireKey_(payload) {
   const expected = String(PropertiesService.getScriptProperties().getProperty('KK_ADMIN_API_KEY') || '').trim();
-  const provided = String(payload.apiKey || '').trim();
+  const provided = String(payload && payload.apiKey || '').trim();
   if (!expected) throw new Error('Missing Script Property KK_ADMIN_API_KEY. In Google Sheet menu, run KK Admin > CRM: Generate Admin API Key.');
-  if (!provided || provided !== expected) throw new Error('Invalid admin API key');
+  let diff = expected.length ^ provided.length;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ (provided.charCodeAt(i) || 0);
+  if (!provided || diff !== 0) throw new Error('Invalid admin API key');
 }
 
 // Separate, read-only capability. The existing Admin key can create/update
@@ -2147,15 +2150,17 @@ function kkPrivateCoreCacheGetMany_(cacheKeys, boundId) {
         encoded += piece;
       }
       if (!complete) continue;
-      let raw = encoded;
-      if (item.meta.enc === 'gz64') {
-        if (typeof Utilities === 'undefined' || !Utilities || typeof Utilities.ungzip !== 'function' || typeof Utilities.base64Decode !== 'function' || typeof Utilities.newBlob !== 'function') continue;
-        raw = Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(encoded), 'application/x-gzip')).getDataAsString('UTF-8');
-      }
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.spreadsheet_id === boundId && Array.isArray(parsed.values)) {
-        out[item.key] = parsed;
-      }
+      try {
+        let raw = encoded;
+        if (item.meta.enc === 'gz64') {
+          if (typeof Utilities === 'undefined' || !Utilities || typeof Utilities.ungzip !== 'function' || typeof Utilities.base64Decode !== 'function' || typeof Utilities.newBlob !== 'function') continue;
+          raw = Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(encoded), 'application/x-gzip')).getDataAsString('UTF-8');
+        }
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.spreadsheet_id === boundId && Array.isArray(parsed.values)) {
+          out[item.key] = parsed;
+        }
+      } catch (_) { continue; }
     }
   } catch (_) {}
   return out;
@@ -2416,10 +2421,13 @@ function doPost(e) {
       case 'acceptLineBookingTerms': result = kkApiAcceptLineBookingTerms_(payload); break;
       case 'lineNativeConsentReadiness':
         result = kkApiLineNativeConsentReadiness_(payload);
-        if(testWriter)result.line_test_writer_version='KK_LINE_TEST_WRITER_V1';
+        if(testWriter)result.line_test_writer_version='KK_LINE_TEST_WRITER_V2';
         break;
       case 'decideLineBookingPending': result = kkApiDecideLineBookingPending_(payload); break;
-      case 'lineOwnerOutboxReadiness': result = kkApiLineOwnerOutboxReadiness_(payload); break;
+      case 'lineOwnerOutboxReadiness':
+        result = kkApiLineOwnerOutboxReadiness_(payload);
+        if(testWriter)result.line_test_writer_version='KK_LINE_TEST_WRITER_V2';
+        break;
       case 'claimLineBookingDecisionDelivery': result = kkApiClaimLineBookingDecisionDelivery_(payload); break;
       case 'settleLineBookingDecisionDelivery': result = kkApiSettleLineBookingDecisionDelivery_(payload); break;
       case 'lineInitialOutboxReadiness': result = kkApiLineInitialOutboxReadiness_(payload); break;
@@ -2569,12 +2577,12 @@ function kkApiWebReadyRows_() {
     event_date: kkApiDate_(r[2]),
     venue: r[3] || '',
     poster_image_url: r[4] || '',
-    phone_model_display: r[5] || '',
+    event_note: r[5] || '',
     available_phone_count: Number(r[6] || 0),
     available_lens_count: Number(r[7] || 0),
-    line_message_template: r[8] || '',
+    booking_status_for_web: r[8] || '',
     action_for_web: r[9] || '',
-    data_health: r[10] || ''
+    line_message_template: r[10] || ''
   }));
 }
 
@@ -3608,16 +3616,26 @@ function kkBookingHasPreCreatedDrive_(note) {
 }
 
 function kkBookingNoteWithDriveMeta_(note, meta) {
-  const base = String(note || '')
-    .replace(/\s*\[KK_DRIVE_(?:PRE|UP|CLEANED):[^\]\r\n]*\]\s*/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+  // Keep receipt fields byte-exact and separated. A Drive edit cannot mint
+  // consent by trimming malformed evidence or joining detached fields.
+  const drive = /\[KK_DRIVE_(?:PRE|UP|CLEANED):[^\]\r\n]*\]/g;
+  const segments = String(note || '').split(' | ').map(function(segment) {
+    if (/(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(segment)) return segment.replace(drive, ' ');
+    return segment.replace(drive, '').trim();
+  });
   const m = meta || {};
-  const parts = [base];
+  const parts = [];
   if (m.preCreated) parts.push('[KK_DRIVE_PRE:1]');
   if (m.uploadedAt && /^\d{4}-\d{2}-\d{2}$/.test(String(m.uploadedAt))) parts.push('[KK_DRIVE_UP:' + m.uploadedAt + ']');
   if (m.cleanedAt && /^\d{4}-\d{2}-\d{2}$/.test(String(m.cleanedAt))) parts.push('[KK_DRIVE_CLEANED:' + m.cleanedAt + ']');
-  return parts.filter(Boolean).join(' ');
+  const tags = parts.join(' ');
+  if (/(?:TERMS_ACK_BACKEND|TERMS_AT):/.test(segments[0])) {
+    if (tags) segments.unshift(tags);
+  } else {
+    segments[0] = [segments[0], tags].filter(Boolean).join(' ');
+  }
+  if (segments.length > 1 && !segments[0]) segments.shift();
+  return segments.join(' | ');
 }
 
 function kkBookingNoteForUpdate_(note, previous) {
@@ -4503,6 +4521,12 @@ function kkLineOwnerOutboxCanonical_(bookingId) {
   return {row: row,sh: sh,current: current,contact: contact,requestId: requestId};
 }
 function kkLineOwnerOutboxEnvelope_(bookingId,decision,canonical,record,replay) {
+  const state = record ? String(record.cells[3]) : 'MISSING';
+  const retry = record && record.cells[4];
+  const providerId = record && record.cells[5];
+  const settled = state === 'SENT' && typeof retry === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(retry) &&
+    typeof providerId === 'string' && /^\S{1,200}$/.test(providerId) && kkLineOwnerOutboxIsUser_(canonical.contact);
   const target=decision==='approve'?'confirmed':'cancelled';
   return {
     row_number:canonical.row,booking_id:bookingId,decision:decision,
@@ -4511,10 +4535,11 @@ function kkLineOwnerOutboxEnvelope_(bookingId,decision,canonical,record,replay) 
     lens_asset_id:String(canonical.current[10]||'').trim(),
     outbox_mode:KK_LINE_OWNER_OUTBOX_VERSION_,
     outbox_id:kkLineOwnerOutboxId_(bookingId),
-    outbox_state:record?String(record.cells[3]):'MISSING',
+    outbox_state:state === 'SENT' && !settled ? 'UNCERTAIN' : state,
+    ...(settled ? {retry_key:retry,provider_message_id:providerId} : {}),
     // Existing server versions must NEVER push without an outbox claim.
     idempotent_replay:true,
-    delivery_review_required: !record || !['READY','SENT'].includes(String(record.cells[3]))
+    delivery_review_required: state !== 'READY' && !settled
   };
 }
 // Cancellation is a booking state transition, not a refund or receipt edit.
@@ -4570,6 +4595,10 @@ function kkApiDecideLineBookingPendingDurable_(payload) {
       kkLineNativeConsentRequirePrivateCore_();
     const ledger=kkLineOwnerOutboxSheet_();
     const canonical=kkLineOwnerOutboxCanonical_(bookingId);
+    // The staging button signs both identifiers. Compare them under the same
+    // lock as the ledger and Booking, before any state transition.
+    if ((payload.line_test_sheet_id || payload.request_id !== undefined) &&
+        payload.request_id !== canonical.requestId) throw new Error('LINE_OWNER_REQUEST_MISMATCH');
     const status=String(canonical.current[2]||'').toLowerCase().trim();
     const target=decision==='approve'?'confirmed':'cancelled';
     const outboxId=kkLineOwnerOutboxId_(bookingId);
@@ -5201,9 +5230,8 @@ function kkApiUpdateBooking_(payload) {
       next[7] = current[7];
     }
     kkAssertCancellationSafety_(current,next,false);
-    if (typeof kkClearCancelledPreCreatedDrive_ === 'function') {
-      kkClearCancelledPreCreatedDrive_(current, next, nextStatus);
-    }
+    const cancelDrive = typeof kkClearCancelledPreCreatedDrive_ === 'function'
+      ? kkClearCancelledPreCreatedDrive_(current, next, nextStatus) : null;
     if (!String(next[4] || '').trim()) throw new Error('customer_name is required');
 
     const eventId = String(next[3] || '').trim();
@@ -5250,6 +5278,13 @@ function kkApiUpdateBooking_(payload) {
     if (String(persisted[13] || '').toLowerCase().trim() !== String(next[13] || '').toLowerCase().trim()) throw new Error('Booking payment readback failed: ' + bookingId);
     kkAssertCancellationReceiptReadback_(next,persisted);
     if (String(persisted[9] || '').trim() !== String(next[9] || '').trim() || String(persisted[10] || '').trim() !== String(next[10] || '').trim()) throw new Error('Booking asset readback failed: ' + bookingId);
+    const driveCleanup = cancelDrive ? cancelDrive(persisted) : '';
+    if (cancelDrive) {
+      const verified = sh.getRange(row, 1, 1, 20).getValues()[0];
+      if (verified[0] !== persisted[0] || verified[2] !== 'cancelled') throw new Error('CANCEL_DRIVE_READBACK_FAILED');
+      kkAssertCancellationReceiptReadback_(next, verified);
+      persisted[17] = verified[17];
+    }
 
     return {
       row_number: row,
@@ -5261,6 +5296,7 @@ function kkApiUpdateBooking_(payload) {
       return_status: persisted[15] || '',
       file_transfer_status: persisted[16] || '',
       drive_link: persisted[17] || '',
+      ...(driveCleanup ? {drive_cleanup_status:driveCleanup} : {}),
       damage_fee: Number(persisted[18] || 0) || 0
     };
   } finally {
@@ -5706,24 +5742,97 @@ function kkSyncBookingDriveMetaOnUpdate_(current, next, nextStatus) {
   }
 }
 
-function kkClearCancelledPreCreatedDrive_(current, next, nextStatus) {
-  if (nextStatus !== 'cancelled') return;
-  const hasPre = kkBookingHasPreCreatedDrive_(current[19]);
-  const hasUp = !!kkBookingDriveUploadedAtFromNote_(current[19]);
-  if (!hasPre || hasUp) return;
-  const prevLink = String(current[17] || '').trim();
-  next[17] = '';
-  next[19] = kkBookingNoteWithDriveMeta_(next[19], { preCreated: false, uploadedAt: '', cleanedAt: '' });
-  const rootId = kkCustomerDriveRootFolderId_();
-  const folderId = prevLink ? kkExtractDriveFolderId_(prevLink) : '';
-  if (rootId && folderId) {
-    try {
-      const folder = DriveApp.getFolderById(folderId);
-      if (kkIsDirectChildOfFolder_(folder, rootId) && !folder.getFiles().hasNext() && !folder.getFolders().hasNext()) {
-        folder.setTrashed(true);
-      }
-    } catch (_) {}
+// Called under the existing document lock. Read both indexes before making
+// a cleanup decision, including rows that are active or not cleanup candidates.
+function kkDriveBookingReferences_() {
+  const entries = [];
+  function collect(sheet, start, rows, cols, archive) {
+    rows.forEach(function(r, index) {
+      const link = String(r[cols.drive] || '').trim();
+      if (!link) return;
+      entries.push({sheet: sheet, num: start + index, cols: cols, archive: archive,
+        booking: r[cols.id], status: r[cols.status], event: r[cols.event], date: r[cols.date],
+        link: link, folderId: kkExtractDriveFolderId_(link), note: r[cols.note]});
+    });
   }
+  const master = kkSheet_(KK.bookings);
+  const lastMaster = master.getLastRow();
+  if (lastMaster >= 5) collect(master, 5, master.getRange(5, 1, lastMaster - 4, 20).getValues(),
+    {id:0, status:2, event:3, drive:17, note:19}, false);
+  if (kkSheetExists_(KK.bookingArchive)) {
+    const sh = kkSheet_(KK.bookingArchive);
+    const last = sh.getLastRow();
+    if (last > 1) {
+      const width = Math.min(sh.getLastColumn(), 40);
+      const headers = sh.getRange(1, 1, 1, width).getValues()[0].map(function(h) {
+        return String(h || '').trim().toLowerCase().replace(/[\s\-]+/g, '_');
+      });
+      function required(name) {
+        const index = headers.indexOf(name);
+        if (index < 0 || index !== headers.lastIndexOf(name)) throw new Error('DRIVE_ARCHIVE_HEADER_UNVERIFIED');
+        return index;
+      }
+      const cols = {id:required('booking_id'), status:required('booking_status'),
+        event:headers.indexOf('event_id'), date:headers.indexOf('event_date'), drive:required('drive_link'),
+        note:required(headers.includes('staff_note') ? 'staff_note' : 'booking_note')};
+      collect(sh, 2, sh.getRange(2, 1, last - 1, width).getValues(), cols, true);
+    }
+  }
+  return entries;
+}
+
+function kkClearCancelledPreCreatedDrive_(current, next, nextStatus) {
+  if (nextStatus !== 'cancelled' || !kkBookingHasPreCreatedDrive_(current[19]) ||
+      kkBookingDriveUploadedAtFromNote_(current[19])) return;
+  const link = String(current[17] || '').trim();
+  const rootId = kkCustomerDriveRootFolderId_();
+  const folderId = kkExtractDriveFolderId_(link);
+  if (!rootId || !folderId || folderId === rootId || !kkIsStrictDriveUrl_(link) ||
+      String(next[17] || '').trim() !== link) return;
+  const bookingId = String(current[0] || '').trim();
+  const references = () => kkDriveBookingReferences_().filter(r => r.folderId === folderId);
+  function safeFolder() {
+    const folder = DriveApp.getFolderById(folderId);
+    if (folder.getId() !== folderId || folder.isTrashed() || !kkIsDirectChildOfFolder_(folder, rootId) ||
+        folder.getFiles().hasNext() || folder.getFolders().hasNext()) return null;
+    return folder;
+  }
+  const refs = references();
+  if (!bookingId || refs.length !== 1 || refs[0].archive || refs[0].booking !== current[0] ||
+      refs[0].link !== link || refs[0].note !== current[19] || !safeFolder())
+    throw new Error('CANCEL_DRIVE_REVIEW_REQUIRED');
+  // Keep both the link and PRE marker in the canonical cancellation. A
+  // provider failure or a new file must leave enough information to reconcile.
+  return function(persisted) {
+    if (!persisted || String(persisted[0] || '').trim() !== bookingId ||
+        persisted[2] !== 'cancelled' || String(persisted[17] || '').trim() !== link ||
+        persisted[19] !== next[19] || !kkBookingHasPreCreatedDrive_(persisted[19]))
+      throw new Error('CANCEL_DRIVE_READBACK_FAILED');
+    function uniqueCancellation() {
+      const all = references(), ref = all[0];
+      return all.length === 1 && !ref.archive && ref.num === refs[0].num &&
+        ref.booking === persisted[0] && ref.status === 'cancelled' && ref.event === persisted[3] &&
+        ref.link === link && ref.note === persisted[19] && kkCustomerDriveRootFolderId_() === rootId;
+    }
+    try {
+      const folder = safeFolder();
+      if (!folder || !uniqueCancellation() || folder.getFiles().hasNext() || folder.getFolders().hasNext() ||
+          folder.isTrashed() || !kkIsDirectChildOfFolder_(folder, rootId)) return 'REVIEW_REQUIRED';
+      folder.setTrashed(true);
+      if (!DriveApp.getFolderById(folderId).isTrashed() || !uniqueCancellation()) return 'REVIEW_REQUIRED';
+      const range = refs[0].sheet.getRange(refs[0].num, 18, 1, 3);
+      const before = range.getValues()[0];
+      if (before.some((v, i) => v !== persisted[17+i])) return 'REVIEW_REQUIRED';
+      const cleaned = ['', before[1], kkBookingNoteWithDriveMeta_(before[2], {preCreated:false})];
+      range.setValues([cleaned]);
+      SpreadsheetApp.flush();
+      const after = range.getValues()[0];
+      return cleaned.every((v, i) => v === after[i]) ? 'TRASHED' : 'REVIEW_REQUIRED';
+    } catch (_) {
+      // The cancellation was committed. Do not retry the booking mutation.
+      return 'REVIEW_REQUIRED';
+    }
+  };
 }
 
 function kkCreateCustomerDriveFolder_(bookingId, customerName, eventName) {
@@ -5841,28 +5950,25 @@ function kkApiCreateBookingDriveFolder_(payload) {
 function kkDriveFolderLatestFileDate_(folder) {
   let latest = null;
   let scanned = 0;
-  function walk(dir, depth) {
-    if (!dir || depth > 2 || scanned >= 200) return;
-    try {
-      const folderUpdated = dir.getLastUpdated();
-      if (folderUpdated && (!latest || folderUpdated.getTime() > latest.getTime())) latest = folderUpdated;
-      const files = dir.getFiles();
-      while (files.hasNext() && scanned < 200) {
-        const f = files.next();
-        scanned++;
-        const updated = f.getLastUpdated();
-        if (updated && (!latest || updated.getTime() > latest.getTime())) latest = updated;
-      }
-      if (depth < 2 && typeof dir.getFolders === 'function') {
-        const subs = dir.getFolders();
-        while (subs.hasNext() && scanned < 200) {
-          scanned++;
-          walk(subs.next(), depth + 1);
-        }
-      }
-    } catch (_) {}
+  function observe(item) {
+    const stamp = item.getLastUpdated();
+    if (!stamp || !Number.isFinite(stamp.getTime())) throw new Error('DRIVE_DATE_UNKNOWN');
+    if (!latest || stamp.getTime() > latest.getTime()) latest = stamp;
   }
-  walk(folder, 0);
+  function walk(dir, depth) {
+    observe(dir);
+    const files = dir.getFiles();
+    while (files.hasNext()) {
+      if (++scanned > 200) throw new Error('DRIVE_SCAN_LIMIT');
+      observe(files.next());
+    }
+    const subs = dir.getFolders();
+    while (subs.hasNext()) {
+      if (depth >= 2 || ++scanned > 200) throw new Error('DRIVE_SCAN_LIMIT');
+      walk(subs.next(), depth + 1);
+    }
+  }
+  try { walk(folder, 0); } catch (_) { return null; }
   return latest;
 }
 
@@ -5885,11 +5991,17 @@ function kkCleanupExpiredCustomerDriveFolders_(options) {
     const todayIso = kkApiDate_(now);
     const todayDate = kkDateObj_(todayIso);
 
-    const eventDateById = {};
-    const eventRows = kkGetValues_(KK.events, 5, 1, 9);
-    eventRows.forEach(function(r) {
-      if (r[0] && r[2]) eventDateById[String(r[0]).trim()] = r[2];
-    });
+    function readEventDates() {
+      const byId = new Map();
+      kkGetValues_(KK.events, 5, 1, 9).forEach(function(r) {
+        if (!r[0]) return;
+        const key = String(r[0]).trim();
+        // Conflicting dates must never select the older retention boundary.
+        byId.set(key, byId.has(key) ? null : r[2]);
+      });
+      return byId;
+    }
+    const eventDateById = readEventDates();
 
     const scanned = [];
     let eligibleCount = 0;
@@ -5898,15 +6010,21 @@ function kkCleanupExpiredCustomerDriveFolders_(options) {
     let alreadyTrashedCount = 0;
     let errorsCount = 0;
 
-    const processRow = function(sheetObj, rowNum, bookingId, status, eventId, eventDateRaw, driveLink, noteColIndex, noteVal, isArchive) {
+    const refs = kkDriveBookingReferences_();
+    const counts = new Map();
+    refs.forEach(r => counts.set(r.folderId, (counts.get(r.folderId) || 0) + 1));
+    const processRow = function(ref) {
+      const {sheet:sheetObj, num:rowNum, booking:bookingId, status, event:eventId,
+        date:eventDateRaw, link:driveLink, note:noteVal, archive:isArchive, cols} = ref;
+      const noteColIndex = cols.note + 1;
       const link = String(driveLink || '').trim();
       if (!link || !kkIsStrictDriveUrl_(link)) return;
       if (kkBookingDriveCleanedAtFromNote_(noteVal)) return;
       const folderId = kkExtractDriveFolderId_(link);
-      if (!folderId) return;
+      if (!folderId || folderId === rootId || !String(bookingId || '').trim() || counts.get(folderId) !== 1) return;
 
       const st = String(status || '').toLowerCase().trim();
-      const isUploadedOrClosed = isArchive || ['uploaded', 'completed'].includes(st);
+      const isUploadedOrClosed = ['uploaded', 'completed'].includes(st);
       const isCancelledPreCreated = ['cancelled', 'no_show'].includes(st) && kkBookingHasPreCreatedDrive_(noteVal);
       if (!isUploadedOrClosed && !isCancelledPreCreated) return;
 
@@ -5928,33 +6046,25 @@ function kkCleanupExpiredCustomerDriveFolders_(options) {
       }
 
       const uploadedTag = kkBookingDriveUploadedAtFromNote_(noteVal);
-      let basisDate = null;
-      let basisSource = '';
-      if (uploadedTag) {
+      // An old upload tag must never mask a newer file. An incomplete
+      // traversal is unknown, even when an older date is available.
+      const driveLatest = kkDriveFolderLatestFileDate_(folder);
+      if (!driveLatest) { errorsCount++; return; }
+      let basisDate = driveLatest;
+      let basisSource = 'drive_last_updated';
+      function useLater(value, source) {
+        if (!value) return true;
         try {
-          basisDate = kkDateObj_(uploadedTag);
-          basisSource = 'drive_uploaded_at';
-        } catch (_) {}
+          const date = kkDateObj_(value);
+          if (!date || !Number.isFinite(date.getTime())) return false;
+          if (date.getTime() >= basisDate.getTime()) { basisDate = date; basisSource = source; }
+          return true;
+        } catch (_) { return false; }
       }
-      if (!basisDate) {
-        const evRaw = eventDateRaw || eventDateById[String(eventId || '').trim()] || '';
-        let evDate = null;
-        if (evRaw) {
-          try { evDate = kkDateObj_(evRaw); } catch (_) {}
-        }
-        const driveLatest = kkDriveFolderLatestFileDate_(folder);
-        if (evDate && driveLatest) {
-          basisDate = driveLatest.getTime() >= evDate.getTime() ? driveLatest : evDate;
-          basisSource = driveLatest.getTime() >= evDate.getTime() ? 'drive_last_updated' : 'event_date';
-        } else if (driveLatest) {
-          basisDate = driveLatest;
-          basisSource = 'drive_last_updated';
-        } else if (evDate) {
-          basisDate = evDate;
-          basisSource = 'event_date';
-        }
-      }
-      if (!basisDate) return;
+      const eventKey = String(eventId || '').trim();
+      const scheduled = eventDateById.get(eventKey);
+      if (scheduled === null || !useLater(eventDateRaw, 'event_date') ||
+          !useLater(scheduled, 'event_date') || !useLater(uploadedTag, 'drive_uploaded_at')) { errorsCount++; return; }
       const basisIso = kkApiDate_(basisDate);
       const basisDayDate = kkDateObj_(basisIso);
       const ageDays = Math.floor((todayDate.getTime() - basisDayDate.getTime()) / 86400000);
@@ -5973,65 +6083,57 @@ function kkCleanupExpiredCustomerDriveFolders_(options) {
       };
 
       if (!dryRun) {
-        folder.setTrashed(true);
+        const same = (a,b) => a === b || (a && b && typeof a.getTime === 'function' &&
+          typeof b.getTime === 'function' && a.getTime() === b.getTime());
+        function unchanged() {
+          const fresh = kkDriveBookingReferences_().filter(r => r.folderId === folderId);
+          const current = fresh[0];
+          if (fresh.length !== 1 || current.num !== rowNum || current.archive !== isArchive ||
+              current.booking !== bookingId || current.status !== status || current.event !== eventId ||
+              !same(current.date,eventDateRaw) || current.link !== link || current.note !== noteVal ||
+              JSON.stringify(current.cols) !== JSON.stringify(cols)) return false;
+          const updated = readEventDates();
+          return eventDateById.has(eventKey) === updated.has(eventKey) &&
+            same(scheduled,updated.get(eventKey)) && kkCustomerDriveRootFolderId_() === rootId &&
+            PropertiesService.getScriptProperties().getProperty('KK_DRIVE_RETENTION_DAYS') === envRaw;
+        }
+        // Traversing Drive may be slow. Re-read both reference indexes and
+        // the date inputs after the traversal and again before writing a tag.
+        const finalDate = kkDriveFolderLatestFileDate_(folder);
+        if (!finalDate || finalDate.getTime() !== driveLatest.getTime() ||
+            folder.getId() !== folderId || !kkIsDirectChildOfFolder_(folder, rootId) ||
+            folder.isTrashed() || !unchanged()) { errorsCount++; return; }
+        // DocumentLock fences cooperating sheet writers, but not file uploads or moves.
+        // Acquire a fresh handle after the sheet reads, then check Drive last.
+        let target;
+        try {
+          target = DriveApp.getFolderById(folderId);
+          if (target.getId() !== folderId || target.isTrashed() || !kkIsDirectChildOfFolder_(target,rootId)) {
+            errorsCount++; return;
+          }
+          const latest = kkDriveFolderLatestFileDate_(target);
+          if (!latest || latest.getTime() !== driveLatest.getTime() ||
+              !kkIsDirectChildOfFolder_(target,rootId) || target.isTrashed()) { errorsCount++; return; }
+        } catch (_) { errorsCount++; return; }
+        target.setTrashed(true);
+        const trashed = DriveApp.getFolderById(folderId);
+        if (trashed.getId() !== folderId || !trashed.isTrashed() || !unchanged()) throw new Error('DRIVE_TRASH_READBACK_FAILED');
         const updatedNote = kkBookingNoteWithDriveMeta_(noteVal, {
           preCreated: false,
           uploadedAt: uploadedTag,
           cleanedAt: todayIso
         });
-        sheetObj.getRange(rowNum, noteColIndex).setValue(updatedNote);
+        const cell = sheetObj.getRange(rowNum, noteColIndex);
+        cell.setValue(updatedNote);
+        SpreadsheetApp.flush();
+        if (cell.getValues()[0][0] !== updatedNote) throw new Error('DRIVE_NOTE_READBACK_FAILED');
         item.trashed = true;
         trashedCount++;
       }
       if (scanned.length < 100) scanned.push(item);
     };
 
-    // 1. Scan active 00_Master_Booking (columns A:T -> booking_id=0, status=2, event_id=3, drive_link=17, note=19)
-    const masterSh = kkSheet_(KK.bookings);
-    const masterRows = kkGetValues_(KK.bookings, 5, 1, 20);
-    masterRows.forEach(function(r, i) {
-      if (!r[0] && !r[17]) return;
-      processRow(masterSh, i + 5, r[0], r[2], r[3], '', r[17], 20, r[19], false);
-    });
-
-    // 2. Scan 12_Booking_Archive with strict row-1 header verification (fail-closed if columns shifted)
-    if (kkSheetExists_(KK.bookingArchive)) {
-      const archiveSh = kkSheet_(KK.bookingArchive);
-      const lastArchiveRow = archiveSh.getLastRow();
-      const lastArchiveCol = typeof archiveSh.getLastColumn === 'function' ? archiveSh.getLastColumn() : 26;
-      if (lastArchiveRow >= 2 && lastArchiveCol >= 20) {
-        const width = Math.min(lastArchiveCol, 40);
-        const headerRow = archiveSh.getRange(1, 1, 1, width).getValues()[0].map(function(h) {
-          return String(h || '').trim().toLowerCase().replace(/[\s\-]+/g, '_');
-        });
-        const idxBk = headerRow.indexOf('booking_id');
-        const idxSt = headerRow.indexOf('booking_status');
-        const idxEv = headerRow.indexOf('event_id');
-        const idxEvDate = headerRow.indexOf('event_date');
-        const idxDrive = headerRow.indexOf('drive_link');
-        const idxNote = headerRow.indexOf('staff_note') >= 0 ? headerRow.indexOf('staff_note') : headerRow.indexOf('booking_note');
-        if (idxBk >= 0 && idxDrive >= 0 && idxNote >= 0) {
-          const archiveRows = archiveSh.getRange(2, 1, lastArchiveRow - 1, width).getValues();
-          archiveRows.forEach(function(r, i) {
-            if (!r[idxBk] && !r[idxDrive]) return;
-            processRow(
-              archiveSh,
-              i + 2,
-              r[idxBk],
-              idxSt >= 0 ? r[idxSt] : 'completed',
-              idxEv >= 0 ? r[idxEv] : '',
-              idxEvDate >= 0 ? r[idxEvDate] : '',
-              r[idxDrive],
-              idxNote + 1,
-              r[idxNote],
-              true
-            );
-          });
-        }
-      }
-    }
-
-    if (!dryRun && trashedCount > 0) SpreadsheetApp.flush();
+    refs.forEach(processRow);
 
     return {
       dry_run: dryRun,

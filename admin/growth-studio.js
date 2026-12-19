@@ -85,21 +85,16 @@ function hasUnsavedEditorChanges(item){
 }
 
 function estimateXWeightedLength(input){
-  const withTco = String(input || '').replace(/https?:\/\/\S+/gi, 'x'.repeat(23));
+  // Keep the editor and the server on the same conservative weighted estimate.
+  const normalized = String(input || '').normalize('NFC')
+    .replace(/https?:\/\/\S+/gi, 'x'.repeat(23))
+    .replace(/(?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|(?:\p{Emoji_Presentation}\uFE0F?|\p{Extended_Pictographic}\uFE0F)\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)/gu, '🟢');
   let total = 0;
-  for (const ch of withTco) {
-    const cp = ch.codePointAt(0) || 0;
-    if (
-      cp >= 0x1F000 ||
-      (cp >= 0x2600 && cp <= 0x27BF) ||
-      (cp >= 0x2E80 && cp <= 0x9FFF) ||
-      (cp >= 0xAC00 && cp <= 0xD7AF) ||
-      (cp >= 0xF900 && cp <= 0xFAFF)
-    ) {
-      total += 2;
-    } else if (cp !== 0xFE0F && cp !== 0x200D) {
-      total += 1;
-    }
+  for (const ch of normalized) {
+    const cp = ch.codePointAt(0);
+    const single = cp <= 0x10FF || (cp >= 0x2000 && cp <= 0x200D) ||
+      (cp >= 0x2010 && cp <= 0x201F) || (cp >= 0x2032 && cp <= 0x2037);
+    total += single ? 1 : 2;
   }
   return total;
 }
@@ -326,6 +321,14 @@ function renderQueueList(){
   }).join('');
 }
 
+function scheduleBlocker(item){
+  if (state.busy || !item?.can_schedule || state.status?.paused) return 'รายการนี้ยังตั้งเวลาไม่ได้';
+  if (hasUnsavedEditorChanges(item)) return 'บันทึกการแก้ไขก่อนตั้งเวลาโพสต์';
+  const caption = $('#growthCaptionInput')?.value.trim() || '';
+  if (!caption || estimateXWeightedLength(caption) > limitForItem(item)) return 'ตรวจความยาวแคปชันก่อนตั้งเวลา';
+  return '';
+}
+
 function updateCharCounter(){
   const box = $('#growthCaptionInput');
   const counter = $('#growthCharCounter');
@@ -334,6 +337,13 @@ function updateCharCounter(){
   const item = selectedItem();
   if (!box || !counter) return;
 
+  const reason = scheduleBlocker(item);
+  for (const button of [$('#growthSchedulePrimeBtn'), $('#growthScheduleCustomBtn')]) {
+    if (button) {
+      button.disabled = Boolean(reason);
+      button.title = reason;
+    }
+  }
   const limit = limitForItem(item);
   const weighted = estimateXWeightedLength(box.value);
   const over = weighted > limit;
@@ -451,18 +461,19 @@ function renderEditor(){
   const editTpl = $('#growthEditTemplate');
   const regenBtn = $('#growthRegenBtn');
   const captionBox = $('#growthCaptionInput');
-  if (editLang) { editLang.value = item.lang || 'th'; editLang.disabled = state.busy || !item.can_edit; }
-  if (editTpl) { editTpl.value = item.template_style || 'canva'; editTpl.disabled = state.busy || !item.can_edit; }
+  const pending = state.savingDraft;
+  const draft = pending && pending.id === item.id ? pending : item;
+  if (editLang) { editLang.value = draft.lang || 'th'; editLang.disabled = state.busy || !item.can_edit; }
+  if (editTpl) { editTpl.value = draft.template_style || 'canva'; editTpl.disabled = state.busy || !item.can_edit; }
   if (regenBtn) regenBtn.disabled = state.busy || !item.can_edit;
   if (captionBox) {
-    captionBox.value = item.caption_text || '';
+    captionBox.value = draft.caption_text || '';
     captionBox.disabled = state.busy || !item.can_edit;
   }
 
   const schedBox = $('#growthScheduleBox');
   const schedInput = $('#growthScheduleInput');
   const schedPrimeBtn = $('#growthSchedulePrimeBtn');
-  const schedCustomBtn = $('#growthScheduleCustomBtn');
   if (schedBox) schedBox.hidden = item.kind !== 'promo_x';
   if (schedInput) {
     const defaultIso = item.scheduled_for || (state.nextPrimeSlot && state.nextPrimeSlot.iso) || '';
@@ -470,11 +481,10 @@ function renderEditor(){
     schedInput.disabled = state.busy || paused || !item.can_schedule;
   }
   if (schedPrimeBtn) {
-    const label = state.nextPrimeSlot && state.nextPrimeSlot.label ? ` (${state.nextPrimeSlot.label})` : '';
+    const slotLabel = state.nextPrimeSlot && (state.nextPrimeSlot.label_th || state.nextPrimeSlot.label);
+    const label = slotLabel ? ` (${slotLabel})` : '';
     schedPrimeBtn.textContent = `ตั้งเวลาทองถัดไป${label}`;
-    schedPrimeBtn.disabled = state.busy || paused || !item.can_schedule;
   }
-  if (schedCustomBtn) schedCustomBtn.disabled = state.busy || paused || !item.can_schedule;
 
   const rejectBtn = $('#growthRejectBtn');
   const rejectReason = $('#growthRejectReason');
@@ -627,6 +637,7 @@ async function handleCreateDraft(){
 }
 
 async function handleSaveCaption({ regenerate = false } = {}){
+  if (state.busy) return;
   const item = selectedItem();
   if (!item) return;
   const captionText = $('#growthCaptionInput')?.value || '';
@@ -641,6 +652,7 @@ async function handleSaveCaption({ regenerate = false } = {}){
   }
 
   state.busy = true;
+  state.savingDraft = { id: item.id, lang, template_style: templateStyle, caption_text: captionText };
   setFeedback(regenerate ? 'กำลังร่างแคปชันแบบใหม่...' : 'กำลังบันทึกแคปชัน...', '');
   renderAll();
   try {
@@ -648,20 +660,26 @@ async function handleSaveCaption({ regenerate = false } = {}){
     if (!regenerate) payload.caption_text = captionText;
     const res = await api('studioUpdateDraft', payload);
     upsertLocalItem(res.item);
+    state.savingDraft = null;
     state.previewBust = Date.now();
     setFeedback(regenerate ? 'ร่างแคปชันใหม่เรียบร้อย (ยังรออนุมัติ)' : 'บันทึกแคปชันเรียบร้อย', 'ok');
   } catch (err) {
     setFeedback(err.message, err.status === 409 ? 'warn' : 'bad');
-    if (err.status === 409) { state.busy = false; loadBootstrap({ silent: true }); return; }
+    if (err.status === 409) {
+      // Refresh the review revision, keeping the rejected draft visible for a manual decision.
+      state.busy = false;
+      await loadBootstrap({ silent: true });
+    }
   } finally {
     state.busy = false;
-    renderAll();
+    try { renderAll(); } finally { state.savingDraft = null; }
   }
 }
 
 async function handleSchedule({ usePrime = false } = {}){
   const item = selectedItem();
-  if (!item) return;
+  const blocked = scheduleBlocker(item);
+  if (blocked) { setFeedback(blocked, 'warn'); return; }
   let scheduledFor = '';
   if (!usePrime) {
     const raw = ($('#growthScheduleInput')?.value || '').trim();
@@ -692,7 +710,7 @@ async function handleSchedule({ usePrime = false } = {}){
 function openApproveDialog(){
   const item = selectedItem();
   const dlg = $('#growthApproveDialog');
-  if (!item || !dlg) return;
+  if (!item || !dlg || state.busy || state.status?.paused || !item.can_approve_publish) return;
   if (hasUnsavedEditorChanges(item)) {
     setFeedback('กรุณากดบันทึกแคปชัน ภาษา หรือเทมเพลตที่แก้ไขก่อนเปิดหน้าต่างอนุมัติโพสต์', 'warn');
     return;
@@ -707,11 +725,13 @@ function openApproveDialog(){
   $('#growthDialogEventName').textContent = `${item.event_name} (${item.event_date_display || item.event_date || '—'})`;
   $('#growthDialogMeta').textContent = `ภาษา: ${String(item.lang || 'th').toUpperCase()} · เทมเพลต: ${item.template_style || 'canva'} · ความยาว: ${w}/${limit} weighted chars`;
   $('#growthDialogCaption').textContent = caption;
+  state.approvalReview = { id: item.id, revision: item.review_revision };
   if (typeof dlg.showModal === 'function') dlg.showModal();
   else dlg.setAttribute('open', 'open');
 }
 
 function closeApproveDialog(){
+  state.approvalReview = null;
   const dlg = $('#growthApproveDialog');
   if (!dlg) return;
   if (typeof dlg.close === 'function' && dlg.open) dlg.close();
@@ -720,8 +740,13 @@ function closeApproveDialog(){
 
 async function confirmApprovePublish(){
   const item = selectedItem();
+  const review = state.approvalReview;
   closeApproveDialog();
-  if (!item) return;
+  if (!item || state.busy || state.status?.paused || !item.can_approve_publish || hasUnsavedEditorChanges(item) ||
+      !review || review.id !== item.id || review.revision !== item.review_revision) {
+    setFeedback('กรุณาตรวจร่างล่าสุดแล้วกดอนุมัติอีกครั้ง', 'warn');
+    return;
+  }
   state.busy = true;
   setFeedback('กำลังตรวจสต็อก/ราคาหน้าเว็บสด เรนเดอร์การ์ด 1080×1350 และโพสต์ลง X...', '');
   renderAll();
@@ -881,6 +906,7 @@ function bind(){
   $('#growthRejectBtn')?.addEventListener('click', handleReject);
   $('#growthRetryBtn')?.addEventListener('click', handleRetry);
 
+  $('#growthApproveDialog')?.addEventListener('cancel', closeApproveDialog);
   $('#growthApproveCancel')?.addEventListener('click', closeApproveDialog);
   $('#growthApproveCancelBottom')?.addEventListener('click', closeApproveDialog);
   $('#growthApproveConfirmBtn')?.addEventListener('click', confirmApprovePublish);

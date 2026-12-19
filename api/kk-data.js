@@ -112,7 +112,7 @@ function looksInternalPublicText(value) {
 }
 
 function sanitizePublicTextValue(value) {
-  const text = String(value == null ? '' : value).replace(/\[INQUIRY_ONLY\]/ig, '').trim();
+  const text = String(value == null ? '' : value).replace(/\[INQUIRY_ONLY\]|\bINQUIRY_ONLY\b/ig, '').trim();
   // Prevent contact details accidentally copied into owner-facing notes/templates
   // from becoming public via the derived feeds. Never copy the raw value to logs.
   const contact=/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\+66|0)[\s().-]?[689](?:[\s().-]?\d){8}\b/i;
@@ -135,6 +135,16 @@ function applyFleetSunsetToPackageRow(row, colIndex) {
   if (colIndex.availableIndex >= 0) row[colIndex.availableIndex] = '0';
   if (colIndex.rawAvailableIndex >= 0) row[colIndex.rawAvailableIndex] = '0';
   return true;
+}
+
+// Preserve the booking restriction before removing internal notes. The browser
+// recognizes "inquiry", while the LINE resolver accepts only available/open.
+function projectPackageControls(row, cols, textIndexes) {
+  applyFleetSunsetToPackageRow(row, cols);
+  if (!textIndexes.some(i => /\bINQUIRY_ONLY\b/i.test(String(row[i] || '')))) return;
+  row[cols.priceIndex] = '';
+  const status = String(row[cols.statusIndex] || '').trim().toLowerCase();
+  if (status === 'available' || status === 'open') row[cols.statusIndex] = 'inquiry';
 }
 
 function sanitizePublicCsv(sheet, text) {
@@ -182,13 +192,14 @@ function sanitizePublicCsv(sheet, text) {
     modelDisplayIndex: idx('model_display'),
     statusIndex: idx('package_status'),
     availableIndex: idx('available_count'),
-    rawAvailableIndex: idx('raw_available_count')
+    rawAvailableIndex: idx('raw_available_count'),
+    priceIndex: idx('price')
   } : null;
 
   let redacted = 0;
   const cleaned = kept.map(row => {
     const next = row.slice();
-    if (pkgSunsetCols) applyFleetSunsetToPackageRow(next, pkgSunsetCols);
+    if (pkgSunsetCols) projectPackageControls(next, pkgSunsetCols, publicTextIndexes);
     for (const i of publicTextIndexes) {
       const before = String(next[i] == null ? '' : next[i]);
       const after = sanitizePublicTextValue(before);
@@ -286,7 +297,8 @@ function projectPublicFeedSinglePass(sheet, rawText, options = {}) {
     modelDisplayIndex: idx('model_display'),
     statusIndex,
     availableIndex,
-    rawAvailableIndex
+    rawAvailableIndex,
+    priceIndex
   } : null;
   const today = options.showPast ? '' : bangkokTodayISO(options.now);
 
@@ -326,7 +338,7 @@ function projectPublicFeedSinglePass(sheet, rawText, options = {}) {
       }
     }
     const next = row.slice();
-    if (pkgSunsetCols) applyFleetSunsetToPackageRow(next, pkgSunsetCols);
+    if (pkgSunsetCols) projectPackageControls(next, pkgSunsetCols, publicTextIndexes);
     for (let k = 0; k < publicTextIndexes.length; k++) {
       const col = publicTextIndexes[k];
       const before = String(next[col] == null ? '' : next[col]);
@@ -370,11 +382,21 @@ function compactStorefrontFeed(sheet, text) {
     }
     kept.reverse();
   } else if (sheet === '09_Web_Packages') {
-    // The browser filters hidden rows before package deduplication, but
-    // needs evidence that an all-hidden event has a package sheet.
-    const visible = new Set(body.filter(row => action(row) !== 'hidden').map(eventId));
+    // Apply the last visibility decision before dropping hidden markers.
+    // Keep visible duplicates for canonical disambiguation. If no package
+    // remains, send one marker so legacy fallback pricing cannot reappear.
+    const pkgIndex = header.indexOf('package_id');
+    const packageId = row => String(row[pkgIndex] || '').trim();
+    const hidden = new Set();
+    for (const row of body) {
+      const id = packageId(row);
+      if (action(row) === 'hidden') hidden.add(id);
+      else hidden.delete(id);
+    }
+    const eligible = body.filter(row => action(row) === 'hidden' || !hidden.has(packageId(row)));
+    const visible = new Set(eligible.filter(row => action(row) !== 'hidden').map(eventId));
     const seen = new Set();
-    kept = body.filter(row => {
+    kept = eligible.filter(row => {
       if (action(row) !== 'hidden') return true;
       const id = eventId(row);
       if (visible.has(id) || seen.has(id)) return false;
@@ -458,19 +480,26 @@ function renderEventSharePage(eventId, text, lang) {
     header.forEach((key, index) => { out[key] = row[index] == null ? '' : row[index]; });
     return out;
   });
-  const event = objects.find(row =>
-    String(row.event_id || '').trim() === eventId &&
-    String(row.action_for_web || '').trim().toLowerCase() !== 'hide'
-  ) || null;
+  // Match the compact feed. A later hidden row supersedes an earlier listing.
+  const latest = objects.findLast(row => String(row.event_id || '').trim() === eventId);
+  const event = latest && ['show','show_full'].includes(String(latest.action_for_web || '').trim().toLowerCase())
+    ? latest : null;
   const site = getSiteOrigin();
   const target = site + '/?event=' + encodeURIComponent(eventId) + (isEn ? '&lang=en' : '');
   const shareUrl = site + '/event/' + encodeURIComponent(eventId) + (isEn ? '?lang=en' : '');
   const eventName = event && String(event.event_name || '').trim() ? String(event.event_name).trim() : 'KK Phone Rental';
   const title = event && event.event_name ? event.event_name + ' | KK Phone Rental' : 'KK Phone Rental';
+  const availPhones = Number(String(event?.available_phone_count || '').replace(/,/g, ''));
+  const isOpen = Number.isSafeInteger(availPhones) && availPhones > 0 &&
+    String(event?.action_for_web || '').trim().toLowerCase() === 'show' &&
+    ['เปิดจอง', 'open'].includes(String(event?.booking_status_for_web || '').trim().toLowerCase());
+  const shareAction = !event ? (isEn ? 'View schedule →' : 'ดูตารางงาน →')
+    : isOpen ? (isEn ? 'View packages & book →' : 'เปิดดูแพ็กเกจและจองเลย →')
+      : (isEn ? 'View waitlist →' : 'ดูวิธีรอคิวหลุด →');
   const desc = event
     ? (isEn
-      ? [event.event_name, event.event_date_text ? 'Date: ' + event.event_date_text : '', event.venue ? 'Venue: ' + event.venue : '', 'Check live availability and book via LINE OA with KK Phone Rental'].filter(Boolean).join(' · ').slice(0, 280)
-      : [event.event_name, event.event_date_text ? 'วันที่ ' + event.event_date_text : '', event.venue ? 'ที่ ' + event.venue : '', 'ดูรายละเอียดและจองผ่าน LINE OA กับ KK Phone Rental'].filter(Boolean).join(' · ').slice(0, 280))
+      ? [event.event_name, event.event_date_text ? 'Date: ' + event.event_date_text : '', event.venue ? 'Venue: ' + event.venue : '', isOpen ? 'Check live availability and book via LINE OA with KK Phone Rental' : 'Join the waitlist via LINE OA'].filter(Boolean).join(' · ').slice(0, 280)
+      : [event.event_name, event.event_date_text ? 'วันที่ ' + event.event_date_text : '', event.venue ? 'ที่ ' + event.venue : '', isOpen ? 'ดูรายละเอียดและจองผ่าน LINE OA กับ KK Phone Rental' : 'ลงชื่อรอคิวหลุดผ่าน LINE OA'].filter(Boolean).join(' · ').slice(0, 280))
     : (isEn
       ? 'Phone & telephoto lens rental for concerts and fan meets in Thailand. Check live slots and book via LINE OA.'
       : 'เช่ามือถือสำหรับคอนเสิร์ต แฟนมีท และอีเวนต์ ดูคิวว่างและจองผ่าน LINE OA');
@@ -483,8 +512,7 @@ function renderEventSharePage(eventId, text, lang) {
     } catch (_) {}
   }
   const image = safePoster || (site + '/assets/kk-brand-hero-final-20260920.png');
-  const availPhones = Number(event && event.available_phone_count) || 0;
-  const isOpen = availPhones > 0;
+
   const statusLabel = event
     ? (isOpen
       ? (isEn ? `${availPhones} phone${availPhones === 1 ? '' : 's'} available` : `ว่าง ${availPhones} เครื่อง`)
@@ -542,8 +570,8 @@ function renderEventSharePage(eventId, text, lang) {
     (venueText ? '<p class="ev-meta">📍 ' + escapeHtml(venueText) + '</p>' : '') +
     '<div class="ev-pills"><span class="ev-pill">' + (isEn ? 'Zero deposit' : 'ไม่เก็บมัดจำล่วงหน้า') + '</span>' +
     '<span class="ev-pill">' + (isEn ? 'Venue pickup & return' : 'รับ–คืนหน้างาน') + '</span></div></div></section>' +
-    '<div class="ev-actions"><a class="ev-cta" href="' + escapeHtml(target) + '">' + (isEn ? 'View packages &amp; book →' : 'เปิดดูแพ็กเกจและจองเลย →') + '</a>' +
-    '<p class="ev-note">' + (isEn ? 'Opening live event packages on KK Phone Rental…' : 'กำลังเปิดหน้ารายละเอียดงานและคิวว่างล่าสุด…') + '</p></div>' +
+    '<div class="ev-actions"><a class="ev-cta" href="' + escapeHtml(target) + '">' + escapeHtml(shareAction) + '</a>' +
+    '<p class="ev-note">' + (isEn ? 'Checking the latest schedule…' : 'กำลังเปิดตารางงานล่าสุด…') + '</p></div>' +
     '</main></body></html>';
 }
 
@@ -564,13 +592,14 @@ function renderSitemapXml(text) {
     { loc: site + '/en/privacy/', changefreq: 'monthly', priority: '0.5' }
   ];
 
-  const seen = new Set();
-  if (idIdx >= 0) {
+  if (idIdx >= 0 && actionIdx >= 0) {
+    const latest = new Map();
     for (const row of rows.slice(1)) {
       const id = safeShareEventId(row[idIdx]);
-      const action = actionIdx >= 0 ? String(row[actionIdx] || '').trim().toLowerCase() : '';
-      if (!id || action === 'hide' || seen.has(id)) continue;
-      seen.add(id);
+      if (id) latest.set(id, String(row[actionIdx] || '').trim().toLowerCase());
+    }
+    for (const [id, action] of latest) {
+      if (action !== 'show' && action !== 'show_full') continue;
       urls.push({
         loc: site + '/?event=' + encodeURIComponent(id),
         lastmod: today,

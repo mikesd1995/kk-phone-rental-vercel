@@ -114,6 +114,10 @@ var I18N = {
     select_month_aria:"เลือกเดือน",
     filter_group_aria:"เลือกเดือนและกรองสถานะงาน",
     search_placeholder:"ค้นหาชื่องาน / ศิลปิน / สถานที่",
+    search_short:"ค้นหางาน",
+    soon_short:"14 วันนี้",
+    filter_all_compact:"ทุกงาน",
+    filter_available_compact:"ยังมีคิว",
     search_aria:"ค้นหางาน ศิลปิน หรือสถานที่",
     search_empty:"ไม่พบงานที่ตรงกับคำค้น “{query}”",
     search_results:"พบ {count} งาน",
@@ -156,7 +160,7 @@ var I18N = {
     modal_venue_placeholder:"สถานที่",
     modal_nickname_label:"ชื่อเล่น",
     modal_phone_label:"เบอร์โทร (ไม่บังคับ)",
-    modal_nickname_placeholder:"ชื่อเล่น (แนะนำกรอกเพื่อรับการ์ดจอง)",
+    modal_nickname_placeholder:"ชื่อเล่นบนการ์ดจอง",
     modal_phone_placeholder:"เบอร์โทร (ไม่บังคับ)",
     venue_chips_aria:"กรองตามสถานที่จัดงาน",
     lens_guide_summary:"📸 เลือกเลนส์ยังไงให้ตรงโซน? · ดูรีวิวซูมจริง",
@@ -211,7 +215,9 @@ var I18N = {
     badge_lens:"Lens ว่าง",
     badge_inquiry:"สอบถามราคา",
     inquiry_available:"เช็กคิว / สอบถามราคากับร้าน",
-    ask_this:"สอบถามแพ็กเกจนี้",
+    ask_this:"ถามร้าน",
+    inquiry_line:"สอบถามทาง LINE",
+    inquiry_details:"ส่งชื่องานให้ร้านเช็กคิวและราคาได้เลย ยังไม่มีการจองในขั้นตอนนี้",
     card_aria_available:"ดูอุปกรณ์ที่ว่างสำหรับงาน {event}",
     card_aria_waitlist:"จองคิวหลุดสำหรับงาน {event}",
     no_image:"ยังไม่มีรูป",
@@ -285,7 +291,7 @@ var I18N = {
     meta_description:"Phone rental for concerts, fan meetings and events. Choose an event, check availability, and book directly with KK Phone Rental via LINE OA.",
     event_meta_description:"Rent a phone for {event} on {date}. View available packages and book via LINE OA.",
     brand_subtitle:"Concert Phone Rental",
-    hero_body:"Phone rental for concerts and fan meetings. Choose your event, check availability, then pick up and return at the venue.",
+    hero_body:"Phone rental for concerts and fan meetings. Pick up and return at the venue.",
     hero_cta:"Choose your event",
     hero_secondary:"How to rent",
     benefit_insurance:"Book with less hassle · Free insurance, no deposit",
@@ -313,10 +319,14 @@ var I18N = {
     select_month_aria:"Choose month",
     filter_group_aria:"Choose a month and filter event availability",
     search_placeholder:"Search event / artist / venue",
+    search_short:"Search events",
+    soon_short:"14 days",
+    filter_all_compact:"All",
+    filter_available_compact:"Open",
     search_aria:"Search events, artists or venues",
     search_empty:"No events match “{query}”",
-    search_results:"{count} events found",
-    browse_results:"Showing {count} events",
+    search_results:"{count} matches",
+    browse_results:"{count} events",
     clear_filters:"Clear filters",
     load_more:"View {count} more events",
     card_waitlist:"Fully booked · Join the waitlist",
@@ -355,7 +365,7 @@ var I18N = {
     modal_venue_placeholder:"Venue",
     modal_nickname_label:"Nickname",
     modal_phone_label:"Phone (optional)",
-    modal_nickname_placeholder:"Nickname (recommended for booking card)",
+    modal_nickname_placeholder:"Nickname for LINE card",
     modal_phone_placeholder:"Phone number (optional)",
     venue_chips_aria:"Filter by venue",
     lens_guide_summary:"📸 Which lens fits your seat? · Real zoom samples",
@@ -410,7 +420,9 @@ var I18N = {
     badge_lens:"Lens Available",
     badge_inquiry:"Ask Price",
     inquiry_available:"Check availability / Ask for price",
-    ask_this:"Ask About This Package",
+    ask_this:"Ask us",
+    inquiry_line:"Ask on LINE",
+    inquiry_details:"Send the event details to check availability and pricing. This won’t reserve a device.",
     card_aria_available:"View available equipment for {event}",
     card_aria_waitlist:"Join the waitlist for {event}",
     no_image:"No image",
@@ -487,7 +499,7 @@ function getStoredLanguage(){
 function tr(key, vars){
   var dict=I18N[currentLang]||I18N.th;
   var out=String(dict[key]!==undefined?dict[key]:(I18N.th[key]!==undefined?I18N.th[key]:key));
-  Object.keys(vars||{}).forEach(function(k){out=out.replace(new RegExp("\\{"+k+"\\}","g"),String(vars[k]));});
+  Object.keys(vars||{}).forEach(function(k){out=out.replace(new RegExp("\\{"+k+"\\}","g"),function(){return String(vars[k]);});});
   return out;
 }
 function setText(selector,key,vars){var el=document.querySelector(selector);if(el)el.textContent=tr(key,vars);}
@@ -545,7 +557,9 @@ function applyPublicLegalLanguage(){
     [".kk-booking-agreement-note",copy.dialogNote],
     ["#kk-booking-terms-continue",copy.continueLine]
   ];
+  var identityMode=!!(window.KK_CONFIG&&window.KK_CONFIG.customerLoginEnabled===true);
   values.forEach(function(entry){
+    if(identityMode&&(entry[0]===".kk-booking-agreement-note"||entry[0]==="#kk-booking-terms-continue"))return;
     var node=document.querySelector(entry[0]);
     if(node)node.textContent=entry[1];
   });
@@ -561,6 +575,20 @@ function applyPublicLegalLanguage(){
   var checkLinks=document.querySelectorAll("#kk-booking-agreement .kk-booking-agreement-check a");
   if(checkLinks[0]){checkLinks[0].textContent=copy.checkTerms;checkLinks[0].setAttribute("href",termsRoute);}
   if(checkLinks[1]){checkLinks[1].textContent=copy.checkPrivacy;checkLinks[1].setAttribute("href",privacyRoute);}
+}
+function compactBrowseControls(){
+  return typeof window!=="undefined" && typeof window.matchMedia==="function" && window.matchMedia("(max-width: 480px)").matches;
+}
+function syncBrowseLabels(){
+  var compact=compactBrowseControls();
+  setAttr("#event-search","placeholder",compact?"search_short":"search_placeholder");
+  var buttons=[["all","filter_all","filter_all_compact"],["available","filter_available","filter_available_compact"],["full","filter_waitlist","filter_waitlist"]];
+  buttons.forEach(function(entry){
+    var button=document.querySelector('[data-filter="'+entry[0]+'"]');
+    if(!button)return;
+    button.textContent=tr(compact?entry[2]:entry[1]);
+    button.setAttribute("aria-label",tr(entry[1]));
+  });
 }
 function applyStaticLanguage(){
   document.documentElement.lang=currentLang;
@@ -612,12 +640,10 @@ function applyStaticLanguage(){
   var activeTheme=document.documentElement.getAttribute("data-theme")==="dark"?"dark":"light";
   setAttr("#theme-toggle","aria-label",activeTheme==="dark"?"theme_to_light_aria":"theme_to_dark_aria");
   document.querySelectorAll(".filter-group,.status-filter-bar").forEach(function(el){el.setAttribute("aria-label",tr("filter_group_aria"));});
-  setAttr("#event-search","placeholder","search_placeholder");
+  syncBrowseLabels();
   setAttr("#event-search","aria-label","search_aria");
   setAttr("#month-filter-select","aria-label","select_month_aria");
-  setText('[data-filter="all"]',"filter_all");
-  setText('[data-filter="available"]',"filter_available");
-  setText('[data-filter="full"]',"filter_waitlist");
+
   setText("#clear-browse-btn","clear_filters");
   updateSoonQuickFilter(concertsData);
   setText(".sec-title span","section_title");
@@ -898,7 +924,7 @@ function updateMetaForEvent(c){
 // ─── Date utils ───────────────────────────────────────────────────────────
 function parseDate(s){
   s=String(s||"").trim(); if(!s)return null;
-  if(/^\d{5}$/.test(s)){ return new Date(Date.UTC(1899,11,30)+Number(s)*86400000); }
+  if(/^\d{5}$/.test(s)){ var _u=new Date(Date.UTC(1899,11,30)+Number(s)*86400000); return new Date(_u.getUTCFullYear(),_u.getUTCMonth(),_u.getUTCDate()); }
   var m=s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
   if(m){ var y=parseInt(m[3],10); if(y>2500)y-=543; return new Date(y,parseInt(m[2],10)-1,parseInt(m[1],10)); }
   m=s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
@@ -914,7 +940,7 @@ function fmtDate(s){ var d=parseDate(s); if(!d)return String(s||""); return Stri
 
 // ─── Image utils — FIX 2: w600 thumbnail, w1200 only for modal ───────────
 function storefrontPosterOverride(row){
-  var name=String((row&&row.event_name)||"").normalize("NFKC").toLowerCase().replace(/\\s+/g," ").trim();
+  var name=String((row&&row.event_name)||"").normalize("NFKC").toLowerCase().replace(/\s+/g," ").trim();
   var dateKey=eventDateKey((row&& (row.event_date_text||row.event_date||row.date))||"");
   if(dateKey==="2026-11-14" && name.indexOf("masterz")>=0){
     return "/assets/event-posters/kpop-masterz-special-live-bangkok-2026-11-14.jpeg";
@@ -1304,12 +1330,13 @@ function buildPackagesFromSheet(pkgRows, eventId, phoneCnt, lensCnt){
     var sb=hasVal(b.sort_order)?toNum(b.sort_order):999999;
     return sa-sb || String(a.package_id||"").localeCompare(String(b.package_id||""));
   }).map(function(p){
-    var pkgType      = String(p.pkg_type||"phone_only").trim();
+    var pkgType      = String(p.pkg_type||"phone_only").trim().toLowerCase();
     var modelDisplay = String(p.model_display||p.phone_model_display||"มือถือ").trim();
     var lensDisplay  = String(p.lens_display||p.lens_model_display||p.lens_group||"").trim();
     var rawNote      = String(p.web_note||p.package_note||"").trim();
     var rawUseCase   = String(p.use_case||"").trim();
-    var inquiryOnly  = /\[INQUIRY_ONLY\]/i.test(rawNote) || /(^|\b)INQUIRY_ONLY(\b|$)/i.test(rawUseCase);
+    var inquiryOnly  = String(p.package_status||"").trim().toLowerCase()==="inquiry" ||
+      /\[INQUIRY_ONLY\]/i.test(rawNote) || /(^|\b)INQUIRY_ONLY(\b|$)/i.test(rawUseCase);
     var note         = sanitizePublicText(rawNote);
     var useCase      = sanitizePublicText(rawUseCase);
 
@@ -1364,12 +1391,13 @@ function buildPackagesFromSheet(pkgRows, eventId, phoneCnt, lensCnt){
 }
 
 // Fallback from 08_Web_Ready single row (backward compat)
-function buildPackagesFromWebRow(r){
+function buildPackagesFromWebRow(r,feedUnavailable){
   var pkgs=[];
   var model=String(r.phone_model_display||r.allowed_phone_model_group||"มือถือ").trim();
   var lens=String(r.allowed_lens_group||"").trim();
   var note=sanitizePublicText(r.web_note||"");
-  var pPrice=toNum(r.phone_price), lPrice=toNum(r.lens_price), bPrice=toNum(r.bundle_price);
+  // A failed package read cannot confirm that an old price is still bookable.
+  var pPrice=feedUnavailable?0:toNum(r.phone_price), lPrice=feedUnavailable?0:toNum(r.lens_price), bPrice=feedUnavailable?0:toNum(r.bundle_price);
   var phoneAvail = r.phone_only_available!==undefined ? toBool(r.phone_only_available) : toNum(r.available_phone_count)>0;
   var lensAvail  = r.lens_only_available!==undefined  ? toBool(r.lens_only_available)  : toNum(r.available_lens_count)>0;
   var bundleAvail= r.phone_lens_available!==undefined ? toBool(r.phone_lens_available) : (phoneAvail&&lensAvail&&bPrice>0);
@@ -1377,7 +1405,7 @@ function buildPackagesFromWebRow(r){
   if(pPrice>0)pkgs.push({model:model, modelGroup:String(r.allowed_phone_model_group||"").trim(), modelDisplay:model, lensGroup:"", spec:"เฉพาะมือถือ",  price:pPrice, note:note, useCase:fallbackUseCase, avail:phoneAvail, type:"phone_only"});
   if(lPrice>0)pkgs.push({model:"Lens", modelGroup:"", modelDisplay:"", lensGroup:lens, spec:lens&&lens!=="NONE"?lens:"เลนส์เสริม",price:lPrice,note:note,useCase:fallbackUseCase,avail:lensAvail,type:"lens_only"});
   if(bPrice>0)pkgs.push({model:model+" + Lens", modelGroup:String(r.allowed_phone_model_group||"").trim(), modelDisplay:model, lensGroup:lens, spec:"มือถือ + เลนส์",price:bPrice,note:note,useCase:fallbackUseCase,avail:bundleAvail,type:"phone_lens_bundle"});
-  if(!pkgs.length)pkgs.push({model:model, modelGroup:String(r.allowed_phone_model_group||"").trim(), modelDisplay:model, lensGroup:"", spec:"สอบถามแพ็กเกจผ่าน LINE OA",price:0,note:note,useCase:fallbackUseCase,avail:true,type:"ask"});
+  if(!pkgs.length)pkgs.push({model:model, modelGroup:String(r.allowed_phone_model_group||"").trim(), modelDisplay:model, lensGroup:"", spec:"สอบถามแพ็กเกจผ่าน LINE OA",price:0,note:note,useCase:fallbackUseCase,avail:phoneAvail,inquiryOnly:true,type:"ask"});
   return pkgs;
 }
 
@@ -1391,12 +1419,12 @@ function isVisibleWebAction(action){
 async function loadData(){
   var results=await Promise.all([
     fetchWebRows(),
-    fetchPkgRows().catch(function(){return [];})
+    fetchPkgRows().catch(function(){return null;})
   ]);
   var webRows=results[0]||[], pkgRows=results[1]||[];
 
   var pkgMap={}, pkgPresence={};
-  pkgRows.forEach(function(p){
+  dedupePackageRows(pkgRows).forEach(function(p){
     var id=String(p.event_id||"").trim(); if(!id)return;
     pkgPresence[id]=true;
     if(!pkgMap[id])pkgMap[id]=[];
@@ -1420,8 +1448,13 @@ async function loadData(){
         if(posterFullCandidates.indexOf(url)<0) posterFullCandidates.push(url);
       });
     }
-    var phoneCnt   = toNum(r.available_phone_count);
-    var lensCnt    = toNum(r.available_lens_count);
+    function countStock(value){
+      var n=Number(String(value||"").replace(/,/g,"").trim());
+      return Number.isSafeInteger(n)&&n>0?n:0;
+    }
+    var phoneCnt=countStock(r.available_phone_count), lensCnt=countStock(r.available_lens_count);
+    var canOffer=phoneCnt>0 && String(r.action_for_web||"").trim().toLowerCase()==="show"
+      && ["เปิดจอง","open"].includes(String(r.booking_status_for_web||"").trim().toLowerCase());
 
     var hasPkgSheet = !!pkgPresence[eventId];
     var visiblePkgRows = pkgMap[eventId] || [];
@@ -1430,12 +1463,13 @@ async function loadData(){
     // packages so the normal full/waitlist flow can still capture demand.
     var packages = hasPkgSheet
       ? buildPackagesFromSheet(visiblePkgRows, eventId, phoneCnt, lensCnt)
-      : buildPackagesFromWebRow(r);
+      : buildPackagesFromWebRow(r,results[1]===null);
 
     // Shared-inventory guard: all phone packages consume the same phone pool and all
     // lens packages consume the same lens pool. Clamp every package to the event-level
     // stock from 08_Web_Ready so one package row cannot make a booked phone reappear.
     packages = packages.map(function(p){
+      if(!canOffer || !["phone_only","phone_lens_bundle","lens_only","ask"].includes(p.type)) p.avail=false;
       if(p.type==="phone_only"){
         p.avail = p.avail && phoneCnt>0;
         p.count = phoneCnt;
@@ -1467,6 +1501,8 @@ async function loadData(){
       action:       String(r.action_for_web||"show").trim().toLowerCase(),
       lineTemplate: String(r.line_message_template||"").trim(),
       packages:     packages,
+      inquiryOnly:  packages.some(function(p){return p.avail&&p.inquiryOnly;}) &&
+                    !packages.some(function(p){return p.avail&&!p.inquiryOnly;}),
       hasPkgSheet:  hasPkgSheet
     };
   });
@@ -1497,17 +1533,17 @@ function availCnt(c){
   // Event-level stock is the canonical shared pool. Never use MAX(package counts):
   // phone_only and phone_lens_bundle draw from the same phones, so taking MAX can
   // make a booked phone appear available again.
-  var ap=availPkgs(c);
-  var hasPhone=ap.some(function(p){return p.type==="phone_only"||p.type==="phone_lens_bundle";});
-  var hasLensOnly=ap.some(function(p){return p.type==="lens_only";});
-  if(hasPhone) return Math.max(0,toNum(c&&c.phoneCnt));
-  if(hasLensOnly) return Math.max(0,toNum(c&&c.lensCnt));
+  var ap=availPkgs(c).filter(function(p){return !p.inquiryOnly;});
+  var phone=Math.max(0,toNum(c&&c.phoneCnt)), lens=Math.max(0,toNum(c&&c.lensCnt));
+  if(ap.some(function(p){return p.type==="phone_only";})) return phone;
+  if(ap.some(function(p){return p.type==="phone_lens_bundle";})) return Math.min(phone,lens);
+  if(ap.some(function(p){return p.type==="lens_only";})) return lens;
   return 0;
 }
 function availTextFor(c){
   var ap=availPkgs(c), cnt=availCnt(c);
+  if(c.inquiryOnly) return tr("inquiry_available");
   if(cnt<=0) return tr("full_availability");
-  if(ap.some(function(p){return p.inquiryOnly;})) return tr("inquiry_available");
   var hasPhone=ap.some(function(p){return p.type==="phone_only"||p.type==="phone_lens_bundle";});
   var hasLensOnly=ap.some(function(p){return p.type==="lens_only";});
   if(hasPhone) return cnt===1 ? tr("one_phone_left") : tr("phones_available",{count:cnt});
@@ -1525,6 +1561,7 @@ function startingPriceFor(c){
   return min;
 }
 function cardPriceText(c){
+  if(c.inquiryOnly)return tr("card_price_ask");
   if(availCnt(c)<=0) return tr("card_waitlist");
   var p=startingPriceFor(c);
   return p>0 ? tr("card_price_from",{price:p.toLocaleString(numberLocale())}) : tr("card_price_ask");
@@ -1554,7 +1591,9 @@ function updateSoonQuickFilter(concerts){
 }
 function updateBrowseChrome(count){
   var countEl=document.getElementById("event-search-count");
-  if(countEl)countEl.textContent=currentSearch?tr("search_results",{count:count}):tr("browse_results",{count:count});
+  if(countEl)countEl.textContent=currentLang==="en" && count===1
+    ? (currentSearch?"1 match":"1 event")
+    : tr(currentSearch?"search_results":"browse_results",{count:count});
   var clearEl=document.getElementById("clear-browse-btn");
   if(clearEl)clearEl.hidden=!hasBrowseFilters();
 }
@@ -1574,7 +1613,7 @@ function filtered(concerts){
     });
   }
   if(currentFilter==="available")return vis.filter(function(c){return availCnt(c)>0;});
-  if(currentFilter==="full")     return vis.filter(function(c){return availCnt(c)===0;});
+  if(currentFilter==="full") return vis.filter(function(c){return !c.inquiryOnly && availCnt(c)===0;});
   return vis;
 }
 function emptyMsg(){
@@ -1632,7 +1671,7 @@ function renderEmpty(msg,detail){
   var href=contextual?getSearchInquiryUrl(currentSearch):LINE_URL;
   var label=contextual?tr("search_line",{query:currentSearch}):tr("contact_line");
   if(contextual) queueSearchMissTrack(currentSearch);
-  el.innerHTML='<div class="empty-state"><h3>'+esc(msg)+'</h3><p>'+esc(detail||tr("empty_detail"))+'</p><a class="empty-line-btn" href="'+href+'" target="_blank" rel="noopener">'+esc(label)+'</a></div>';
+  el.innerHTML='<div class="empty-state"><h3>'+esc(msg)+'</h3><p>'+esc(detail||tr("empty_detail"))+'</p><a class="empty-line-btn" href="'+esc(href)+'" target="_blank" rel="noopener">'+esc(label)+'</a></div>';
   if(contextual){
     var inquiry=el.querySelector(".empty-line-btn");
     if(inquiry) inquiry.onclick=function(){
@@ -1640,7 +1679,7 @@ function renderEmpty(msg,detail){
     };
   }
 }
-function getBadgeText(c){ var cnt=availCnt(c), ap=availPkgs(c); if(cnt<=0)return tr("badge_full"); if(isToday(c))return tr("badge_today"); if(isSoon(c))return tr("badge_soon"); if(ap.some(function(p){return p.inquiryOnly;}))return tr("badge_inquiry"); return ap.some(function(p){return p.type==="phone_only"||p.type==="phone_lens_bundle";}) ? tr("badge_available",{count:cnt}) : tr("badge_lens"); }
+function getBadgeText(c){ var cnt=availCnt(c), ap=availPkgs(c); if(c.inquiryOnly)return tr("badge_inquiry"); if(cnt<=0)return tr("badge_full"); if(isToday(c))return tr("badge_today"); if(isSoon(c))return tr("badge_soon"); return ap.some(function(p){return p.type==="phone_only"||p.type==="phone_lens_bundle";}) ? tr("badge_available",{count:cnt}) : tr("badge_lens"); }
 
 function renderMonthSelect(concerts){
   var sel=document.getElementById("month-filter-select"); if(!sel)return;
@@ -1655,7 +1694,7 @@ function renderMonthSelect(concerts){
     sel.appendChild(opt);
   }
   addOpt("all",tr("select_month"));
-  if(hasSoon) addOpt("__soon14__",tr("soon_14_days"));
+  if(hasSoon) addOpt("__soon14__",tr(typeof compactBrowseControls==="function"&&compactBrowseControls()?"soon_short":"soon_14_days"));
   opts.forEach(function(key){addOpt(key,monthLabel(key));});
   sel.value=currentMonth;
 }
@@ -1865,7 +1904,7 @@ function renderConcerts(concerts){
   }
 
   page.forEach(function(c,idx){
-    var cnt=availCnt(c), avail=cnt>0;
+    var cnt=availCnt(c), avail=cnt>0||c.inquiryOnly;
     var availText=availTextFor(c);
     var pkgHint="";
 
@@ -1874,7 +1913,7 @@ function renderConcerts(concerts){
     card.dataset.eventId=String(c.id||"");
     card.dataset.eventName=String(c.name||"");
     card.dataset.posterSource=String(c.rawPoster||c.img||"");
-    card.setAttribute("aria-label", avail ? tr("card_aria_available",{event:c.name}) : tr("card_aria_waitlist",{event:c.name}));
+    card.setAttribute("aria-label", c.inquiryOnly ? tr("inquiry_available")+" · "+c.name : avail ? tr("card_aria_available",{event:c.name}) : tr("card_aria_waitlist",{event:c.name}));
     card.onclick=function(){
       if(!avail) track("waitlist_card_open",{event_name:c.name, available:0, source:"card"});
       showModal(c);
@@ -1977,7 +2016,7 @@ function renderConcerts(concerts){
     var priceEl=document.createElement("div"); priceEl.className="pi-price"; priceEl.textContent=cardPriceText(c);
     metaEl.appendChild(venueEl); metaEl.appendChild(priceEl);
     var availEl=avail?(function(){ var d=document.createElement("div"); d.className="pi-avail"+(lowStock?" low":""); d.textContent=availText+pkgHint; return d; })():null;
-    var tap=document.createElement("div"); tap.className="pi-tap"+(avail?"":" full"); tap.textContent=avail?tr("tap_available"):tr("tap_waitlist");
+    var tap=document.createElement("div"); tap.className="pi-tap"+(avail?"":" full"); tap.textContent=c.inquiryOnly?tr("badge_inquiry"):avail?tr("tap_available"):tr("tap_waitlist");
     info.appendChild(dateEl); info.appendChild(nameEl); info.appendChild(metaEl); if(availEl) info.appendChild(availEl); info.appendChild(tap);
     card.appendChild(imgWrap); card.appendChild(info); grid.appendChild(card);
   });
@@ -2029,7 +2068,10 @@ function buildBookingMsg(c,p){
     "📞 "+tr("line_phone")+": "+phone
   ].join("\n");
 }
-function getBookingUrl(c,p){ return LINE_OA+encodeURIComponent(buildBookingMsg(c,p)); }
+function getBookingUrl(c,p){
+  if(p&&(p.inquiryOnly||p.type==="ask"))return getEventInquiryUrl(c);
+  return LINE_OA+encodeURIComponent(buildBookingMsg(c,p));
+}
 function buildWaitlistMsg(c,p){
   var nick=typeof modalCustomerValue==="function"?modalCustomerValue("kk-modal-nickname"):"";
   var phone=typeof modalCustomerValue==="function"?modalCustomerValue("kk-modal-phone"):"";
@@ -2112,7 +2154,7 @@ function showModal(c,options){
   options=options||{};
   activeModalEvent=c;
   document.querySelectorAll("a.sticky-line").forEach(function(a){
-    var waitlisted=availCnt(c)<=0;
+    var waitlisted=availCnt(c)<=0&&!c.inquiryOnly;
     a.href=waitlisted?getWaitlistUrl(c,null):getEventInquiryUrl(c);
     a.onclick=function(){
       track(waitlisted?"waitlist_click":"event_inquiry_click",{
@@ -2133,7 +2175,7 @@ function showModal(c,options){
   if(availBadgeEl){
     var modalCnt=availCnt(c);
     availBadgeEl.textContent=availTextFor(c);
-    availBadgeEl.className="modal-avail-pill "+(modalCnt>0?"is-open":"is-full");
+    availBadgeEl.className="modal-avail-pill "+(c.inquiryOnly?"is-inquiry":modalCnt>0?"is-open":"is-full");
     availBadgeEl.hidden=false;
   }
   document.getElementById("modal-date").textContent=(currentLang==="en"?"Date: ":"วันที่: ")+(c.date||"-");
@@ -2141,19 +2183,42 @@ function showModal(c,options){
   venueEl.textContent=(currentLang==="en"?"Venue: ":"สถานที่: ")+(c.venue||"-");
   var lensRec=(typeof recommendLensForVenue==="function")?recommendLensForVenue(c.venue,c.name):null;
   var recBox=document.getElementById("kk-smart-lens-rec");
-  if(recBox&&lensRec){
+  if(recBox)recBox.hidden=!lensRec||!!c.inquiryOnly||!availPkgs(c).length;
+  if(recBox&&!recBox.hidden){
     var recBadge=document.getElementById("kk-smart-lens-badge");
     var recReason=document.getElementById("kk-smart-lens-reason");
     if(recBadge)recBadge.textContent=lensRec.badge;
     if(recReason)recReason.textContent=lensRec.reason;
     recBox.setAttribute("data-rec-tone",lensRec.tone||"default");
-    recBox.hidden=false;
   }
   // UX fix: ไม่แสดงรูปโปสเตอร์ซ้ำใน modal
   // รูปยังแสดงเฉพาะบนการ์ด เพื่อให้ modal กระชับและพอดีกับจอมากขึ้น
 
   var list=document.getElementById("phone-list"); list.innerHTML=""; list.scrollTop=0;
   var avail=availPkgs(c);
+  var contactOnly=c.inquiryOnly && avail.length && avail.every(function(p){return p.type==="ask";});
+  var customer=document.getElementById("kk-modal-quick-customer");
+  var guide=document.getElementById("kk-lens-guide");
+  if(customer)customer.hidden=!!c.inquiryOnly;
+  if(guide)guide.hidden=!!contactOnly;
+  if(contactOnly){
+    var inquiry=document.createElement("div");
+    inquiry.className="inquiry-box";
+    inquiry.textContent=tr("inquiry_details");
+    var contact=document.createElement("a");
+    contact.className="inquiry-line-btn";
+    contact.textContent=tr("inquiry_line");
+    contact.href=getEventInquiryUrl(c);
+    contact.target="_blank";
+    contact.rel="noopener";
+    contact.onclick=function(e){
+      e.stopPropagation();
+      track("event_inquiry_click",{event_id:c.id||"",source:"modal"});
+    };
+    inquiry.appendChild(contact);
+    list.appendChild(inquiry);
+    openModal(); return;
+  }
 
   if(!avail.length){
     var fullBox=document.createElement("div");
@@ -2217,7 +2282,7 @@ function showModal(c,options){
       bookBtn.textContent=p.inquiryOnly?tr("ask_this"):tr("book_this");
       bookBtn.href=getBookingUrl(c,p);
       bookBtn.setAttribute("data-pkg-idx",String(choice.availIdx));
-      bookBtn.setAttribute("aria-label",tr("book_aria",{package:p.model||"",event:c.name||""}));
+      bookBtn.setAttribute("aria-label",p.inquiryOnly?tr("ask_this")+" · "+c.name:tr("book_aria",{package:p.model||"",event:c.name||""}));
       row.classList.toggle("has-lens-selected",p.type==="phone_lens_bundle");
     }
     applyChoice(initialChoice,false);
@@ -2226,6 +2291,10 @@ function showModal(c,options){
     bookBtn.onclick=function(e){
       e.stopPropagation();
       var p=selectedChoice.pkg;
+      if(p.inquiryOnly){
+        track("event_inquiry_click",{event_id:c.id||"",source:"modal"});
+        return;
+      }
       track("booking_click",{event_id:c.id||"", event_name:c.name, package_type:p.type||"", package:p.model, price:p.price, source:"modal"});
     };
     right.appendChild(priceEl); right.appendChild(bookBtn);
@@ -2402,27 +2471,55 @@ function clearEventParam(){
 }
 function openModal(){
   var el=document.getElementById("overlay");
-  if(el){packageFocusReturn=document.activeElement;el.classList.add("active");lockBody();setTimeout(function(){focusDialog(el,"#modal-x-btn");},0);}
+  if(!el)return;
+  if(!el.classList.contains("active"))packageFocusReturn=document.activeElement;
+  el.classList.add("active");
+  lockBody();
+  setTimeout(function(){
+    if(el.classList.contains("active")&&!el.contains(document.activeElement))focusDialog(el,"#modal-x-btn");
+  },0);
 }
 function closeModal(e){
-  var el=document.getElementById("overlay");if(e&&el&&e.target!==el&&!e.target.closest(PACKAGE_CLOSE_SELECTOR))return;
+  var el=document.getElementById("overlay");if(e&&el&&e.target!==el&&!(e.target&&typeof e.target.closest==="function"&&e.target.closest(PACKAGE_CLOSE_SELECTOR)))return;
   if(el)el.classList.remove("active");activeModalEvent=null;clearEventParam();resetMeta();unlockBodyIfNoModal();
   document.querySelectorAll("a.sticky-line").forEach(function(a){a.href=LINE_URL;a.onclick=null;});
   restoreFocus(packageFocusReturn);packageFocusReturn=null;
 }
 function showError(m){
   var el=document.getElementById("content"); if(!el)return;
-  el.innerHTML='<div class="empty-state error-state" role="alert" aria-live="assertive"><h3>'+esc(tr("error_title"))+'</h3><p>'+esc(m||tr("error_detail"))+'</p><div class="error-actions"><button class="empty-retry-btn" id="storefront-retry-btn" type="button">'+esc(tr("error_retry"))+'</button><a class="empty-line-btn" href="'+LINE_URL+'" target="_blank" rel="noopener">'+esc(tr("error_line"))+'</a></div></div>';
+  el.innerHTML='<div class="empty-state error-state" role="alert" aria-live="assertive"><h3>'+esc(tr("error_title"))+'</h3><p>'+esc(m||tr("error_detail"))+'</p><div class="error-actions"><button class="empty-retry-btn" id="storefront-retry-btn" type="button">'+esc(tr("error_retry"))+'</button><a class="empty-line-btn" href="'+esc(LINE_URL)+'" target="_blank" rel="noopener">'+esc(tr("error_line"))+'</a></div></div>';
+}
+var SWR_KEY="kk_storefront_swr_v1:"+(SHOW_PAST?"past":"live");
+function applyCurrentStorefront(data){
+  concertsData=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(data):data;
+  lastDataLoadAt=Date.now();
+  if(!DEBUG_MODE&&Array.isArray(data)){
+    // An empty current feed also supersedes any older visible events.
+    localSwrSet(SWR_KEY,data);
+    cacheSet(SWR_KEY,data);
+  }
+  renderConcerts(concertsData);
+  if(!activeModalEvent)return;
+  var id=String(activeModalEvent.id||"").trim();
+  var current=concertsData.find(function(c){return c.id===id;});
+  var card=Array.from(document.querySelectorAll(".concert-card")).find(function(el){return el.dataset.eventId===id;});
+  packageFocusReturn=card||document.getElementById("event-search");
+  if(!current){
+    closeModal();
+    document.getElementById("phone-list").replaceChildren();
+    return;
+  }
+  showModal(current,{skipTrack:true});
 }
 async function refreshStorefrontData(reason){
   if(storefrontRefreshPromise) return storefrontRefreshPromise;
+  TODAY_TS=bangkokMidnightTs(bangkokDayKey(new Date()));
   storefrontRefreshPromise=loadData().then(function(data){
-    concertsData=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(data):data;
-    lastDataLoadAt=Date.now();
-    renderConcerts(concertsData);
+    if(typeof setUpdateDate==="function") setUpdateDate();
+    applyCurrentStorefront(data);
     if(reason==="retry"){
       var note=document.getElementById("update-note");
-      if(note) note.textContent=tr("refreshed")+" · "+note.textContent;
+      if(note && note.textContent.indexOf(tr("refreshed"))!==0) note.textContent=tr("refreshed")+" · "+note.textContent;
     }
     return data;
   }).finally(function(){storefrontRefreshPromise=null;});
@@ -2434,7 +2531,7 @@ function openFaq(){
   if(el){faqFocusReturn=document.activeElement;el.classList.add("active");lockBody();setTimeout(function(){focusDialog(el,"#faq-x-btn");},0);}
 }
 function closeFaq(e){
-  var el=document.getElementById("faqOverlay");if(e&&el&&e.target!==el&&!e.target.closest(FAQ_CLOSE_SELECTOR))return;
+  var el=document.getElementById("faqOverlay");if(e&&el&&e.target!==el&&!(e.target&&typeof e.target.closest==="function"&&e.target.closest(FAQ_CLOSE_SELECTOR)))return;
   if(el)el.classList.remove("active");unlockBodyIfNoModal();restoreFocus(faqFocusReturn);faqFocusReturn=null;
 }
 function toggleFaq(btn){var item=btn&&btn.parentElement;if(item){item.classList.toggle("active");btn.setAttribute("aria-expanded",item.classList.contains("active")?"true":"false");}}
@@ -2595,6 +2692,13 @@ document.addEventListener("DOMContentLoaded",function(){
   bindThemeToggle();
   bindLanguageSwitch();
   applyStaticLanguage();
+  if(typeof window.matchMedia==="function"){
+    var mobileControls=window.matchMedia("(max-width: 480px)");
+    if(mobileControls.addEventListener) mobileControls.addEventListener("change",function(){
+      syncBrowseLabels();
+      if(concertsData.length)renderMonthSelect(concertsData);
+    });
+  }
   applyConfig(); setUpdateDate(); renderLoadingSkeleton(4);
   document.querySelectorAll("[data-filter]").forEach(function(b){b.addEventListener("click",function(){setFilter(b.getAttribute("data-filter")||"all",{updateUrl:true});});});
   var monthSelect=document.getElementById("month-filter-select");
@@ -2658,6 +2762,7 @@ document.addEventListener("DOMContentLoaded",function(){
   bindClose(FAQ_CLOSE_SELECTOR,closeFaq);
   // Capture-phase close handler keeps close buttons working inside LINE/mobile browsers.
   document.addEventListener("click",function(e){
+    if(!e.target||typeof e.target.closest!=="function")return;
     if(e.target.closest(FAQ_CLOSE_SELECTOR)){e.preventDefault();e.stopPropagation();closeFaq();return;}
     if(e.target.closest(PACKAGE_CLOSE_SELECTOR)){e.preventDefault();e.stopPropagation();closeModal();return;}
   },true);
@@ -2673,6 +2778,7 @@ document.addEventListener("DOMContentLoaded",function(){
       activeModalEvent=null;
       resetMeta();
       unlockBodyIfNoModal();
+      document.querySelectorAll("a.sticky-line").forEach(function(a){a.href=LINE_URL;a.onclick=null;});
       restoreFocus(packageFocusReturn);
       packageFocusReturn=null;
     }
@@ -2705,7 +2811,7 @@ document.addEventListener("DOMContentLoaded",function(){
     if(!c)return null;
     var ymd=parseIsoEventYmd(c.date||c.rawDate||"");
     if(!ymd)return null;
-    var shareUrl=eventShareUrl(c)+(currentLang==="en"?"?lang=en":"");
+    var _baseShare=eventShareUrl(c);var shareUrl=_baseShare+(currentLang==="en"?(_baseShare.indexOf("?")>=0?"&lang=en":"?lang=en"):"");
     var summary="KK Phone Rental — "+String(c.name||c.id||"Event").trim();
     var loc=String(c.venue||"").trim();
     var desc=(currentLang==="en"
@@ -2774,7 +2880,7 @@ document.addEventListener("DOMContentLoaded",function(){
     var metaLine=[dateText?("📅 "+dateText):"",venueText?("📍 "+venueText):""].filter(Boolean).join(" · ");
     var cnt=availCnt(c);
     var price=startingPriceFor(c);
-    var priceLine=cnt<=0
+    var priceLine=c.inquiryOnly?tr("share_summary_ask"):cnt<=0
       ? tr("share_summary_waitlist")
       : (price>0 ? tr("share_summary_price_from",{price:price.toLocaleString(numberLocale())}) : tr("share_summary_ask"));
     return [
@@ -2811,7 +2917,6 @@ document.addEventListener("DOMContentLoaded",function(){
       track("share_event_link",{event_id:activeModalEvent.id,event_name:activeModalEvent.name||"",lang:currentLang});
     });
   }
-  var SWR_KEY="kk_storefront_swr_v1:"+(SHOW_PAST?"past":"live");
   var SWR_MAX_AGE_MS=30*60*1000;
   var paintedFromSwr=false;
   var deepLinkHandled=false;
@@ -2823,11 +2928,19 @@ document.addEventListener("DOMContentLoaded",function(){
   if(!DEBUG_MODE){
     var swrSnap=localSwrGet(SWR_KEY,SWR_MAX_AGE_MS)||cacheGet(SWR_KEY,SWR_MAX_AGE_MS);
     if(Array.isArray(swrSnap)&&swrSnap.length){
-      concertsData=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(swrSnap):swrSnap;
+      // Cached titles can paint immediately. Never build a reservation from old stock or prices.
+      var preview=swrSnap.map(function(c){
+        return Object.assign({},c,{inquiryOnly:true,packages:[{type:"ask",avail:true,inquiryOnly:true}]});
+      });
+      concertsData=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(preview):preview;
       renderConcerts(concertsData);
       paintedFromSwr=true;
       var swrTarget=findRequestedEvent(concertsData);
-      if(swrTarget){ deepLinkHandled=true; setTimeout(function(){ showModal(swrTarget); }, 40); }
+      if(swrTarget)setTimeout(function(){
+        if(lastDataLoadAt||activeModalEvent||deepLinkHandled)return;
+        deepLinkHandled=true;
+        showModal(swrTarget);
+      },40);
     }
   }
   [["kk-modal-nickname","kk_modal_nickname_v1"],["kk-modal-phone","kk_modal_phone_v1"]].forEach(function(pair){
@@ -2846,29 +2959,23 @@ document.addEventListener("DOMContentLoaded",function(){
       refreshModalBookingLinks();
     });
   });
-  loadData().then(function(data){
-      concertsData=(typeof deduplicateStorefrontEvents==="function")?deduplicateStorefrontEvents(data):data;
-      lastDataLoadAt=Date.now();
-      if(!DEBUG_MODE&&Array.isArray(data)&&data.length){
-        localSwrSet(SWR_KEY,data);
-        cacheSet(SWR_KEY,data);
-      }
-      renderConcerts(concertsData);
-      if(REQUESTED_EVENT){
+  // Foreground refreshes share the first request while the feed is loading.
+  storefrontRefreshPromise=loadData().then(function(data){
+      var hadSelection=!!activeModalEvent;
+      applyCurrentStorefront(data);
+      if(REQUESTED_EVENT&&!deepLinkHandled&&!hadSelection){
         var target=findRequestedEvent(concertsData);
-        if(target){
-          if(!deepLinkHandled){ deepLinkHandled=true; setTimeout(function(){ showModal(target); }, 80); }
-          else if(activeModalEvent&&String(activeModalEvent.id||"").toLowerCase()===String(target.id||"").toLowerCase()){
-            showModal(target,{skipTrack:true});
-          }
-        }
-        else if(!deepLinkHandled){ clearEventParam(); }
+        if(!target){clearEventParam();return;}
+        deepLinkHandled=true;
+        setTimeout(function(){
+          if(!activeModalEvent&&concertsData.includes(target))showModal(target);
+        },80);
       }
     })
     .catch(function(e){
       console.error("KK v16.7.0_PHASE3_9_5_BILINGUAL:",e);
       if(!paintedFromSwr) showError(tr("error_detail"));
-    });
+    }).finally(function(){storefrontRefreshPromise=null;});
 });
 
 document.addEventListener("keydown",function(e){
@@ -2883,6 +2990,7 @@ document.addEventListener("keydown",function(e){
     var list=focusableIn(activeOverlay);
     if(!list.length){e.preventDefault();return;}
     var first=list[0],last=list[list.length-1];
+    if(!activeOverlay.contains(document.activeElement)){e.preventDefault();(e.shiftKey?last:first).focus();return;}
     if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
     else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
   }

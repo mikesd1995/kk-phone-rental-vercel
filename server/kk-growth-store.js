@@ -27,7 +27,7 @@ function validOrigin(url) {
 function isHeld(item) {
   const meta = item && item.meta;
   return Boolean(meta && (meta.executing_lock != null || meta.ambiguous_outcome === true ||
-    meta.buffer_reconciliation_required === true ||
+    meta.buffer_reconciliation_required === true || meta.x_reconciliation_required === true ||
     ['UNCONFIRMED', 'NEEDS_REVIEW'].includes(meta.lifecycle_state)));
 }
 
@@ -211,12 +211,12 @@ function createGrowthStore(options = {}) {
     if (!plain(record) || !plain(record.meta) || isHeld(record) || record.status !== 'pending' ||
         !text(record.dedup_key) || record.dedup_key.startsWith('control:') ||
         !['promo_x','scan_event'].includes(record.kind) || record.id || record.telegram_message_id ||
-        record.x_post_id || record.published_event_id || record.scheduled_for) {
+        record.x_post_id || record.x_post_url || record.published_event_id || record.scheduled_for) {
       throw storeError('GROWTH_DRAFT_INVALID');
     }
     if (!expected) return insert(record);
     if (expected.kind !== record.kind || expected.dedup_key !== record.dedup_key ||
-        expected.status !== 'pending' || isHeld(expected) || expected.kind === 'scan_event') {
+        expected.status !== 'pending' || expected.x_post_id || expected.x_post_url || isHeld(expected) || expected.kind === 'scan_event') {
       throw storeError('GROWTH_REDRAFT_BLOCKED', 409);
     }
     const { kind, dedup_key, ...patch } = record;
@@ -454,7 +454,7 @@ function createGrowthStore(options = {}) {
 
   async function listDueScheduled(nowIso = new Date().toISOString(), limit = 5) {
     const rows = await request(
-      `${TABLE}?dedup_key=like.promo:*&kind=eq.promo_x&status=eq.scheduled&meta->>executing_lock=is.null&scheduled_for=lte.${encodeURIComponent(nowIso)}&order=scheduled_for.asc&limit=${Math.max(1, Math.min(20, Number(limit) || 5))}`
+      `${TABLE}?dedup_key=like.promo:*&kind=eq.promo_x&status=eq.scheduled&meta->>executing_lock=is.null&meta->>lifecycle_state=eq.APPROVED&scheduled_for=lte.${encodeURIComponent(nowIso)}&order=scheduled_for.asc,id.asc&limit=${Math.max(1, Math.min(20, Number(limit) || 5))}`
     );
     return rows.map(remember).filter(row => !isHeld(row));
   }
